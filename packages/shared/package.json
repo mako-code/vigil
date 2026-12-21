@@ -11,8 +11,8 @@
   },
   "dependencies": {
     "@noble/ciphers": "^2.5.0",
-    "@noble/hashes": "^2.5.0",
-    "croner": "^11.1.0",
+    "@noble/hashes": "^2.5.1",
+    "croner": "^11.2.0",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
