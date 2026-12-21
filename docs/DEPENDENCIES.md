@@ -72,7 +72,7 @@ What it requires (it brings nothing else):
 
 | Module | Version | Why it is needed |
 |---|---|---|
-| `github.com/coder/websocket` | v1.8.16 | the WebSocket to Core, both ways. Chosen over `gorilla/websocket`: no dependencies of its own, writes safe from many goroutines (the sealed channel writes from every call), a context on every read, write and ping, a read limit that can change per message (the handshake's 64 KiB, then 64 MiB), and maintained by Coder (it is `nhooyr.io/websocket`, moved) |
+| `github.com/coder/websocket` | v1.8.17 | the WebSocket to Core, both ways. Chosen over `gorilla/websocket`: no dependencies of its own, writes safe from many goroutines (the sealed channel writes from every call), a context on every read, write and ping, a read limit that can change per message (the handshake's 64 KiB, then 64 MiB), and maintained by Coder (it is `nhooyr.io/websocket`, moved) |
 | `github.com/creack/pty` | v1.1.24 | terminals: a real PTY for a server, container or sandbox shell, and its size. The PTY package the Go ecosystem uses (Docker's own CLI, containerd tools), no dependencies, MIT; opening `/dev/ptmx` and its ioctls by hand would be the same code again |
 | `golang.org/x/sys` | v0.51.0 | macOS only: sysctl for memory, load and boot time (the standard library's `syscall.Sysctl` cuts binary answers). The Go team's own |
 
