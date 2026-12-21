@@ -344,6 +344,7 @@ Returns a list of records.
 | `operator` | string | No |
 | `image` | string | No |
 | `digest` | string | No |
+| `version` | string | No |
 | `files` | FileContents[] | Yes |
 | `environment` | string | Yes |
 | `commit` | string | No |

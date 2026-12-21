@@ -63,7 +63,7 @@ services:
       - "8081:80"
 ```
 
-Vigil writes the file into the app's folder on the server, pulls the image, runs `docker compose up -d`, and then **verifies** the deploy: it watches what started for 20 seconds and fails the deploy if a service restarts, exits with an error or turns unhealthy. You follow it live in the run's log. When it is done, `http://<host>:8081` answers, and the app's page opens: its services, its latest log lines, **How to reach it** (`<host>:8081`), its load and its recent runs.
+Vigil writes the file into the app's folder on the server, pulls the image, runs `docker compose up -d`, and then **verifies** the deploy: it watches what started for up to 20 seconds and fails the deploy if a service restarts, exits with an error or turns unhealthy. A service without a health check passes once it has run 5 seconds without a restart, so give one that starts slowly a [health check](/deploying/deploy-safety). You follow it live in the run's log. When it is done, `http://<host>:8081` answers, and the app's page opens: its services, its latest log lines, **How to reach it** (`<host>:8081`), its load and its recent runs.
 
 Everything you just did is also an API call and a CLI command:
 

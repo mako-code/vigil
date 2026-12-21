@@ -334,7 +334,7 @@ Only one deploy, pull, start, stop, restart or destroy runs on an app at a time;
 | `PullApp` | Pull images | pulls without restarting |
 | `StartApp`, `StopApp`, `RestartApp` | Start, Stop, Restart | `docker compose start`, `stop`, `restart` (all services, or the ones named) |
 | `DestroyApp` | Destroy | `docker compose down`; asks first |
-| `RunAppService` | Run service | a one-off `docker compose run` of a service, with a command |
+| `RunAppService` | Run service | a one-off `docker compose run` of a service. A command of your own needs **Terminal** on the app too; without one the service's own command runs |
 | `CancelAppServiceRun` | Cancel service run | stops a one-off run that is still going: its run ends cancelled and its container is taken down |
 | `RollbackApp` | Roll back | deploys an earlier release again |
 

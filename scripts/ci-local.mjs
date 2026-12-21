@@ -24,6 +24,12 @@ import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { DIND, ROOT, cleanEnv, dindAddr, dindUp, git, onExit, runBash, secs, tail, worktree } from './local-lib.mjs';
 
+const FLAGS = ['--job', '--ref', '--check', '--keep'];
+const USAGE = `usage: npm run ci -- [--job checks|suite|go|images]... [--ref <rev>] [--check] [--keep]
+  --job    one job; the flag can repeat (every job when not said)
+  --ref    the commit to run (HEAD when not said)
+  --check  only check that this runner knows every step of ci.yml
+  --keep   leave the worktree in place`;
 const JOBS = { checks: 'check', suite: 'test', go: 'agent', images: 'images' }; // this runner's name → ci.yml's job id
 
 // Every step of ci.yml, as this runner knows it. A `run:` step is known by its exact text (trimmed), an action by its
@@ -216,6 +222,16 @@ export const plan = (yml = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 
 
 const main = async () => {
   const args = process.argv.slice(2);
+  if (args.includes('--help') || args.includes('-h')) {
+    console.log(USAGE);
+    return;
+  }
+  // a misspelt flag is said, never a whole run of something else
+  const unknown = args.find((a, i) => !FLAGS.includes(a) && !['--job', '--ref'].includes(args[i - 1]));
+  if (unknown !== undefined) {
+    console.error(`ci: unknown argument "${unknown}"\n${USAGE}`);
+    process.exit(2);
+  }
   const opt = (name) => {
     const i = args.indexOf(name);
     return i >= 0 ? args[i + 1] : undefined;

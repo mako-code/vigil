@@ -178,7 +178,7 @@ that moves into whichever slot the shell draws, so it keeps its state when the w
   sits, never the path you took; the last crumb is not a link; they keep to one line, the earliest giving way whole),
   the page's title once its header has
   scrolled away, the connection (its dot and word), Activity (a working mark while anything runs; what came since you
-  last looked) and the open alerts (`shell/Popovers.tsx`), the theme (Etro's `ThemeToggle`, its wash from the control).
+  last looked) and the open alerts, their count beside the bell inside its own button (`shell/Popovers.tsx`), the theme (Etro's `ThemeToggle`, its wash from the control).
   While your own break-glass window is open its band sits under the bar, over every page (`BreakGlassBanner`).
 - **The command bar** (`shell/Omnibar.tsx`, Etro's `CommandBar`, ⌘K or Ctrl+K): the current page's actions,
   pins, create shortcuts and recent destinations appear before you type. A resource's More menu lets you pin it
@@ -359,7 +359,7 @@ export function ThingPage({ id }: { id: string }) {
 | One resource, kept current | `useResource('App', id)` (`lib/resource.ts`): `item` (the list row, there at once), `full`, `fault`, `busy`, `save(config)` |
 | A read that can fail | `useRead(() => read('X', p), [deps])` (`lib/reads.ts`): `value`, `loading`, `fault`, `refetch` |
 | The address | `lib/router.tsx`: `go(href, { from })`, `<A href>`, `setQuery`, `useQuery`, `useTab`; the route table `src/routes.tsx` (`page(…)` makes each page a chunk of its own) |
-| Starting a run | `components/run.tsx`: `<ExecButton name params label variant>` (not drawn for someone who may not run it; its edge laps while the run works and seals done or failed), `useRunOn()`, `waitForRun(id)` |
+| Starting a run | `components/run.tsx`: `<ExecButton name params label variant>` (not drawn for someone who may not run it; its edge laps while the run works and seals done or failed; a failure's toast stays until it is read or the same run goes through, with **Open logs** when the app's container kept stopping), `useRunOn()`, `waitForRun(id)` |
 | Asking first | `components/AskFirst.tsx`: `const { ask, Asking } = useAsk()` (Etro's `AlertDialog`, grown from what was pressed) |
 | Unavailable just now, and why | `components/why.tsx`: `<Why why={reason}>` around the control |
 | A state | `components/StateMark.tsx` |

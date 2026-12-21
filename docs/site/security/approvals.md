@@ -50,6 +50,12 @@ Without **Config changes**, anyone with Manage still saves the config at once. T
 
 Start, Stop, Restart and Pull images never wait. They change nothing about what the app is.
 
+On an app whose deploys wait, a change you saved is used by nothing until an approved deploy brings it. Until then:
+
+- **Start**, **Stop**, **Restart** and **Destroy** act on the containers alone. They read none of the app's files, so its stop and start hooks do not run, and the run says so.
+- **Pull images** is refused: the deploy you request pulls the new images.
+- The logs come from the containers, and the resolved compose file is shown without the command wrapper.
+
 ## Weakening a protection
 
 The protection is itself protected. If the person who sets a policy could also take it away alone, they could remove it, deploy, and put it back, and the approvers would never have been asked.

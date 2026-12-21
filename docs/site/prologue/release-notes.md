@@ -14,6 +14,42 @@ Each release is published as three images, `ghcr.io/mako-code/vigil-core`, `ghcr
 
 The API, the file formats, the settings and the environment variables keep their names within a major version. [Compatibility](/reference/compatibility) says what that promise covers.
 
+## Unreleased {#unreleased}
+
+This release fixes several security problems. Upgrade Core and every agent, and read [what to check](./upgrade#unreleased).
+
+### Security
+
+- **Compose command wrapper.** With a wrapper that puts quotes around `${{ command }}`, such as `sops exec-env .env.enc '${{ command }}'`, someone with only **Operate** on the app could run a command on its server through **Run service**. The command now stays one argument, however the wrapper quotes it.
+- **Attach on the server.** Reading and writing an app's or a build's files on its server, checking its compose file and asking its repository for new commits now need whoever saved it last to hold **Attach** there, as deploying it does. Before, **Manage** on the app was enough to reach the host.
+- **Run service.** A command of your own now needs **Terminal** on the app, like a shell in its container. The service's own command still needs only **Operate**.
+- **Protected apps.** A change saved on an app whose deploys wait for approval is [used by nothing else](/security/approvals) until an approved deploy brings it. Restart, Destroy, Pull images and the logs could run its new wrapper or hooks before. An approved deploy no longer approves what a workflow changes on its event, and a break-glass window covers only what the admin does themselves.
+- **Secrets.** Someone who holds **Manage** without **Reveal** could read a value by deleting it and setting it again as plain, by moving it, or by making it plain where another environment still had an old value. Each now needs **Reveal**. An export asks for Reveal on Core's own secrets too, names only what you may view, and swarm inspect hides secret values.
+- **Passwords.** Setting a first password on an account that has an authenticator app or a key asks for a code or a touch of the key. Wrong tries at `UpdateUserPassword` are counted.
+- **Repositories and builds.** Reading a repository for a new app no longer fetches its submodules, whose addresses could point inside your network. A Dockerfile written in Vigil no longer follows a link an earlier checkout left behind.
+
+### Fixed
+
+- **Blueprints.** With **Delete what the files leave out** on, a path that could not be read, or an empty folder where a disk was not mounted, deleted everything declared there. Now nothing is deleted, and the run fails and names the path.
+- **Upgrades.** If the upgrade helper runs into an error after it stopped Core, such as a full disk, it starts the old Core again.
+- **Runs.** A run cancelled between two steps no longer starts the next one. Cancelling a workflow stops only the runs it started, and cancelling a command stops everything the command started. A full disk no longer ends Core. Core keeps the last 4 MB of each step's output while it streams.
+- **Deleting an app** is refused while a deploy changes its containers, and a first deploy that was cancelled no longer leaves containers behind.
+- **Alerts and checks.** A check that still fails after a restart is no longer announced as recovered. A recovery inside a maintenance window is sent when the window ends. Image updates are not announced again after a restart.
+- **Maintenance windows** open once, for their whole length, on the days the clocks change.
+- **Auto updates** leave an app you stopped alone, and keep their waiting time when a registry does not answer.
+- **Volume backups** start the containers they stopped again when the agent or Core restarts in between.
+- **Submodules.** A deploy or build whose Git submodules cannot be updated now fails instead of running their old code, and a pinned commit gets its own submodules.
+- **Terminals and logs.** A large paste no longer blocks the server's connection. A log that comes faster than your browser takes it stops and says so. A stream ends when your access to it does.
+
+### Easier to use
+
+- The app's page says why a deploy failed, and says so when the saved compose file is not what runs, after an automatic rollback too.
+- `vigil` refuses an option it does not know and suggests the one you meant, and `vigil run` does the same for a call's parameters. `vigil login` hides your password and checks the address first. `vigil app logs -f` follows every replica and takes `-n`.
+- **New secret** and **Import** ask before Escape discards what you typed or pasted. Signing in with an empty password or a missing two-step code says what is missing, and no longer counts as a wrong try.
+- A server without the Docker Compose plugin is named as such when a deploy fails.
+
+[What to check when you upgrade](./upgrade#unreleased).
+
 ## 1.1.2 {#v1-1-2}
 
 - **App status.** After a deployment or removal, a slow monitoring check could briefly bring back an older container list. Vigil now keeps the newer list.

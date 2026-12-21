@@ -72,6 +72,17 @@ A database moves to the new version's schema when Core starts, and an older Core
 
 ## By version {#by-version}
 
+### Unreleased {#unreleased}
+
+Upgrade Core first, then every remote agent: part of the [security fixes](./release-notes#unreleased) is in the agent. No database migration or configuration change is needed. Some things now ask for more than they did:
+
+- **Run service** with a command of your own needs **Terminal** on the app. Give it to the people who use it, on the app or on its server.
+- An app or a build whose last saver no longer holds **Attach** on its server says so in place of its files. Someone who holds Attach saves it once.
+- A key or a person with **Manage** on a secret but no **Reveal** can no longer make it plain, or move it to a folder where they hold Reveal.
+- A blueprint with **Delete what the files leave out** on fails when one of its paths cannot be read, or holds no blueprint file. Take a path that is gone out of its **Resource paths**.
+- A deploy whose Git submodules cannot be updated now fails; it used to go on with their old code. Check that the server can reach each submodule's address.
+- A script that passes `vigil` an option it does not know, or `vigil run` a parameter the call does not take, now stops with exit status 1.
+
 ### 1.1.2 {#v1-1-2}
 
 From 1.1.1, upgrade Core first, then update each remote agent to 1.1.2. Core includes the local agent. Keep your existing data directory and agent keys. This [patch](./release-notes#v1-1-2) requires no database migration or configuration changes. Automation defaults are unchanged.

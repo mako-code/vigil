@@ -913,6 +913,8 @@ Change your own password (your current one is asked).
 | Param | Type | |
 |---|---|---|
 | `current` | string |  |
+| `code` | string |  |
+| `assertion` | any |  |
 | `password` | string | required |
 
 Returns `{ ok: boolean }`.
