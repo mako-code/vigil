@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // .github/workflows/ci.yml, run on this machine: every job's steps in the same order with the same commands, against a
-// clean checkout of one commit. The native AMD64 gate requires a disposable GitHub host and is reported as skipped.
+// clean checkout of one commit. The native Compose gate requires a disposable GitHub host and is reported as skipped.
 //
 //   npm run ci                          every job (checks, suite, go, images) on HEAD
 //   npm run ci -- --job suite           one job (checks | suite | go | images; the flag can repeat)
@@ -85,6 +85,7 @@ const KNOWN = {
       do: 'verbatim',
     },
   ],
+  image_gate: [{ run: 'test "$RESULT" = success', do: 'github-only' }],
   images: [
     { uses: 'actions/checkout', do: 'worktree' },
     { uses: 'docker/setup-buildx-action', do: 'none' },
@@ -194,14 +195,15 @@ export const plan = (yml = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 
     const known = new Map(KNOWN[id].map((k) => [knownKey(k), k]));
     const seen = new Set();
     jobs[id] = {
-      name: wf.jobs[id].name ?? id,
+      name: id === 'images' ? 'Images build and start (local Docker)' : (wf.jobs[id].name ?? id),
       timeoutMin: wf.jobs[id]['timeout-minutes'] ?? 360,
       steps: wf.jobs[id].steps.map((s) => {
         const key = keyOf(s);
         const k = known.get(key);
         if (!k) drift.push(`ci.yml's job "${id}" has a step this runner does not know: ${s.name ?? key.split('\n')[0]}`);
         seen.add(key);
-        const label = s.name ?? (s.uses ? s.uses.split('@')[0] : String(s.run).trim().split('\n')[0]);
+        const label =
+          s.name?.replace('${{ matrix.arch }}', 'AMD64 and ARM64') ?? (s.uses ? s.uses.split('@')[0] : String(s.run).trim().split('\n')[0]);
         return { label, if: s.if ?? '', run: s.run, uses: s.uses, do: k?.do };
       }),
     };
@@ -378,7 +380,7 @@ const main = async () => {
     node: `Node ${process.versions.node} (ci.yml: ${wfEnv.NODE_VERSION})`,
     go: 'the Go toolchain (agent/go.mod)',
     none: "the dind's own builder",
-    'github-only': 'requires a disposable GitHub AMD64 runner',
+    'github-only': 'requires disposable GitHub AMD64 and ARM64 runners',
     'npm-ci': 'npm ci --no-audit --no-fund',
   };
   const md = [

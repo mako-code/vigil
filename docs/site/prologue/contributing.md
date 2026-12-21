@@ -128,7 +128,7 @@ inside Core or through a separate browser test are outside this report.
 
 ## Running CI locally
 
-CI runs on GitHub for pull requests and pushes to `main` (`.github/workflows/ci.yml`). `npm run ci` runs the workflow locally before you push. It marks the Cosign installer and native AMD64 install and upgrade check as skipped. These require a disposable GitHub runner because the shipped Compose file uses the host Docker socket and `/var/lib/vigil`. It needs Node 26 and the sandboxed Docker from [Running it](#running-it) answering on `tcp://127.0.0.1:23750`; it never starts, stops or restarts that Docker.
+CI runs on GitHub for pull requests and pushes to `main` (`.github/workflows/ci.yml`). `npm run ci` runs the workflow locally before you push. It marks the Cosign installer and native AMD64 and ARM64 install and upgrade checks as skipped. These require a disposable GitHub runner because the shipped Compose file uses the host Docker socket and `/var/lib/vigil`. It needs Node 26 and the sandboxed Docker from [Running it](#running-it) answering on `tcp://127.0.0.1:23750`; it never starts, stops or restarts that Docker.
 
 ```sh
 npm run ci                          # every job on the commit you have checked out (HEAD)
@@ -167,9 +167,9 @@ Run `npm run release -- 1.0.1 --dry-run` to preview a version change. An unknown
 
 `npm run release -- 1.0.1` sets the version everywhere, commits and tags it; pushing the tag runs the Release workflow (`.github/workflows/release.yml`), which publishes the images to GHCR and makes the GitHub release. It signs the images, the CLI file and the agent's files with the project's key (`cosign.pub` is its public half).
 
-Before anything is published, a native Linux AMD64 runner builds Core from the tag and starts it with the shipped `compose.yaml`. It checks a clean install, then creates accounts on the latest stable GitHub release and upgrades that installation to the candidate. The runner verifies the previous image’s signature and runs it by digest. Both paths check sign-in, the embedded agent through terminal commands, the web app and the docs. The upgrade must preserve the rotated admin password and both account IDs.
+Before anything is published, separate Linux runners build Core from the tag on native AMD64 and ARM64 hardware. Each runner starts Core with the shipped `compose.yaml` and checks a clean install, then creates accounts on the latest stable GitHub release and upgrades that installation to the candidate. The runner verifies the previous image’s signature and runs it by digest. Both paths check sign-in, the embedded agent through terminal commands, the web app and the docs. The upgrade must preserve the rotated admin password and both account IDs.
 
-If the baseline cannot be verified or either path fails, the image and GitHub release jobs stay blocked. Check **Native AMD64 install and upgrade** in the release run. The **Images build and start** CI job runs the same script before merge. The publication job builds the multi-platform images separately, so still verify the published digests after release.
+If the baseline cannot be verified or either path fails, the image and GitHub release jobs stay blocked. Check the **Native amd64 install and upgrade** and **Native arm64 install and upgrade** jobs in the release run. Before merge, **Images build and start** requires the same checks to pass on both architectures. The publication job builds the multi-platform images separately, so still verify the published digests after release.
 
 A release is protected three ways. The publishing workflow refuses a private repository and checks the release environment before signing.
 
