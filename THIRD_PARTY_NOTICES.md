@@ -95,7 +95,7 @@ for software interchange, for no more than the cost of sending it.
 
 | Module | Version |
 |---|---|
-| `github.com/coder/websocket` | v1.8.16 |
+| `github.com/coder/websocket` | v1.8.17 |
 | `github.com/creack/pty` | v1.1.24 |
 | `golang.org/x/sys` | v0.51.0 |
 
@@ -369,7 +369,7 @@ OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 For:
 
-- github.com/coder/websocket v1.8.16: Copyright (c) 2025 Coder; copyright notice and this permission notice appear in all copies.
+- github.com/coder/websocket v1.8.17: Copyright (c) 2025 Coder; copyright notice and this permission notice appear in all copies.
 
 ```text
 Permission to use, copy, modify, and distribute this software for any
