@@ -16,7 +16,7 @@ import { execFileSync } from 'node:child_process';
 import { readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { request } from 'node:http';
 import { join } from 'node:path';
-import { RUN, startCore, type Vigil } from './helpers.ts';
+import { RUN, runHostCommand, startCore, type Vigil } from './helpers.ts';
 import { startFakeS3, type FakeS3 } from './fake-s3.ts';
 
 const docker = (...a: string[]) =>
@@ -75,7 +75,15 @@ const FILL = [
 // every entry: path, mode, owner, type, and for files size, time and contents (folders' times move as files are made)
 const LIST =
   'cd /v && find . | sort | while IFS= read -r f; do if [ -L "$f" ]; then stat -c "%n|%a|%u|%g|%F|%N" "$f"; elif [ -d "$f" ]; then stat -c "%n|%a|%u|%g|%F" "$f"; else echo "$(stat -c "%n|%a|%u|%g|%s|%F|%Y" "$f")|$(md5sum < "$f" | cut -c1-32)"; fi; done';
-const listing = (v: string) => docker('run', '--rm', '-v', `${v}:/v:ro`, 'busybox:1.37', 'sh', '-c', LIST);
+// The S3 fixture and HTTP client share this event loop. Let them process socket closures while Docker hashes files.
+async function listing(v: string) {
+  const result = await runHostCommand('docker', ['run', '--rm', '-v', `${v}:/v:ro`, 'busybox:1.37', 'sh', '-c', LIST], {
+    ...process.env,
+    DOCKER_HOST,
+  });
+  assert.equal(result.status, 0, result.stderr);
+  return result.stdout;
+}
 
 let v: Vigil;
 let s3: FakeS3;
@@ -142,12 +150,12 @@ test(
 
     const r = await v.run('RestoreVolume', { server: sid, backup: b.id, target: `${P}new1`, new: true });
     assert.ok(r.success, v.logsOf(r));
-    const want = listing(SRC);
+    const want = await listing(SRC);
     assert.match(want, /sub\/a file ü.txt\|640\|999\|998\|6\|regular file/);
     assert.match(want, /\.\/secret\|600\|1234\|1234\|11\|regular file\|1577934245/);
     assert.match(want, /sub\/empty\|1777\|0\|0\|directory/);
     assert.match(want, /sub\/link\|777\|0\|0\|symbolic link\|'\.\/sub\/link' -> 'a file ü.txt'/);
-    assert.equal(listing(`${P}new1`), want);
+    assert.equal(await listing(`${P}new1`), want);
     assert.match(docker('volume', 'inspect', '-f', '{{json .Labels}}', `${P}new1`), /g3.purpose/);
     // the Activity say what was done, never what is in the volume
     assert.doesNotMatch(JSON.stringify(u) + JSON.stringify(r), /top secret|hello\\n/);
@@ -166,7 +174,7 @@ test('a running container: a restore is refused unless it is stopped; stopped, i
   assert.ok(r.success, v.logsOf(r));
   assert.match(v.logsOf(r), new RegExp(`Stopped ${CONTAINER}[\\s\\S]*Started ${CONTAINER}`));
   assert.ok(running());
-  assert.equal(listing(SRC), listing(`${P}new1`));
+  assert.equal(await listing(SRC), await listing(`${P}new1`));
   // a live backup says so; with stop, the container is stopped for it and started again
   const live = await v.run('BackupVolume', { server: sid, volume: SRC });
   assert.match(v.logsOf(live), new RegExp(`Copied while ${CONTAINER} runs`));
@@ -221,7 +229,7 @@ test(
 
     const r = await v.run('RestoreVolume', { server: sid, backup: b.id, target: `${P}new2`, new: true }, 300_000);
     assert.ok(r.success, v.logsOf(r));
-    assert.equal(listing(`${P}new2`), listing(BIG));
+    assert.equal(await listing(`${P}new2`), await listing(BIG));
 
     // the download: streamed through Core, named safely, the same bytes
     const res = await v.fetch(`/volume-data/backup/download?server=${sid}&id=${encodeURIComponent(b.id)}`);

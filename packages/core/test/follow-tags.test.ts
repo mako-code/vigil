@@ -28,11 +28,12 @@ function docker(args: string[], input?: string): string {
     return execFileSync('docker', args, {
       env: { ...process.env, DOCKER_HOST: DIND },
       encoding: 'utf8',
+      timeout: 60_000,
       input,
       stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'],
     }).trim();
   } catch (e) {
-    return `ERR ${(e as { stderr?: string }).stderr ?? (e as Error).message}`;
+    return `ERR ${(e as { stderr?: string }).stderr || (e as Error).message}`;
   }
 }
 async function until<T>(what: string, f: () => Promise<T> | T, ms = 60_000, every = 500): Promise<NonNullable<T>> {
@@ -102,28 +103,30 @@ before(async () => {
   IMG = `${reg.host}/g1/app`;
   // the images the deploys run: busybox under the fake registry's names (the pull from dind fails, the local one runs)
   for (const t of ['1.9.0', '1.10.0', '1.10.1-rc1', '1.11.0']) {
-    assert.ok(!docker(['tag', 'busybox:1.37', `${IMG}:${t}`]).startsWith('ERR'));
+    assert.doesNotMatch(docker(['tag', 'busybox:1.37', `${IMG}:${t}`]), /^ERR/);
     made.images.push(`${IMG}:${t}`);
   }
   // the stand-in scanner: answers --download-db-only and version, and prints the report in its cache
   const dir = mkdtempSync(join(tmpdir(), `${P}fake-trivy-`));
-  const script = join(dir, 'fake-trivy');
-  writeFileSync(
-    script,
-    '#!/bin/sh\ncase "$1" in\n  version) echo \'{"Version":"0.0.0-g1","VulnerabilityDB":{"UpdatedAt":"2026-11-19T00:00:00Z"}}\';;\n  image) for a in "$@"; do [ "$a" = "--download-db-only" ] && exit 0; done; cat /root/.cache/trivy/report.json;;\nesac\n',
-  );
-  chmodSync(script, 0o755);
-  docker(['rm', '-f', `${P}fake-trivy-src`]);
-  assert.ok(!docker(['create', '--name', `${P}fake-trivy-src`, 'busybox:1.37', 'true']).startsWith('ERR'));
-  assert.ok(!docker(['cp', script, `${P}fake-trivy-src:/fake-trivy`]).startsWith('ERR'));
-  assert.ok(
-    !docker(['commit', '--change', 'ENTRYPOINT ["/fake-trivy"]', '--change', 'CMD []', `${P}fake-trivy-src`, SCANNER]).startsWith('ERR'),
-  );
-  docker(['rm', '-f', `${P}fake-trivy-src`]);
-  rmSync(dir, { recursive: true, force: true });
+  const source = `${P}fake-trivy-src`;
+  try {
+    const script = join(dir, 'fake-trivy');
+    writeFileSync(
+      script,
+      '#!/bin/sh\ncase "$1" in\n  version) echo \'{"Version":"0.0.0-g1","VulnerabilityDB":{"UpdatedAt":"2026-11-19T00:00:00Z"}}\';;\n  image) for a in "$@"; do [ "$a" = "--download-db-only" ] && exit 0; done; cat /root/.cache/trivy/report.json;;\nesac\n',
+    );
+    chmodSync(script, 0o755);
+    docker(['rm', '-f', source]);
+    assert.doesNotMatch(docker(['create', '--name', source, 'busybox:1.37', 'true']), /^ERR/);
+    assert.doesNotMatch(docker(['cp', script, `${source}:/fake-trivy`]), /^ERR/);
+    assert.doesNotMatch(docker(['commit', '--change', 'ENTRYPOINT ["/fake-trivy"]', '--change', 'CMD []', source, SCANNER]), /^ERR/);
+  } finally {
+    docker(['rm', '-f', source]);
+    rmSync(dir, { recursive: true, force: true });
+  }
   made.images.push(SCANNER);
-  docker(['volume', 'create', CACHE]);
-  assert.ok(!writeReport(VULN).startsWith('ERR'));
+  assert.doesNotMatch(docker(['volume', 'create', CACHE]), /^ERR/);
+  assert.doesNotMatch(writeReport(VULN), /^ERR/);
   v = await startCore({
     // autoheal and the scheduled scans look only at this file's own containers (P): the dind is shared
     // the fake registry is a LAN registry an operator listed (private and plain http only when listed)
@@ -141,16 +144,20 @@ before(async () => {
 });
 
 after(async () => {
-  for (const id of made.apps) {
-    await v.run('DestroyApp', { app: id }).catch(() => {});
-    await v.write('DeleteApp', { app: id }).catch(() => {});
+  // The registry is already listening if Docker setup or Core startup fails.
+  try {
+    for (const id of made.apps) {
+      await v.run('DestroyApp', { app: id }).catch(() => {});
+      await v.write('DeleteApp', { app: id }).catch(() => {});
+    }
+    if (localId) await v.write('UpdateServer', { server: localId, config: { scan_images: false, autoheal: false } }).catch(() => {});
+  } finally {
+    await reg?.close();
+    await v?.stop();
+    for (const c of made.containers) docker(['rm', '-f', c]);
+    for (const i of made.images) docker(['rmi', i]);
+    docker(['volume', 'rm', '-f', CACHE]);
   }
-  await v.write('UpdateServer', { server: localId, config: { scan_images: false, autoheal: false } }).catch(() => {});
-  await v?.stop();
-  for (const c of made.containers) docker(['rm', '-f', c]);
-  for (const i of made.images) docker(['rmi', i]);
-  docker(['volume', 'rm', '-f', CACHE]);
-  await reg?.close();
 });
 
 const alertsOf = (type: string, target: { type: string; id: string }) => v.read<any[]>('ListAlerts', { query: { type, target } });

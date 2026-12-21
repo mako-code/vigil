@@ -562,8 +562,16 @@ test('what a hostile Komodo sends is planned in bounded work: a procedure of 400
     people: 0,
     truncated: [],
   };
+  // The preview needs the call kind only. Count target scans independently of the runner's speed.
+  let scans = 0;
+  const find = builds.find.bind(builds);
+  builds.find = ((...args: Parameters<typeof find>) => {
+    scans++;
+    return find(...args);
+  }) as typeof builds.find;
   const t0 = Date.now();
   planKomodo(snapshot as any, view);
+  assert.equal(scans, 0, 'procedure preview scanned the build list');
   assert.ok(Date.now() - t0 < 1000, `planning took ${Date.now() - t0} ms: Core answers nobody meanwhile`);
   const env = envToSecrets(Array.from({ length: 20_000 }, (_, i) => `KEY_${i}=value-${i}`).join('\n'), '/apps/x');
   assert.ok(env.values.length <= 500, `${env.values.length} secrets from one environment`);
