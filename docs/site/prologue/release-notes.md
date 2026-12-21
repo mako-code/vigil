@@ -10,9 +10,16 @@ What each version of Vigil brings, newest first. Anything in a later version tha
 
 Vigil follows semantic versioning. Core and every agent report one version; an agent whose version differs from Core's raises a **ServerVersionMismatch** alert (turn it off on a server's **Settings** tab with **When its agent's version differs from Core's**). Upgrade Core first, then the agents.
 
-Each release is published as three images, `ghcr.io/mako-code/vigil-core`, `ghcr.io/mako-code/vigil-agent` and `ghcr.io/mako-code/vigil-cli`, for linux/amd64 and linux/arm64, signed with cosign and the project's key (`cosign.pub` in the repository; see [Installation](/start/installation)) and carrying an SBOM and provenance. Each is tagged with its version (`1.1.0`), its minor line (`1.1`, which moves to each patch), its major (`1`) and `latest`. The public release workflow gives a pre-release its exact version tag (for example, `1.1.0-rc.1`). Until the first stable version is tagged, it also assigns `latest` to pre-release images. Pin the exact version when testing. The GitHub release attaches the CLI as one file (`vigil-<version>.mjs`) and the agent as one file per platform, each signed with the same key (`<file>.sigstore.json`) and with its SHA-256, and lists every change since the release before.
+Each release is published as three images, `ghcr.io/mako-code/vigil-core`, `ghcr.io/mako-code/vigil-agent` and `ghcr.io/mako-code/vigil-cli`, for linux/amd64 and linux/arm64, signed with cosign and the project's key (`cosign.pub` in the repository; see [Installation](/start/installation)) and carrying an SBOM and provenance. Each is tagged with its version (`1.1.1`), its minor line (`1.1`, which moves to each patch), its major (`1`) and `latest`. The public release workflow gives a pre-release its exact version tag (for example, `1.1.0-rc.1`). Until the first stable version is tagged, it also assigns `latest` to pre-release images. Pin the exact version when testing. The GitHub release attaches the CLI as one file (`vigil-<version>.mjs`) and the agent as one file per platform, each signed with the same key (`<file>.sigstore.json`) and with its SHA-256, and lists every change since the release before.
 
 The API, the file formats, the settings and the environment variables keep their names within a major version. [Compatibility](/reference/compatibility) says what that promise covers.
+
+## 1.1.1 {#v1-1-1}
+
+- **Terminals.** Recreating a terminal with the same name now closes the old session and keeps the new shell available. If the replacement cannot start, the original session stays open.
+- **Documentation.** Screenshots on 18 pages now display in light and dark mode on GitHub. The built-in docs still follow the selected theme.
+
+[Upgrade from 1.1.0](./upgrade#v1-1-1).
 
 ## 1.1.0 {#v1-1-0}
 

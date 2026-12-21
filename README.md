@@ -39,7 +39,17 @@ For older engines, Podman or a custom setup, see [Installation](docs/site/start/
 
 ### 1. Start Core
 
-Build from the default branch to try Vigil before the first image release. Run these commands on the Docker host.
+Choose a [published release](https://github.com/mako-code/vigil/releases), [verify its signature](#verify-a-release), then run these commands in an empty directory on the Docker host.
+
+```sh
+version=1.1.1
+curl -fsSLo compose.yaml "https://raw.githubusercontent.com/mako-code/vigil/v$version/compose.yaml"
+echo "VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:$version" > .env
+docker compose up -d --wait
+```
+
+<details>
+<summary><strong>Build from source instead</strong></summary>
 
 ```sh
 git clone https://github.com/mako-code/vigil.git
@@ -51,18 +61,6 @@ docker compose up -d --wait
 ```
 
 Compose reads `.env` on each restart. The version argument keeps the embedded agent in sync with Core.
-
-<details>
-<summary><strong>Install a published image instead</strong></summary>
-
-Check [GitHub Releases](https://github.com/mako-code/vigil/releases) for an available version.
-Once 1.1.0 is listed, [verify the image signature](#verify-a-release), then run these commands in an empty directory.
-
-```sh
-curl -fsSLo compose.yaml https://raw.githubusercontent.com/mako-code/vigil/v1.1.0/compose.yaml
-echo 'VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.0' > .env
-docker compose up -d --wait
-```
 
 </details>
 
@@ -170,14 +168,14 @@ Run these from the directory containing <code>cosign.pub</code>. Replace the exa
 published release you're checking.
 
 ```sh
-version=1.1.0
+version=1.1.1
 cosign verify --key cosign.pub --insecure-ignore-tlog=true "ghcr.io/mako-code/vigil-core:$version"
 ```
 
 For a standalone CLI or agent, download the matching <code>.sigstore.json</code> bundle alongside the file.
 
 ```sh
-file=vigil-1.1.0.mjs
+file=vigil-1.1.1.mjs
 cosign verify-blob --key cosign.pub --insecure-ignore-tlog=true --bundle "$file.sigstore.json" "$file"
 ```
 
