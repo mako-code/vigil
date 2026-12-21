@@ -128,7 +128,7 @@ inside Core or through a separate browser test are outside this report.
 
 ## Running CI locally
 
-CI runs on GitHub for every push and pull request (`.github/workflows/ci.yml`). `npm run ci` runs the workflow locally before you push. It marks the Cosign installer and native AMD64 install and upgrade check as skipped. These require a disposable GitHub runner because the shipped Compose file uses the host Docker socket and `/var/lib/vigil`. It needs Node 26 and the sandboxed Docker from [Running it](#running-it) answering on `tcp://127.0.0.1:23750`; it never starts, stops or restarts that Docker.
+CI runs on GitHub for pull requests and pushes to `main` (`.github/workflows/ci.yml`). `npm run ci` runs the workflow locally before you push. It marks the Cosign installer and native AMD64 install and upgrade check as skipped. These require a disposable GitHub runner because the shipped Compose file uses the host Docker socket and `/var/lib/vigil`. It needs Node 26 and the sandboxed Docker from [Running it](#running-it) answering on `tcp://127.0.0.1:23750`; it never starts, stops or restarts that Docker.
 
 ```sh
 npm run ci                          # every job on the commit you have checked out (HEAD)

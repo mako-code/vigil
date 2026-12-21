@@ -1,11 +1,11 @@
-# Every push and pull request: types, the feature inventory, motion on tokens, the unit suite against a sandboxed
+# Pushes to main and pull requests: types, the feature inventory, motion on tokens, the unit suite against a sandboxed
 # Docker, the web build, the three images built and started (amd64, nothing pushed), and the Go agent.
 name: CI
 
 on:
   push:
-    branches: ['**']
-    tags-ignore: ['**']
+    # A PR already tests its merge with main. A second run on its branch creates duplicate required check names.
+    branches: [main]
   pull_request:
 
 permissions:
