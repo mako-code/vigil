@@ -3,10 +3,23 @@
 set -euo pipefail
 candidate=${1:?candidate image}
 version=${2:?candidate version}
-[[ ${INSTALL_RUNNER:-} == github-hosted && ${RUNNER_ARCH:-} == X64 && $(uname -sm) == 'Linux x86_64' ]] ||
-  { echo 'A native Linux x64 GitHub runner is required'; exit 1; }
-[[ $(docker info --format '{{.Architecture}}') == x86_64 ]]
-[[ $(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$candidate") == linux/amd64 ]]
+# Check the requested platform independently of what Docker can run via emulation.
+case "${INSTALL_ARCH:?expected architecture}" in
+  amd64) runner=X64; machine=x86_64 ;;
+  arm64) runner=ARM64; machine=aarch64 ;;
+  *) echo "Unsupported platform: $INSTALL_ARCH"; exit 1 ;;
+esac
+[[ ${INSTALL_RUNNER:-} == github-hosted && ${RUNNER_ARCH:-} == "$runner" && $(uname -sm) == "Linux $machine" ]] ||
+  { echo "A native Linux $INSTALL_ARCH GitHub runner is required"; exit 1; }
+[[ $(docker info --format '{{.Architecture}}') == "$machine" ]] ||
+  { echo "Expected a native $machine Docker daemon"; exit 1; }
+check_image() {
+  local platform
+  platform=$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$1")
+  echo "$1: $platform on $machine"
+  [[ $platform == "linux/$INSTALL_ARCH" ]]
+}
+check_image "$candidate"
 [[ $(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$candidate") == "$GITHUB_SHA" ]]
 if [[ -e /var/lib/vigil ]] || docker inspect vigil &>/dev/null; then
   echo 'Expected a clean host'
@@ -17,9 +30,10 @@ fi
 tag=$(gh release view --repo mako-code/vigil --json tagName --jq .tagName)
 [[ $tag =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]
 repo=ghcr.io/mako-code/vigil-core
-docker pull "$repo:${tag#v}"
+docker pull --platform "linux/$INSTALL_ARCH" "$repo:${tag#v}"
 baseline=$(docker image inspect -f '{{index .RepoDigests 0}}' "$repo:${tag#v}")
 [[ $baseline == "$repo"@sha256:* ]]
+check_image "$baseline"
 cosign verify --key cosign.pub --insecure-ignore-tlog=true "$baseline" >/dev/null
 
 export COMPOSE_PROJECT_NAME=vigil-install-check
@@ -37,4 +51,4 @@ docker compose -f compose.yaml down
 sudo mv /var/lib/vigil "$RUNNER_TEMP/vigil-fresh"
 start "$baseline" seed "${tag#v}"
 start "$candidate" upgraded "$version"
-echo "Native AMD64 Compose install and upgrade from $tag ($baseline) to $version passed." >> "$GITHUB_STEP_SUMMARY"
+echo "Native $INSTALL_ARCH Compose install and upgrade from $tag ($baseline) to $version passed." >> "$GITHUB_STEP_SUMMARY"

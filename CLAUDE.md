@@ -74,7 +74,7 @@ it, and other people's programs die). Keep the PID of what you start (`node … 
 only that PID, after checking its command line and cwd are yours. Never stop a process you did not start.
 
 CI runs on GitHub (`.github/workflows/ci.yml`, pull requests and pushes to `main`; `release.yml` on a pushed tag). `npm run ci`
-(scripts/ci-local.mjs) runs CI against the dind above. The native AMD64 Compose gate and Cosign installer run only on disposable GitHub hosts. When ci.yml changes,
+(scripts/ci-local.mjs) runs CI against the dind above. The native AMD64 and ARM64 Compose gates and Cosign installer run only on disposable GitHub hosts. When ci.yml changes,
 change the runner's step table with it (`npm run ci -- --check`, also a step of ci.yml, fails until they agree).
 
 **Commits**: small and single-purpose, `type(scope): subject`, a plain-English body that says what changed for a person

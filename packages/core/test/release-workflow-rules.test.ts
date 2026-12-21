@@ -90,14 +90,32 @@ test('the workflows of this checkout pass every rule', () => {
 test('native Compose verification blocks image publication and the GitHub release', () => {
   const jobs = parse(readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8')).jobs;
   const gate = jobs.install;
-  assert.equal(gate['runs-on'], 'ubuntu-24.04');
+  const ci = parse(readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8')).jobs;
+  for (const job of [gate, ci.images]) {
+    assert.equal(job['runs-on'], '${{ matrix.runner }}');
+    assert.deepEqual(job.strategy.matrix, {
+      include: [
+        { arch: 'amd64', runner: 'ubuntu-24.04' },
+        { arch: 'arm64', runner: 'ubuntu-24.04-arm' },
+      ],
+    });
+    assert.equal(job.environment, undefined);
+    assert.equal(job['continue-on-error'], undefined);
+    assert.equal(job.if, undefined);
+    const build = job.steps.find((step: { with?: { target?: string } }) => step.with?.target === 'core');
+    assert.equal(build.with.platforms, 'linux/${{ matrix.arch }}');
+    const check = job.steps.find((step: { run?: string }) => step.run?.startsWith('bash scripts/verify-install.sh '));
+    assert.ok(check);
+    assert.equal(check.env.INSTALL_ARCH, '${{ matrix.arch }}');
+    assert.equal(check.if, undefined);
+    assert.equal(check['continue-on-error'], undefined);
+  }
+  assert.equal(ci.image_gate.name, 'Images build and start');
+  assert.equal(ci.image_gate.needs, 'images');
+  assert.equal(ci.image_gate.if, 'always()');
+  assert.equal(ci.image_gate.steps[0].env.RESULT, '${{ needs.images.result }}');
+  assert.equal(ci.image_gate.steps[0].run, 'test "$RESULT" = success');
   assert.equal(gate.needs, 'verify');
-  assert.equal(gate.environment, undefined);
-  assert.equal(gate['continue-on-error'], undefined);
-  const check = gate.steps.find((step: { run?: string }) => step.run?.startsWith('bash scripts/verify-install.sh '));
-  assert.ok(check);
-  assert.equal(check.if, undefined);
-  assert.equal(check['continue-on-error'], undefined);
   assert.ok(jobs.images.needs.includes('install'));
   assert.ok(jobs.release.needs.includes('images'));
   for (const job of [gate, jobs.images, jobs.release]) assert.equal(job.if, undefined);
