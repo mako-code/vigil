@@ -70,8 +70,10 @@ Open **Apps › Sandboxes** to see where you can run a sandbox. Each server also
 
 **Sandboxes** (under Apps in the sidebar) is where you see and start them.
 
-![The Sandboxes page: the table of sandboxes, today's runs under it, then what the running ones use and a quick boot](/shots/sandboxes-light.jpg){.shot-light}
-![The Sandboxes page: the table of sandboxes, today's runs under it, then what the running ones use and a quick boot](/shots/sandboxes-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/sandboxes-dark.jpg">
+  <img src="../public/shots/sandboxes-light.jpg" alt="The Sandboxes page: the table of sandboxes, today's runs under it, then what the running ones use and a quick boot">
+</picture>
 
 With no sandbox yet, the page says what a sandbox is and offers three things:
 

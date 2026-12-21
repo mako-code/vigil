@@ -19,8 +19,10 @@ A job's token is made for one audience, and Vigil takes only tokens made for **i
 To use another audience than the public URL, set `VIGIL_CI_AUDIENCE`.
 :::
 
-![Settings › CI trust](/shots/ci-trust-light.jpg){.shot-light}
-![Settings › CI trust](/shots/ci-trust-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/ci-trust-dark.jpg">
+  <img src="../public/shots/ci-trust-light.jpg" alt="Settings › CI trust">
+</picture>
 
 ## Make a rule
 

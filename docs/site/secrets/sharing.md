@@ -41,8 +41,10 @@ You can have 200 links waiting at once. Past that, Vigil asks you to take one ba
 
 A share link opens a small page of its own, in English or German by your browser's languages and in your system's light or dark theme. You do not need an account, unless the sender asked for sign-in.
 
-![The page a share link opens: Someone shared a secret with you, and Show the secret](/shots/share-link-light.jpg){.shot-light}
-![The page a share link opens: Someone shared a secret with you, and Show the secret](/shots/share-link-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/share-link-dark.jpg">
+  <img src="../public/shots/share-link-light.jpg" alt="The page a share link opens: Someone shared a secret with you, and Show the secret">
+</picture>
 
 Opening the page leaves the message available: nothing is read until you choose **Show the secret**. Vigil removes the encrypted message as it returns it to your browser, so the first request gets the message. Reloading the page or following the link again cannot recover it. Once the message is shown, the key is taken out of the address bar.
 

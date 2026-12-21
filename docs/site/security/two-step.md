@@ -52,8 +52,10 @@ If your key has a PIN or a fingerprint reader and you want it to sign in alone, 
 
 Under **Passkeys and security keys**, each line says what it is and where it lives:
 
-![Your account › Sign-in: Passkeys and security keys, with a synced passkey and a security key in the list](/shots/account-sign-in-light.jpg){.shot-light}
-![Your account › Sign-in: Passkeys and security keys, with a synced passkey and a security key in the list](/shots/account-sign-in-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/account-sign-in-dark.jpg">
+  <img src="../public/shots/account-sign-in-light.jpg" alt="Your account › Sign-in: Passkeys and security keys, with a synced passkey and a security key in the list">
+</picture>
 
 | The line says | It means |
 |---|---|

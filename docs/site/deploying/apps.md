@@ -66,8 +66,10 @@ An app's name is also its compose project's name (unless you set **Project name*
 
 On Core's own host the folder is `/var/lib/vigil/agent/apps/<name>`.
 
-![Deploy an app: the first step, Source, with the steps that follow under it and The new app beside them](/shots/app-new-light.jpg){.shot-light}
-![Deploy an app: the first step, Source, with the steps that follow under it and The new app beside them](/shots/app-new-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/app-new-dark.jpg">
+  <img src="../public/shots/app-new-light.jpg" alt="Deploy an app: the first step, Source, with the steps that follow under it and The new app beside them">
+</picture>
 
 ## Sources
 
@@ -375,8 +377,10 @@ A `${{ secrets.NAME }}` in a command (or in the command wrapper) reaches it as a
 
 ## The app's page
 
-![An app's page: its state, its services, its latest log lines and its load](/shots/app-light.jpg){.shot-light}
-![An app's page: its state, its services, its latest log lines and its load](/shots/app-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/app-dark.jpg">
+  <img src="../public/shots/app-light.jpg" alt="An app's page: its state, its services, its latest log lines and its load">
+</picture>
 
 - **Overview**: its open alerts, its services with their state and load, the latest log lines and what it publishes; beside them its live load (CPU, memory and network, its containers added up), its details (server, source, compose files or image, what starts a deploy, whether a newer commit or image is out) and its recent runs.
 - **Services**: each service's container, image, ports and state; a service's own page has its logs, a shell, inspect and its processes. If Vigil cannot verify a service on a disconnected server, use **Check connection**. After reconnecting, **Try again** refreshes the service list without deploying the app.

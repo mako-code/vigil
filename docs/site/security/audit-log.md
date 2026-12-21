@@ -10,8 +10,10 @@ Open **Security › Audit log** as an admin or a member of a role with the [audi
 
 Use `vigil read GetAuditSummary '{}'` to fetch the same totals. They cover every retained event in that window, including events beyond the first page. Signing in twice counts as two sign-ins by one person.
 
-![The audit log](/shots/audit-log-light.jpg){.shot-light}
-![The audit log](/shots/audit-log-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/audit-log-dark.jpg">
+  <img src="../public/shots/audit-log-light.jpg" alt="The audit log">
+</picture>
 
 ## What is recorded
 

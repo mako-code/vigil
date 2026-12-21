@@ -14,8 +14,10 @@ The tab lists your syncs in a table: each sync's name with its folder (`producti
 
 So a push asks what an export asks. You need **Reveal** on each secret it sends (an admin has it). Once a [secrets password](/security/secrets#the-secrets-password) is set, you also need a session that proved it in the last five minutes: unlock on the Secrets page first, then push. An API key needs [reveal paths](./access) that cover the folder.
 
-![A secret sync with drift](/shots/secret-sync-light.jpg){.shot-light}
-![A secret sync with drift](/shots/secret-sync-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/secret-sync-dark.jpg">
+  <img src="../public/shots/secret-sync-light.jpg" alt="A secret sync with drift">
+</picture>
 
 ## Before you start
 

@@ -174,6 +174,13 @@ export default defineConfig({
     // inline code is text: `${{ secrets.NAME }}` is a secret reference, never a Vue expression (code blocks are v-pre already)
     config: (md) => {
       responsiveTables(md);
+      // GitHub reads repository-relative pictures. The built docs follow the site's own theme switch.
+      md.core.ruler.before('block', 'vigil-screenshots', (state) => {
+        state.src = state.src.replace(
+          /<picture>\s*<source media="\(prefers-color-scheme: dark\)" srcset="\.\.\/public\/shots\/([\w-]+)-dark\.jpg">\s*<img src="\.\.\/public\/shots\/\1-light\.jpg" alt="([^"]+)">\s*<\/picture>/g,
+          (_, name, alt) => `![${alt}](/shots/${name}-light.jpg){.shot-light}\n![${alt}](/shots/${name}-dark.jpg){.shot-dark}`,
+        );
+      });
       const code = md.renderer.rules.code_inline!;
       md.renderer.rules.code_inline = (...a) => code(...a).replace(/^<code/, '<code v-pre');
     },

@@ -22,8 +22,10 @@ Core carries an agent of its own and manages its own host with no extra containe
 
 ## A server's page
 
-![A server's page: what is on it, its open alerts and its details](/shots/server-light.jpg){.shot-light}
-![A server's page: what is on it, its open alerts and its details](/shots/server-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/server-dark.jpg">
+  <img src="../public/shots/server-light.jpg" alt="A server's page: what is on it, its open alerts and its details">
+</picture>
 
 A server's page has these tabs:
 
