@@ -1,0 +1,12 @@
+# The glossary's Never list (docs/i18n/GLOSSARY.de.md), matched when the check came in: one line per key, its
+# patterns by language. Fix a message, then `node scripts/i18n-check.mjs --shrink`. A line with `# why` is right in
+# context. The cap is the number of lines without a why: --shrink lowers it, nothing may raise it.
+# cap 0
+err.usersAdmin.tIsNotAResourceType	de:count-verb # {t} is a type someone wrote, not a count
+err.volumes.nIsNotAVolumeName	de:count-verb # {n} is a name someone wrote, not a count
+schedules.everyDayAt	en:every # a schedule's interval (Every day at 03:00): each one, not All
+schedules.everyDaysAt	en:every # a schedule's interval (Every day at 03:00): each one, not All
+schedules.everyHour	en:every # a schedule's interval (Every day at 03:00): each one, not All
+schedules.everyNHours	en:every # a schedule's interval (Every day at 03:00): each one, not All
+schedules.everyNMinutes	en:every # a schedule's interval (Every day at 03:00): each one, not All
+schedules.everyNSeconds	en:every # a schedule's interval (Every day at 03:00): each one, not All

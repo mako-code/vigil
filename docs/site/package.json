@@ -1,0 +1,18 @@
+{
+  "name": "@vigil/docs",
+  "version": "1.1.0",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "Vigil's user documentation: a static site built with VitePress, served by Core at /docs.",
+  "scripts": {
+    "gen": "node scripts/gen.mjs",
+    "dev": "vitepress dev . --port 5490",
+    "build": "node ../../scripts/build-ui.mjs docs && node scripts/inline-scripts.mjs",
+    "preview": "vitepress preview .",
+    "check": "node scripts/check.mjs"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4"
+  }
+}

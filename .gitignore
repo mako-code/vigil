@@ -1,0 +1,32 @@
+node_modules
+dist
+*.log
+.DS_Store
+
+# Core's data folder when it runs from a checkout without VIGIL_DATA_DIR
+/data
+
+# what the scripts write: the end-to-end checks' frames and reports (e2e/.artifacts), the local CI and release
+# reports (npm run ci, npm run release:local) and the Go agent built by npm run agent:go
+e2e/.artifacts
+.reports
+agent/bin
+
+# local settings, signing material and databases
+.env
+.env.*
+!.env.example
+.npmrc
+.netrc
+*.key
+*.pem
+*.p12
+*.pfx
+cosign.password
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite*-wal
+*.sqlite*-shm

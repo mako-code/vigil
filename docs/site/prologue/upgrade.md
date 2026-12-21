@@ -1,0 +1,79 @@
+---
+title: Upgrade guide
+---
+
+# Upgrade guide
+
+Upgrading Vigil is replacing Core's image (or checkout) and starting it again; Core upgrades its database by itself at start. Then each agent is upgraded to the same version. An admin can do both from the app (**Settings › Core**); [Upgrading Vigil](/operations/upgrading) explains each step in full. This page is the short form: how to prepare, how to upgrade Core and its agents, how to go back, and what a release asks of an existing install.
+
+## Before you upgrade
+
+1. **Back up.** Open **Settings › Backups** and press **Back up now**, or run `BackupCoreDatabase`. Keep the data directory's `keys/` folder too: a database backup without it cannot open its secrets. See [Backups and restore](/operations/backups).
+2. **Read the [release notes](./release-notes)** and the [section below](#by-version) for every version between yours and the new one.
+3. **Note your version**: **Settings › Core** shows it under **Versions**, and so does `GET /health`.
+
+```sh
+curl -s https://vigil.example.com/health
+# {"ok":true,"version":"1.1.0"}
+```
+
+## Where new versions come from
+
+Core reads the registry the release images are published to (`ghcr.io/mako-code/vigil-core` and `ghcr.io/mako-code/vigil-agent`) once a day, and **Check now** on **Settings › Core** reads it at once. Only full versions such as `1.1.0` are offered; pre-releases only when an admin turns on **Offer pre-releases**. To read a mirror on your network instead, set `VIGIL_UPDATE_REGISTRY`; to release versions you build yourself, see [A private release channel](/operations/private-release-channel).
+
+## Upgrading Core
+
+**From the app:** when Core runs as a container from the vigil-core image, **Settings › Core** offers **Upgrade Core** once a newer version is out. Core backs up its database, checks the image's signature against the release key, and a helper container starts the new Core on the same data. If the new Core doesn't answer its health check within 3 minutes, the helper puts the database and the old Core back. See [Upgrading Core](/operations/upgrading#upgrading-core).
+
+**By hand:** Vigil's `compose.yaml` takes the image from `VIGIL_IMAGE` (`ghcr.io/mako-code/vigil-core:latest` when unset). Pull the new one and recreate the container:
+
+```sh
+VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.0 docker compose pull     # or keep :latest, or :1.1 for its fixes
+VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.0 docker compose up -d
+docker compose logs -f vigil                                            # "Vigil Core 1.1.0 on http://…"
+```
+
+To check the signature yourself first:
+
+```sh
+cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.0
+```
+
+From source:
+
+```sh
+git pull
+npm ci
+npm run agent:go           # the agent Core starts for its own host, at the new version
+npm run build -w web
+npm run docs:build
+# then restart Core
+```
+
+Core migrates its database at start; open Vigil and check **Settings › Core** shows the new version.
+
+## Upgrading agents
+
+Upgrade Core first, then each agent, to the same version. Until an agent is upgraded, its server shows a **ServerVersionMismatch** alert; nothing else stops working while the two speak the same protocol.
+
+**From the app:** a server whose agent runs as a container from the vigil-agent image has **Upgrade agent** on its page, and **Settings › Core** has **Upgrade agents** for all of them, one at a time. The agent is swapped for the new version with the same settings and key, and put back if it doesn't connect again within 2 minutes. A server outside its [maintenance windows](/observability/maintenance) waits for one unless you choose **Upgrade now anyway**. See [Upgrading an agent](/operations/upgrading#upgrading-an-agent).
+
+**By hand:** `docker pull ghcr.io/mako-code/vigil-agent:1.1.0`, then remove and run its container again with the same command and the same `/etc/vigil` (it holds the agent's key). See [Upgrading an agent by hand](/operations/upgrading#upgrading-an-agent-by-hand).
+
+The agent Core runs for its own host upgrades with Core: it is in Core's image, and a checkout builds it with `npm run agent:go`.
+
+## Major versions
+
+An upgrade that crosses a major version (`1.x` to `2.0`) may change names the API, the CLI or the settings use ([Compatibility](/reference/compatibility)). From the app it runs only once you tick **I have read the Upgrade guide for these versions**; from the API it needs `"confirm_major": true`. Read the section for every version between yours and the new one first.
+
+## Going back
+
+A database moves to the new version's schema when Core starts, and an older Core refuses to open it after that, without changing it. To go back, stop Core, put back the data directory you backed up before upgrading (the database and its `keys/` folder together), and start the older image. A backup made by a newer Vigil is refused by **Restore**. An agent goes back the same way it went forward: run its container again on the older image with the same `/etc/vigil`.
+
+## By version {#by-version}
+
+### 1.1.0 {#v1-1-0}
+
+This is the [first public release](./release-notes#v1-1-0). Start with an empty data directory and follow [Installation](/start/installation). Use version `1.1.0` for Core and each agent. Databases from private development builds are unsupported. Keep them separate from the new installation.
+
+When you deploy your first app, review **Deploy now** and future GitHub pushes separately. Turning off the first deployment leaves push deployments enabled. Apps default to automatic rollback if deployment verification fails. If you create a rollback workflow from the template, an empty app name filter matches every app.

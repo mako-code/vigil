@@ -1,0 +1,273 @@
+/**
+ * The sync file reader and editor (sync-format.ts), without Core: every YAML type surprise of the design (§1.3) closed
+ * against the schema, problems at file:line:col in plain words, the two shorthands, anchors and x- keys, declared-twice,
+ * variables with scopes, and commit-back edits that keep comments and never touch an anchor.
+ *
+ *   node --test packages/shared/test/sync-format.test.ts
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { editYamlDocument, problemText, readSyncFiles, removeYamlDocument, yamlDocument, type SyncFile } from '../src/sync-format.ts';
+import { vigilSchema } from '../src/vigil-schema.ts';
+
+const read = (contents: string, path = 'vigil/x.yaml', o = {}) => readSyncFiles([{ path, contents }], o);
+const texts = (r: ReturnType<typeof readSyncFiles>) => r.problems.map((p) => problemText(p));
+
+test('§1.3: a string field keeps its text as written; integer fields stay numbers', () => {
+  const r = read(
+    'kind: Build\nname: api\ndescription: 1.10\nconfig:\n  commit: 5e12345\n  branch: 0800\n  version: 1.10\n---\nkind: App\nname: s\nconfig:\n  commit: 1234567\n  verify_s: 0060\n  compose: "x"\n',
+  );
+  assert.deepEqual(texts(r), []);
+  const [build, app] = r.resources;
+  assert.equal(build.description, '1.10');
+  assert.equal(build.config.commit, '5e12345');
+  assert.equal(build.config.branch, '0800');
+  assert.deepEqual(build.config.version, { major: 1, minor: 10, patch: 0 });
+  assert.equal(app.config.commit, '1234567');
+  assert.equal(app.config.verify_s, 60);
+});
+
+test('§1.3: booleans are only true or false; on, yes and True-as-text are refused by name', () => {
+  for (const word of ['on', 'yes', 'no', 'off', '"true"']) {
+    const r = read(`kind: Workflow\nname: p\nconfig:\n  schedules_enabled: ${word}\n`);
+    assert.deepEqual(texts(r), [`vigil/x.yaml:4:22  schedules_enabled must be true or false, not ${word.replace(/"/g, '')}`]);
+    assert.equal(r.resources.length, 0, 'a document with a value that does not read was kept');
+  }
+  assert.deepEqual(texts(read('kind: Workflow\nname: p\nconfig:\n  schedules_enabled: true\n')), []);
+});
+
+test('§1.3: a secret reference inside braces, and a value that starts with *, are named, with the fix', () => {
+  // in a block map a reference is plain text; inside braces it ends the value, so it is said with its fix
+  assert.equal(
+    (
+      read('kind: NotificationChannel\nname: a\nconfig:\n  endpoint:\n    type: Slack\n    params:\n      url: \${{ secrets.SLACK_OPS }}\n')
+        .resources[0].config.endpoint as any
+    ).params.url,
+    '\${{ secrets.SLACK_OPS }}',
+  );
+  assert.deepEqual(
+    texts(
+      read('kind: NotificationChannel\nname: a\nconfig:\n  endpoint:\n    type: Slack\n    params: { url: \${{ secrets.SLACK_OPS }} }\n'),
+    ),
+    ['vigil/x.yaml:6:20  A secret reference inside braces or brackets must be in quotes: "\${{ secrets.SLACK_OPS }}"'],
+  );
+  assert.deepEqual(texts(read('kind: App\nname: s\nconfig:\n  untracked_services: *\n')), [
+    'vigil/x.yaml:4:23  A value that starts with * refers to an anchor in YAML. Put it in quotes: untracked_services: "*"',
+  ]);
+  // in a list too: never dropped quietly
+  assert.deepEqual(texts(read('kind: App\nname: s\nconfig:\n  untracked_services: [*.x.org]\n')), [
+    'vigil/x.yaml:4:23  A value that starts with * refers to an anchor in YAML. Put it in quotes: untracked_services: "*.x.org"',
+  ]);
+  // quoted, and inside a block scalar, they are text
+  const ok = read(
+    'kind: NotificationChannel\nname: a\nconfig:\n  endpoint:\n    type: Slack\n    params: { url: "\${{ secrets.SLACK_OPS }}" }\n---\nkind: App\nname: s\nconfig:\n  environment: |\n    DB=\${{ secrets.DB_URL }}\n',
+  );
+  assert.deepEqual(texts(ok), []);
+  assert.equal((ok.resources[0].config.endpoint as any).params.url, '\${{ secrets.SLACK_OPS }}');
+  assert.equal(ok.resources[1].config.environment, 'DB=\${{ secrets.DB_URL }}\n');
+});
+
+test('§1.3: a duplicate key and a syntax error are passed on at their line; %YAML 1.1 is read as 1.2', () => {
+  assert.deepEqual(texts(read('kind: App\nname: a\nname: b\n')), ['vigil/x.yaml:3:1  name is written twice in this map: keep one']);
+  assert.match(texts(read('kind: App\nname: [a\n'))[0], /^vigil\/x\.yaml:\d+:\d+ {2}This is not valid YAML: /);
+  const r = read('%YAML 1.1\n---\nkind: App\nname: s\ndescription: no\nconfig:\n  pull: false\n');
+  assert.deepEqual(texts(r), []);
+  assert.equal(r.resources[0].description, 'no', 'the Norway problem is back');
+});
+
+test('positions: schema problems at the value, unknown keys at the key with "did you mean", unknown kinds', () => {
+  const r = read('# the shop\nkind: App\nname: shop\nconfig:\n  servr: web-1\n  verify_s: 9000\n', 'vigil/apps/shop.yaml', {
+    unknownKeys: 'error',
+  });
+  assert.deepEqual(texts(r), [
+    'vigil/apps/shop.yaml:5:3  servr: no such app setting. Did you mean server?',
+    'vigil/apps/shop.yaml:6:13  verify_s must be at most 900, not 9000',
+  ]);
+  assert.equal(r.problems[0].level, 'error');
+  assert.equal(read('kind: App\nname: s\nconfig:\n  servr: x\n').problems[0].level, 'warning', 'unknown keys are warnings unless asked');
+  // Vigil's own key for a reference is not the file's word
+  assert.deepEqual(texts(read('kind: App\nname: s\nconfig:\n  server_id: web-1\n')), [
+    'vigil/x.yaml:4:3  server_id: no such app setting. Did you mean server?',
+  ]);
+  assert.deepEqual(texts(read('kind: Ap\nname: s\n')), ['vigil/x.yaml:1:7  Ap is not a kind. Did you mean App?']);
+  assert.match(texts(read('name: s\n'))[0], /^vigil\/x\.yaml:1:1 {2}This document has no kind\./);
+  // nested: a check's key
+  assert.deepEqual(texts(read('kind: App\nname: s\nconfig:\n  checks:\n    - name: home\n      urll: x\n')), [
+    'vigil/x.yaml:6:7  urll: no such app checks setting. Did you mean url?',
+  ]);
+});
+
+test('references: to what the files declare or (in Core) what exists; the names there are, said', () => {
+  const files: SyncFile[] = [
+    { path: 'vigil/servers.yaml', contents: 'kind: Server\nname: web-1\n---\nkind: Server\nname: web-2\n' },
+    { path: 'vigil/apps/shop.yaml', contents: 'kind: App\nname: shop\nconfig:\n  server: web-3\n' },
+  ];
+  const offline = readSyncFiles(files);
+  assert.deepEqual(
+    offline.problems.map((p) => [p.level, problemText(p)]),
+    [['warning', 'vigil/apps/shop.yaml:4:11  There is no server named web-3. Servers: web-1, web-2']],
+  );
+  const core = readSyncFiles(files, { known: (t) => (t === 'Server' ? ['local'] : []) });
+  assert.deepEqual(
+    core.problems.map((p) => [p.level, problemText(p)]),
+    [['error', 'vigil/apps/shop.yaml:4:11  There is no server named web-3. Servers: local, web-1, web-2']],
+  );
+  assert.deepEqual(texts(readSyncFiles([files[1]], { known: () => [] })), [
+    'vigil/apps/shop.yaml:4:11  There is no server named web-3, and there are no servers yet',
+  ]);
+});
+
+test('declared twice is an error naming both places; a walked file with no kind is someone else’s', () => {
+  const r = readSyncFiles(
+    [
+      { path: 'vigil/apps/shop.yaml', contents: '# shop\nkind: App\nname: shop\n' },
+      { path: 'vigil/legacy.yaml', contents: 'kind: Server\nname: x\n---\nkind: App\nname: shop\n' },
+      { path: 'vigil/compose.yaml', contents: 'services:\n  web:\n    image: x\n' },
+    ],
+    { walked: (p) => p !== 'vigil/apps/shop.yaml' },
+  );
+  assert.deepEqual(texts(r), ['vigil/legacy.yaml:4:1  App shop is declared twice, the other is at vigil/apps/shop.yaml:2']);
+  assert.deepEqual(
+    r.files.map((f) => f.path),
+    ['vigil/apps/shop.yaml', 'vigil/legacy.yaml'],
+  );
+  // named on purpose, a file with no kind is a problem
+  assert.match(texts(read('services: {}\n', 'vigil.yaml'))[0], /has no kind/);
+  assert.deepEqual(texts(read('\${{ secrets.app }}\nname = "x"\n', 'old.toml')), [
+    'old.toml  Blueprints read YAML files (.yaml, .yml or .json). This one is not one',
+  ]);
+});
+
+test('shorthands: image as its reference, environment as a map; anchors, merge keys and x- keys', () => {
+  const r = read(
+    'kind: App\nname: api\nx-common: &c\n  pull: false\n  environment: { LOG_LEVEL: info }\nconfig:\n  <<: *c\n  image: ghcr.io/acme/api:1.4.2\n  environment:\n    DATABASE_URL: "\${{ secrets.API_DB }}"\n    PORT: 8080\n    EMPTY:\n',
+  );
+  assert.deepEqual(texts(r), []);
+  const c = r.resources[0].config as any;
+  assert.equal(c.source, 'image', 'an app written as its image alone is an image app');
+  assert.equal(c.service.image, 'ghcr.io/acme/api:1.4.2');
+  assert.equal(c.image, undefined);
+  assert.equal(c.environment, 'DATABASE_URL=\${{ secrets.API_DB }}\nPORT=8080\nEMPTY=\n', 'the document’s own key wins over the merge');
+  assert.equal(c.pull, false);
+  // a JSON file is one document
+  const j = read('{ "kind": "Server", "name": "web-1", "config": { "region": "fra" } }\n', 'vigil/web-1.json');
+  assert.equal(j.resources[0].config.region, 'fra');
+});
+
+test('secrets: a document per value; no value keeps the stored one; a secret unless it says plain; folders, environments, targets', () => {
+  const r = read(
+    'kind: Secret\nname: DB\n---\nkind: Secret\nname: LOG_LEVEL\nis_secret: false\nvalue: 0800\n---\nkind: Secret\nname: LOG_LEVEL\ntarget: server:web-2\nis_secret: false\nvalue: debug\n---\nkind: Secret\nname: STRIPE_KEY\npath: /shop/payments\nenv: production\n---\nkind: Secret\nname: X\ntarget: cluster:x\n---\nkind: Secret\nname: Y\nenv: staging\ntarget: server:a\n---\nkind: Secret\nname: 9BAD\n',
+  );
+  assert.deepEqual(
+    r.secrets.map((x) => [x.name, x.path, x.env, x.target, x.value, x.is_secret, x.line]),
+    [
+      ['DB', '/', '', undefined, undefined, true, 1],
+      ['LOG_LEVEL', '/', '', undefined, '0800', false, 4],
+      ['LOG_LEVEL', '/', '', 'server:web-2', 'debug', false, 9],
+      ['STRIPE_KEY', '/shop/payments', 'production', undefined, undefined, true, 15],
+    ],
+  );
+  assert.deepEqual(
+    r.problems.map((p) => p.code),
+    ['err.sync.badScope', 'err.sync.envAndTarget', 'err.sync.invalid'],
+  );
+  // the same value twice is declared twice; another environment's is another value
+  const twice = read(
+    'kind: Secret\nname: A\nenv: staging\n---\nkind: Secret\nname: A\nenv: production\n---\nkind: Secret\nname: A\nenv: staging\n',
+  );
+  assert.deepEqual(texts(twice), ['vigil/x.yaml:9:1  Secret A (staging) is declared twice, the other is at vigil/x.yaml:1']);
+});
+
+test('roles: a Role document is read as the roles API reads it; a bad one is named', () => {
+  const r = read(
+    'kind: Role\nname: deployers\nconfig:\n  all: { App: { level: Operate, specific: [Logs] } }\n  capabilities: [audit.read]\n  bindings: { users: [ada] }\n',
+  );
+  assert.deepEqual(texts(r), []);
+  assert.deepEqual(r.roles[0].role.config.bindings, { users: ['ada'], groups: [] });
+  const bad = read('kind: Role\nname: x\nconfig:\n  capabilities: [everything]\n');
+  assert.equal(bad.roles.length, 0);
+  assert.match(texts(bad)[0], /^vigil\/x\.yaml:4:\d+ {2}/);
+});
+
+test('writing: block scalars for lines, short lists in a line, a reference quoted inside brackets, 1.10 quoted', () => {
+  assert.equal(
+    yamlDocument({
+      config: {
+        environment: 'A=1\nB=\${{ secrets.X }}\n',
+        url: '\${{ secrets.SLACK }}',
+        v: '1.10',
+        tags: ['a', 'b'],
+        hooks: ['\${{ secrets.A }}'],
+      },
+      name: 'x',
+      kind: 'App',
+    }),
+    'kind: App\nname: x\nconfig:\n  environment: |\n    A=1\n    B=\${{ secrets.X }}\n  url: \${{ secrets.SLACK }}\n  v: "1.10"\n  tags: [a, b]\n  hooks: ["\${{ secrets.A }}"]\n',
+  );
+});
+
+test('commit-back: a changed value is spliced in place; comments, quotes, flow maps and other documents stay', () => {
+  const text =
+    '# yaml-language-server: $schema=x\n# the shop\nkind: App\nname: shop   # its name\ntags: [production]\nconfig:\n  server: web-1   # moved soon\n  deploy_on: { push: [main] }\n  verify_s: 60\n  health_url: "http://localhost/health"\n---\n# another\nkind: Server\nname: web-1\n';
+  const out = editYamlDocument(text, 0, {
+    kind: 'App',
+    name: 'shop',
+    tags: ['production'],
+    config: { server: 'web-2', deploy_on: { push: ['main'] }, verify_s: 90, health_url: 'http://localhost/ready' },
+  });
+  assert.equal(
+    out,
+    text
+      .replace('server: web-1 ', 'server: web-2 ')
+      .replace('verify_s: 60', 'verify_s: 90')
+      .replace('"http://localhost/health"', '"http://localhost/ready"'),
+  );
+  // keys added after the map's last, removed with their lines, a list item edited in place
+  const out2 = editYamlDocument(text, 0, {
+    kind: 'App',
+    name: 'shop',
+    tags: ['production', 'eu'],
+    config: { server: 'web-1', deploy_on: { push: ['main'] }, pull: false },
+  });
+  assert.match(
+    out2,
+    /^# yaml-language-server: \$schema=x\n# the shop\nkind: App\nname: shop {3}# its name\ntags: \[production, eu\]\nconfig:\n {2}server: web-1 {3}# moved soon\n {2}deploy_on: \{ push: \[main\] \}\n {2}pull: false\n---\n# another\n/,
+  );
+  const back = readSyncFiles([{ path: 'x.yaml', contents: out2 }]);
+  assert.deepEqual(back.problems, []);
+  assert.equal(back.resources[0].config.pull, false);
+});
+
+test('commit-back never edits an anchor: the document gets its own key; a merged key left out gets its default', () => {
+  const text = 'kind: App\nname: shop\nx-base: &base { pull: false, branch: main }\nconfig:\n  <<: *base\n  repo: acme/shop\n';
+  const out = editYamlDocument(
+    text,
+    0,
+    { kind: 'App', name: 'shop', config: { branch: 'develop', repo: 'acme/shop' } },
+    { config: { pull: true, branch: 'main' } },
+  );
+  assert.ok(out.includes('x-base: &base { pull: false, branch: main }'), out);
+  const back = readSyncFiles([{ path: 'x.yaml', contents: out }]).resources[0].config;
+  assert.equal(back.branch, 'develop');
+  assert.equal(back.pull, true, 'the default the file left out came back through the anchor');
+});
+
+test('commit-back: a document removed keeps the others; the last one gone leaves nothing', () => {
+  const text = '# two\nkind: Server\nname: a\n---\n# b goes\nkind: Server\nname: b\n';
+  assert.equal(removeYamlDocument(text, 1), '# two\nkind: Server\nname: a\n');
+  assert.equal(removeYamlDocument('kind: Server\nname: a\n', 0), null);
+});
+
+test('the schema: a kind picks its shape, configs are closed, words for hover', () => {
+  const s = vigilSchema() as any;
+  const then = (k: string) => s.allOf.find((x: any) => x.if.properties.kind.const === k).then;
+  assert.deepEqual(s.properties.kind.enum.slice(-3), ['Secret', 'UserGroup', 'Role']);
+  assert.equal(then('App').properties.config.additionalProperties, false);
+  assert.ok(then('App').properties.config.properties.server);
+  assert.equal(then('App').properties.config.properties.image.type, 'string');
+  assert.equal(then('Build').properties.config.properties.version.type, 'string');
+  assert.match(then('App').properties.config.properties.verify_s.description, /Verify/);
+  assert.ok(then('Secret').properties.target);
+  assert.ok(then('Role').properties.config.properties.bindings);
+  assert.ok(!JSON.stringify(s).includes('"$ref"'));
+});

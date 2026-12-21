@@ -1,0 +1,96 @@
+---
+title: Secrets from the CLI
+---
+
+# Secrets from the CLI
+
+`vigil secrets` works with secrets from a terminal and from CI. Every command takes `--env <slug>` (default `base`) and `--path /folder` (default `/`).
+
+## Set and get
+
+```sh
+# from a pipe
+printf %s "$NEW_PASSWORD" | vigil secrets set DB_PASSWORD --env production
+# or typed, without echo
+vigil secrets set DB_PASSWORD --env production
+# a plain value
+vigil secrets set WEB_DOMAIN --plain <<< web.example.com
+```
+
+`set` never takes the value as an argument. An argument stays in your shell history and shows in `ps` to everyone on the machine. One line end at the end of piped input is dropped; a value of several lines keeps them.
+
+```sh
+export PGPASSWORD="$(vigil secrets get DB_PASSWORD --env production)"
+```
+
+`get` prints the value and nothing else. It is recorded as a read.
+
+## List and history
+
+```sh
+vigil secrets list --path /shop
+vigil secrets history DB_PASSWORD --env production
+vigil secrets rollback DB_PASSWORD --to 2 --env production
+```
+
+None of these print a secret's value. `list` shows the folder's own secrets; `--recursive` adds those of its subfolders (`vigil secrets list --path /shop --recursive` lists `/shop/payments` too).
+
+## Run a command with secrets
+
+```sh
+vigil secrets run --env production --path /shop/payments -- npm run migrate
+```
+
+The command gets the folder's values as environment variables: the names in `/shop/payments`, then those in `/shop` and `/` that it does not have, each with its Production value or else its base value.
+
+- The values are in the child's environment only. They are not arguments and not written to disk.
+- Everything the command prints passes through with those values replaced by `********`, however the output is cut into pieces.
+- The exit status is the command's.
+- What follows `--` is the command's own. `vigil` reads none of it.
+
+`--no-inherit` gives the folder's own names only.
+
+## Export and import
+
+```sh
+vigil secrets export --env staging --path /shop -o .env
+vigil secrets export --env staging --format json
+vigil secrets import .env --env staging --path /shop
+```
+
+`export -o` writes a file only you can read (mode `0600`), also when the file was there before with wider permissions. Formats are `dotenv`, `json` and `yaml`. An export is recorded with every secret's name. Like `run`, it takes the names of the folders above too; `--no-inherit` gives the folder's own names only.
+
+`import` shows what it would do, by name, and asks before doing it:
+
+```txt
+NAME          IN STAGING
+DB_PASSWORD   changed
+STRIPE_KEY    new
+WEB_DOMAIN    same
+Set 2 values in staging under /shop? [y/N]
+```
+
+`--yes` does not ask. `--plain` imports plain values. An import is one change, so one `RevertSecretChange` undoes it.
+
+## Share
+
+```sh
+vigil secrets share DB_PASSWORD --env staging --hours 2 --sign-in
+```
+
+It prints the link once. `--sign-in` makes a link only someone signed in to Vigil can open. See [Sharing](./sharing).
+
+## The secrets password
+
+Once a [secrets password](/security/secrets#the-secrets-password) is set, a command that reads a value asks for it, or takes it from `VIGIL_SECRETS_PASSWORD`.
+
+In CI, prefer an API key with [reveal paths](./access#api-keys): it reads inside its paths without the password and nothing else.
+
+```sh
+VIGIL_API_KEY=K-… VIGIL_API_SECRET=S-… \
+  vigil secrets run --env staging --path /shop -- ./deploy.sh
+```
+
+## Related
+
+- [CLI reference](/reference/cli)

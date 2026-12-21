@@ -1,0 +1,94 @@
+name: Vigil blueprint plan
+description: Plan a pull request's blueprint files against Vigil (what applying them would change) and post the plan on the pull request, with annotations at file:line.
+inputs:
+  url:
+    description: Vigil's address (https://vigil.example.com).
+    required: true
+  blueprint:
+    description: The blueprint the files belong to (its name); its settings decide what is planned.
+    required: true
+  paths:
+    description: The blueprint's files or folders, separated by spaces.
+    default: vigil
+  api-key:
+    description: An API key (View on the blueprint is enough; `vigil key make blueprint-plan --access view --resources Blueprint:<blueprint>`).
+    default: ''
+  api-secret:
+    description: Its secret. Keep it in the repository's secrets.
+    default: ''
+  github-token:
+    description: The token that posts the pull request comment.
+    default: ${{ github.token }}
+  comment:
+    description: Post the plan as one comment on the pull request, updated on each push (true or false).
+    default: 'true'
+  fail-on-changes:
+    description: Fail the job when the plan has changes (true or false); by default only errors fail it.
+    default: 'false'
+outputs:
+  changes:
+    description: true when applying the files would change something.
+    value: ${{ steps.plan.outputs.changes }}
+  status:
+    description: errors, changes or clean.
+    value: ${{ steps.plan.outputs.status }}
+runs:
+  using: composite
+  steps:
+    - name: Plan
+      id: plan
+      shell: bash
+      env:
+        VIGIL_URL: ${{ inputs.url }}
+        VIGIL_API_KEY: ${{ inputs.api-key }}
+        VIGIL_API_SECRET: ${{ inputs.api-secret }}
+        VIGIL_BLUEPRINT: ${{ inputs.blueprint }}
+        VIGIL_PATHS: ${{ inputs.paths }}
+        # the CLI bundled beside the deploy Action (node packages/cli/build.mjs --action), on the runner's Node (20 or later)
+        VIGIL_CLI: ${{ github.action_path }}/../deploy/vigil.mjs
+        FAIL_ON_CHANGES: ${{ inputs.fail-on-changes }}
+      run: |
+        if [ -z "$VIGIL_API_KEY" ] || [ -z "$VIGIL_API_SECRET" ]; then
+          # a pull request from a fork gets no secrets: the files are still checked, offline
+          echo "::notice::No API key (a pull request from a fork has none): checking the files offline instead of planning them."
+          set +e
+          node "$VIGIL_CLI" validate $VIGIL_PATHS --output github
+          code=$?
+          set -e
+          echo "changes=false" >> "$GITHUB_OUTPUT"
+          if [ $code -ne 0 ]; then echo "status=errors" >> "$GITHUB_OUTPUT"; exit 1; fi
+          echo "status=clean" >> "$GITHUB_OUTPUT"
+          exit 0
+        fi
+        set +e
+        node "$VIGIL_CLI" plan $VIGIL_PATHS --blueprint "$VIGIL_BLUEPRINT" --output github --markdown-file "$RUNNER_TEMP/vigil-plan.md"
+        code=$?
+        set -e
+        case $code in
+          0) echo "changes=false" >> "$GITHUB_OUTPUT"; echo "status=clean" >> "$GITHUB_OUTPUT" ;;
+          2) echo "changes=true" >> "$GITHUB_OUTPUT"; echo "status=changes" >> "$GITHUB_OUTPUT" ;;
+          *) echo "changes=false" >> "$GITHUB_OUTPUT"; echo "status=errors" >> "$GITHUB_OUTPUT" ;;
+        esac
+        echo "code=$code" >> "$GITHUB_OUTPUT"
+    - name: Comment
+      if: inputs.comment == 'true' && github.event.pull_request
+      shell: bash
+      env:
+        GH_TOKEN: ${{ inputs.github-token }}
+        REPO: ${{ github.repository }}
+        PR: ${{ github.event.pull_request.number }}
+        PLAN_FILE: ${{ runner.temp }}/vigil-plan.md
+      run: |
+        # one comment per pull request, found by its first line and updated on each push
+        [ -s "$PLAN_FILE" ] || exit 0
+        id=$(gh api "repos/$REPO/issues/$PR/comments" --paginate --jq '.[] | select(.user.type == "Bot") | select(.body | startswith("<!-- vigil-blueprint-plan -->")) | .id' | head -n 1)
+        if [ -n "$id" ]; then gh api -X PATCH "repos/$REPO/issues/comments/$id" -F "body=@$PLAN_FILE" > /dev/null
+        else gh api -X POST "repos/$REPO/issues/$PR/comments" -F "body=@$PLAN_FILE" > /dev/null; fi
+    - name: Result
+      shell: bash
+      env:
+        CODE: ${{ steps.plan.outputs.code }}
+        FAIL_ON_CHANGES: ${{ inputs.fail-on-changes }}
+      run: |
+        if [ "${CODE:-0}" != "0" ] && [ "${CODE:-0}" != "2" ]; then echo "The blueprint files have errors (see the annotations)."; exit 1; fi
+        if [ "${CODE:-0}" = "2" ] && [ "$FAIL_ON_CHANGES" = "true" ]; then echo "The plan has changes."; exit 1; fi

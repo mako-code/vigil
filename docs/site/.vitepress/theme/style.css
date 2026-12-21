@@ -1,0 +1,282 @@
+/* Vigil's look on the docs site: VitePress's variables mapped onto the web app's colour roles (scheme.css, generated
+ * from Etro's theme the app wears by default), its faces (Inter and JetBrains Mono, bundled: theme/index.ts), and the night sky
+ * behind the dark theme. No colour is written here: every one is a role. */
+@import './scheme.css';
+
+:root,
+.dark {
+  --vp-font-family-base: 'Inter Variable', 'Inter', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --vp-font-family-mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', 'Cascadia Mono', Menlo, monospace;
+
+  --vp-c-bg: var(--v-background);
+  --vp-c-bg-alt: var(--v-sidebar);
+  --vp-c-bg-elv: var(--v-popover);
+  --vp-c-bg-soft: var(--v-muted);
+
+  --vp-c-text-1: var(--v-foreground);
+  --vp-c-text-2: var(--v-muted-foreground);
+  --vp-c-text-3: var(--v-muted-foreground);
+
+  --vp-c-border: var(--v-input);
+  --vp-c-divider: var(--v-input);
+  --vp-c-gutter: var(--v-muted);
+
+  --vp-c-brand-1: var(--v-mark);
+  --vp-c-brand-2: var(--v-mark-edge);
+  --vp-c-brand-3: var(--v-mark);
+  --vp-c-brand-soft: color-mix(in srgb, var(--v-mark) 14%, transparent);
+
+  --vp-c-default-1: var(--v-muted-foreground);
+  --vp-c-default-2: var(--v-input);
+  --vp-c-default-3: var(--v-border-strong);
+  --vp-c-default-soft: var(--v-muted);
+
+  --vp-c-tip-1: var(--v-mark);
+  --vp-c-tip-2: var(--v-mark);
+  --vp-c-tip-3: var(--v-mark);
+  --vp-c-tip-soft: color-mix(in srgb, var(--v-mark) 12%, transparent);
+
+  --vp-c-note-1: var(--v-muted-foreground);
+  --vp-c-note-soft: var(--v-muted);
+
+  --vp-c-warning-1: var(--v-warning-text);
+  --vp-c-warning-2: var(--v-warning);
+  --vp-c-warning-3: var(--v-warning);
+  --vp-c-warning-soft: color-mix(in srgb, var(--v-warning) 14%, transparent);
+
+  --vp-c-danger-1: var(--v-destructive);
+  --vp-c-danger-2: var(--v-destructive);
+  --vp-c-danger-3: var(--v-destructive);
+  --vp-c-danger-soft: color-mix(in srgb, var(--v-destructive) 14%, transparent);
+
+  --vp-c-success-1: var(--v-success);
+  --vp-c-success-soft: color-mix(in srgb, var(--v-success) 14%, transparent);
+
+  --vp-button-brand-bg: var(--v-mark);
+  --vp-button-brand-text: var(--v-mark-foreground);
+  --vp-button-brand-border: transparent;
+  --vp-button-brand-hover-bg: color-mix(in srgb, var(--v-mark) 88%, var(--v-mark-foreground));
+  --vp-button-brand-hover-text: var(--v-mark-foreground);
+  --vp-button-brand-hover-border: transparent;
+  --vp-button-brand-active-bg: color-mix(in srgb, var(--v-mark) 80%, var(--v-mark-foreground));
+  --vp-button-brand-active-text: var(--v-mark-foreground);
+  --vp-button-alt-bg: var(--v-mark-wash);
+  --vp-button-alt-text: var(--v-mark);
+  --vp-button-alt-border: transparent;
+  --vp-button-alt-hover-bg: color-mix(in srgb, var(--v-mark-wash) 88%, var(--v-mark));
+  --vp-button-alt-hover-text: var(--v-mark);
+  --vp-button-alt-hover-border: transparent;
+
+  --vp-code-color: var(--v-foreground);
+  --vp-code-bg: var(--v-muted);
+  --vp-code-block-bg: var(--v-sidebar);
+  --vp-code-block-divider-color: var(--v-input);
+  --vp-code-tab-bg: var(--v-sidebar);
+  --vp-code-tab-divider: var(--v-input);
+  --vp-code-tab-text-color: var(--v-muted-foreground);
+  --vp-code-tab-hover-text-color: var(--v-foreground);
+  --vp-code-tab-active-text-color: var(--v-foreground);
+  --vp-code-tab-active-bar-color: var(--v-mark);
+  --vp-code-copy-code-bg: var(--v-muted);
+  --vp-code-copy-code-hover-bg: var(--v-border-strong);
+  --vp-code-copy-code-active-text: var(--v-muted-foreground);
+  --vp-code-copy-copied-text-content: 'Copied';
+
+  --vp-nav-bg-color: var(--v-background);
+  --vp-sidebar-bg-color: var(--v-sidebar);
+  --vp-local-search-bg: var(--v-muted);
+  --vp-local-search-result-bg: var(--v-muted);
+  --vp-local-search-result-border: var(--v-input);
+  --vp-local-search-result-selected-bg: var(--v-mark-wash);
+  --vp-local-search-result-selected-border: var(--v-mark);
+  --vp-local-search-highlight-bg: var(--v-mark);
+  --vp-local-search-highlight-text: var(--v-mark-foreground);
+
+  --vp-home-hero-name-color: var(--v-foreground);
+  --vp-badge-tip-bg: var(--v-mark-wash);
+  --vp-badge-tip-text: var(--v-mark);
+  --vp-badge-warning-bg: color-mix(in srgb, var(--v-warning) 14%, transparent);
+  --vp-badge-warning-text: var(--v-warning-text);
+  --vp-badge-danger-bg: color-mix(in srgb, var(--v-destructive) 14%, transparent);
+  --vp-badge-danger-text: var(--v-destructive);
+  --vp-badge-info-bg: var(--v-border-strong);
+  --vp-badge-info-text: var(--v-muted-foreground);
+}
+
+/* the night sky: a few still stars behind the dark theme, as the app's own sky (none by day) */
+.dark body::before {
+  content: '';
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  opacity: 0.55;
+  background-image:
+    radial-gradient(1px 1px at 12% 18%, var(--v-star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 27% 72%, var(--v-star) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 41% 33%, var(--v-star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 58% 86%, var(--v-star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 66% 12%, var(--v-star) 50%, transparent 51%),
+    radial-gradient(1.5px 1.5px at 79% 57%, var(--v-star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 91% 28%, var(--v-star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 7% 91%, var(--v-star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 84% 93%, var(--v-star) 50%, transparent 51%),
+    radial-gradient(1px 1px at 35% 5%, var(--v-star) 50%, transparent 51%);
+}
+.dark .VPContent,
+.dark .VPNav,
+.dark .VPLocalNav {
+  background-color: transparent;
+}
+.dark .VPNavBar:not(.home).has-sidebar .content-body,
+.dark .VPNavBar .content-body {
+  background-color: color-mix(in srgb, var(--v-background) 88%, transparent);
+  backdrop-filter: blur(8px);
+}
+.dark .VPSidebar {
+  background-color: color-mix(in srgb, var(--v-sidebar) 92%, transparent);
+}
+
+/* reading: Vigil's type, a calm measure */
+.vp-doc {
+  font-size: 16px;
+  line-height: 1.7;
+}
+.vp-doc h1 {
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+.vp-doc h2 {
+  font-weight: 600;
+  border-top-color: var(--v-input);
+}
+.vp-doc h3 {
+  font-weight: 600;
+}
+.vp-doc table {
+  display: table;
+  width: 100%;
+}
+.vp-doc :is(th, td) {
+  padding: 8px 10px;
+  overflow-wrap: anywhere;
+  vertical-align: top;
+}
+.vp-doc td code {
+  white-space: normal;
+}
+@media (min-width: 641px) {
+  .vp-doc th {
+    min-width: 6rem;
+  }
+  .vp-doc th:first-child {
+    min-width: 9rem;
+  }
+}
+@media (max-width: 640px) {
+  .vp-doc table[role='table'] {
+    display: block;
+    overflow: visible;
+  }
+  .vp-doc table[role='table'] thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    clip-path: inset(50%);
+    overflow: hidden;
+  }
+  .vp-doc table[role='table'] :is(tbody, tr, td) {
+    display: block;
+  }
+  .vp-doc table[role='table'] tr {
+    padding: 10px 12px;
+    border: 1px solid var(--v-input);
+  }
+  .vp-doc table[role='table'] tr + tr {
+    border-top: 0;
+  }
+  .vp-doc table[role='table'] td {
+    border: 0;
+    padding: 0;
+  }
+  .vp-doc table[role='table'] td:first-child {
+    font-weight: 600;
+    color: var(--v-foreground);
+  }
+  .vp-doc table[role='table'] td:not(:first-child):not(:empty) {
+    margin-top: 4px;
+  }
+  .vp-doc td[data-label]:not(:empty)::before {
+    content: attr(data-label) / '';
+    margin-inline-end: 8px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--v-muted-foreground);
+  }
+}
+.vp-doc tr:nth-child(2n) {
+  background-color: var(--v-sidebar);
+}
+.vp-doc th {
+  background-color: var(--v-muted);
+  color: var(--v-foreground);
+}
+.vp-doc .custom-block {
+  border-radius: 12px;
+}
+.vp-doc div[class*='language-'],
+.vp-doc .vp-code-group {
+  border-radius: 12px;
+}
+.vp-doc .vp-code-group div[class*='language-'] {
+  border-radius: 0 0 12px 12px;
+}
+.vp-doc .vp-code-group .tabs {
+  border-radius: 12px 12px 0 0;
+}
+.vp-doc img {
+  border-radius: 12px;
+  border: 1px solid var(--v-input);
+}
+
+/* a call's facts in the API reference: its kind, what it needs */
+.vp-doc .call-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin: 8px 0 16px;
+  font-size: 14px;
+  color: var(--v-muted-foreground);
+}
+.vp-doc .call-facts span {
+  padding: 2px 10px;
+  border-radius: 999px;
+  background-color: var(--v-muted);
+}
+
+/* screenshots: the light one by day, the dark one by night */
+.shot-dark {
+  display: none;
+}
+.dark .shot-light {
+  display: none;
+}
+.dark .shot-dark {
+  display: block;
+}
+
+/* the version label in the nav */
+.VPNavBarMenuGroup .text {
+  font-variant-numeric: tabular-nums;
+}
+
+.VPHome .VPFeature {
+  border-radius: 14px;
+  background-color: var(--v-sidebar);
+}
+.VPHome .VPFeature:hover {
+  border-color: var(--v-mark);
+}
+.VPHero .name {
+  font-weight: 600;
+}

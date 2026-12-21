@@ -1,0 +1,43 @@
+/*
+ * The styles of Core's own pages (OwnPage.tsx): Tailwind and Etro's theme, as the app's (styles/app.css), but only the
+ * classes of the files these pages are made of (`source(none)`, then each file by name), so a visitor downloads a small
+ * sheet. A new Etro item on one of them is named here too, with what it imports.
+ */
+@import 'tailwindcss' source(none);
+@import '../etro/etro.css';
+@import '../styles/vivid-dark.css';
+
+@source './OwnPage.tsx';
+@source './share/SharePage.tsx';
+@source './github-app/main.tsx';
+@source '../../vite.own.config.ts';
+@source '../shell/VigilMark.tsx';
+@source '../etro/ui/alert.tsx';
+@source '../etro/ui/built-with-etro.tsx';
+@source '../etro/ui/button.tsx';
+@source '../etro/ui/card.tsx';
+@source '../etro/ui/copy-button.tsx';
+@source '../etro/ui/empty-state.tsx';
+@source '../etro/ui/morph-icon.tsx';
+@source '../etro/ui/roll.tsx';
+@source '../etro/ui/strike.tsx';
+@source '../etro/ui/trace.tsx';
+@source '../etro/lib/gate.tsx';
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/* the view's one filled button wears the colour pair's choice, as in the app (styles/app.css) */
+[data-slot='button'][data-variant='default'],
+[data-slot='copy-button'][data-variant='default'] {
+  --primary: var(--mark);
+  --primary-foreground: var(--mark-foreground);
+}
+@media (hover: hover) and (pointer: fine) {
+  :is([data-slot='button'], [data-slot='copy-button'])[data-variant='default']:hover:not(:disabled, [aria-disabled='true']) {
+    --primary: color-mix(in oklab, var(--mark), var(--foreground) 14%);
+  }
+}

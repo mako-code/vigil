@@ -1,0 +1,32 @@
+# Dependabot opens a pull request when a dependency has a fix or a newer release. Security fixes come as they are
+# published; everything else once a week, grouped so one pull request moves each ecosystem. Every pull request runs
+# ci.yml, whose supply-chain step holds the pins (docs/DEPENDENCIES.md says what each dependency is for).
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    groups:
+      npm:
+        patterns: ['*']
+        update-types: [minor, patch]
+  - package-ecosystem: gomod
+    directory: /agent
+    schedule:
+      interval: weekly
+    groups:
+      go:
+        patterns: ['*']
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    groups:
+      actions:
+        patterns: ['*']
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly

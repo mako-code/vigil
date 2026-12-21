@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en" data-palette="current" data-paradigm="balanced">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <meta name="referrer" content="no-referrer" />
+    <meta name="color-scheme" content="light dark" />
+    <!-- own-style-hashes -->
+    <title>Vigil</title>
+    <link rel="icon" href="/icons/icon.svg" type="image/svg+xml" />
+    <!-- the theme, before the first paint (own-public/theme.js) -->
+    <script src="/theme.js"></script>
+  </head>
+  <body>
+    <!-- own-noscript -->
+    <!-- Core writes the form's address and the manifest in as it serves the page (modules/github-app.ts) -->
+    <div id="root" data-action="{{vigil:action}}" data-manifest="{{vigil:manifest}}"></div>
+    <script type="module" src="/src/own/github-app/main.tsx"></script>
+  </body>
+</html>

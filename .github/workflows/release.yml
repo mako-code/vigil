@@ -1,0 +1,289 @@
+# A tag v* (made by `npm run release -- <version>`, pushed by hand) publishes Vigil:
+#   ghcr.io/mako-code/vigil-core, vigil-agent and vigil-cli for linux/amd64 and linux/arm64, tagged X.Y.Z, X.Y,
+#   X and latest (a pre-release such as 1.1.0-rc.1 gets only its own tag, and latest too while no final release has
+#   been tagged, so the quick start's image exists from the first release on), each with an SBOM and provenance
+#   (buildx attestations) and signed with cosign and the project's key (secrets COSIGN_PRIVATE_KEY and COSIGN_PASSWORD;
+#   its public half is cosign.pub at the repository's root). Keyed, never keyless, and nothing uploaded to a
+#   transparency log: the key is what proves an image, and `cosign verify --insecure-ignore-tlog=true` checks it;
+#   then a GitHub release whose notes are the commits since the previous tag, with the CLI as one file (vigil-X.Y.Z.mjs,
+#   Node 20 or later) and the agent as one file per platform, each with its SHA-256 and signed with the same key
+#   (<file>.sigstore.json beside it; `cosign verify-blob --key cosign.pub --insecure-ignore-tlog=true --bundle` checks it).
+#
+# What a tag may publish: only a commit of the default branch (the verify job refuses any other), and the two jobs that
+# hold the signing key run in the environment `release`. Keep COSIGN_PRIVATE_KEY and COSIGN_PASSWORD in that
+# environment (not as repository secrets) and give it required reviewers: then no pushed tag signs anything until a
+# reviewer says so (docs/site/prologue/contributing.md › Releasing). scripts/supply-chain.mjs holds these rules in CI.
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  verify:
+    name: The tag is the code's version
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      prerelease: ${{ steps.v.outputs.prerelease }}
+      latest: ${{ steps.v.outputs.latest }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the tags: whether a final release exists yet
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Require public visibility, release reviewers and the tag restriction
+        env:
+          REPOSITORY_VISIBILITY: ${{ github.event.repository.visibility }}
+        run: node scripts/release-guard.mts
+      - name: No local files tracked despite .gitignore
+        run: node scripts/release.mjs --check-files
+      - name: The tagged commit is on the default branch
+        env:
+          TAG: ${{ github.ref_name }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: |
+          # a tag on a commit of some other branch (or of none) publishes nothing: what is signed went through main
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" "origin/$DEFAULT_BRANCH"; then
+            echo "::error::The tag $TAG is on $GITHUB_SHA, which is not on $DEFAULT_BRANCH: nothing was built, pushed or signed"
+            exit 1
+          fi
+      - id: v
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          if [ "v$version" != "$TAG" ]; then
+            echo "::error::The tag $TAG does not match package.json's version $version (make tags with npm run release)"
+            exit 1
+          fi
+          grep -q "export const VERSION = '$version';" packages/shared/src/index.ts
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          case "$version" in *-*) echo "prerelease=true" >> "$GITHUB_OUTPUT" ;; *) echo "prerelease=false" >> "$GITHUB_OUTPUT" ;; esac
+          # latest: every final release; a pre-release only while no final release has been tagged
+          if [ "${version#*-}" = "$version" ] || ! git tag --list 'v*' | grep -v -- '-' >/dev/null; then latest=true; else latest=false; fi
+          echo "latest=$latest" >> "$GITHUB_OUTPUT"
+
+  images:
+    name: Publish ${{ matrix.image }}
+    needs: verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    # the signing key is this environment's: its reviewers decide whether a tag is signed
+    environment: release
+    permissions:
+      contents: read
+      packages: write # push to GHCR
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - image: vigil-core
+            target: core
+          - image: vigil-agent
+            target: agent
+          - image: vigil-cli
+            target: cli
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The signing key is there (before anything is pushed)
+        env:
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          if [ -z "$COSIGN_PRIVATE_KEY" ] || [ -z "$COSIGN_PASSWORD" ]; then
+            echo "::error::set the COSIGN_PRIVATE_KEY and COSIGN_PASSWORD secrets of the environment release first (docs/site/prologue/contributing.md › Releasing): nothing was pushed"
+            exit 1
+          fi
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.4 # the flags below are this version's
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
+        with:
+          images: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          # {{major}}.{{minor}} and {{major}} are left out for a pre-release; {{major}} also for 0.x (metadata-action).
+          # latest as the verify job decided: every final release, and a pre-release while there is no final one
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=semver,pattern={{major}}
+          flavor: latest=${{ needs.verify.outputs.latest }}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.image }}
+      - id: build
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: ${{ matrix.target }}
+          # Always refresh OS packages even when an earlier release populated the build cache.
+          no-cache-filters: host-root,cli-root
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          annotations: ${{ steps.meta.outputs.annotations }}
+          build-args: |
+            VERSION=${{ needs.verify.outputs.version }}
+            REVISION=${{ github.sha }}
+            SOURCE=${{ github.server_url }}/${{ github.repository }}
+          sbom: true
+          provenance: mode=max
+          cache-from: type=gha,scope=release-${{ matrix.target }}
+          cache-to: type=gha,scope=release-${{ matrix.target }},mode=max
+      - name: Sign with cosign (the project's key, nothing sent to a transparency log)
+        env:
+          IMAGE: ghcr.io/${{ github.repository_owner }}/${{ matrix.image }}
+          DIGEST: ${{ steps.build.outputs.digest }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          # --use-signing-config=false --tlog-upload=false: no Rekor entry, no Fulcio certificate, no timestamp
+          # authority; only the signature, pushed next to the image in GHCR
+          cosign sign --yes --recursive --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --tlog-upload=false "$IMAGE@$DIGEST"
+          cosign verify --key cosign.pub --insecure-ignore-tlog=true "$IMAGE@$DIGEST" > /dev/null
+          echo "$IMAGE@$DIGEST signed" >> "$GITHUB_STEP_SUMMARY"
+
+  release:
+    name: GitHub release
+    needs: [verify, images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    # the files are signed with the same key as the images
+    environment: release
+    permissions:
+      contents: write # create the release
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '26'
+      - name: The CLI as one file
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          npm ci --no-audit --no-fund --ignore-scripts -w packages/shared -w packages/cli
+          VIGIL_VERSION="$VERSION" node packages/cli/build.mjs
+          cp packages/cli/dist/vigil.mjs "vigil-$VERSION.mjs"
+          sha256sum "vigil-$VERSION.mjs" > "vigil-$VERSION.mjs.sha256"
+          node "vigil-$VERSION.mjs" --version
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: The agent as one file per platform (Linux amd64 and arm64, a Mac with Apple Silicon)
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+        run: |
+          (cd agent && go mod verify)
+          VIGIL_VERSION="$VERSION" node scripts/agent-go.mjs linux/amd64 linux/arm64 darwin/arm64
+          for t in linux-amd64 linux-arm64 darwin-arm64; do cp "agent/bin/vigil-agent-$t" "vigil-agent-$VERSION-$t"; done
+          sha256sum vigil-agent-"$VERSION"-* > "vigil-agent-$VERSION.sha256"
+          test "$("./vigil-agent-$VERSION-linux-amd64" version)" = "$VERSION"
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.4 # the flags below are this version's
+      - name: Sign the files with cosign (the project's key, nothing sent to a transparency log)
+        env:
+          VERSION: ${{ needs.verify.outputs.version }}
+          COSIGN_PRIVATE_KEY: ${{ secrets.COSIGN_PRIVATE_KEY }}
+          COSIGN_PASSWORD: ${{ secrets.COSIGN_PASSWORD }}
+        run: |
+          if [ -z "$COSIGN_PRIVATE_KEY" ] || [ -z "$COSIGN_PASSWORD" ]; then
+            echo "::error::set the COSIGN_PRIVATE_KEY and COSIGN_PASSWORD secrets of the environment release first (docs/site/prologue/contributing.md › Releasing): no release was made"
+            exit 1
+          fi
+          # a checksum beside a file is replaced with it; a signature is not. One bundle a file: <file>.sigstore.json
+          for f in "vigil-$VERSION.mjs" vigil-agent-"$VERSION"-linux-amd64 vigil-agent-"$VERSION"-linux-arm64 vigil-agent-"$VERSION"-darwin-arm64; do
+            cosign sign-blob --yes --key env://COSIGN_PRIVATE_KEY --use-signing-config=false --tlog-upload=false --bundle "$f.sigstore.json" "$f"
+            cosign verify-blob --key cosign.pub --insecure-ignore-tlog=true --bundle "$f.sigstore.json" "$f"
+            echo "$f signed" >> "$GITHUB_STEP_SUMMARY"
+          done
+      - name: Notes from the commits since the previous tag
+        env:
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          OWNER: ${{ github.repository_owner }}
+          REPO: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          prev="$(git describe --tags --abbrev=0 --match 'v*' "$TAG^" 2>/dev/null || true)"
+          range="${prev:+$prev..}$TAG"
+          {
+            if [ -f ".github/releases/$VERSION.md" ]; then
+              cat ".github/releases/$VERSION.md"
+              echo
+            fi
+            echo "## Images"
+            echo
+            echo '```sh'
+            echo "docker pull ghcr.io/$OWNER/vigil-core:$VERSION"
+            echo "docker pull ghcr.io/$OWNER/vigil-agent:$VERSION"
+            echo "docker pull ghcr.io/$OWNER/vigil-cli:$VERSION"
+            echo '```'
+            echo
+            echo "The CLI as one file for Node 20 or later: vigil-$VERSION.mjs below (its SHA-256 in vigil-$VERSION.mjs.sha256)."
+            echo "The agent as one file, for a host without Docker or without its image: vigil-agent-$VERSION-<linux-amd64|linux-arm64|darwin-arm64> below (their SHA-256 in vigil-agent-$VERSION.sha256)."
+            echo
+            echo "Each of these files is signed with the project's key too: its signature is <file>.sigstore.json below. To check a file you downloaded:"
+            echo
+            echo '```sh'
+            echo "cosign verify-blob --key cosign.pub --insecure-ignore-tlog=true --bundle vigil-agent-$VERSION-linux-amd64.sigstore.json vigil-agent-$VERSION-linux-amd64"
+            echo '```'
+            echo
+            echo "linux/amd64 and linux/arm64, with an SBOM and provenance, signed with cosign and the project's key (cosign.pub in the repository). To check a signature:"
+            echo
+            echo '```sh'
+            echo "cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/$OWNER/vigil-core:$VERSION"
+            echo '```'
+            echo
+            echo "Upgrading: $REPO/blob/$TAG/docs/site/prologue/upgrade.md (also at /docs/prologue/upgrade in Vigil itself)."
+            echo
+            total="$(git rev-list --no-merges --count "$range")"
+            if [ -n "$prev" ]; then echo "## Changes since $prev ($total commits)"; else echo "## Changes ($total commits)"; fi
+            echo
+            # a release's body holds 125,000 characters: the first release's whole history may not fit
+            git log --no-merges --pretty='- %s (%h)' "$range" > commits.txt
+            awk -v max=110000 '{ n += length($0) + 1; if (n > max) exit; print }' commits.txt > shown.txt
+            cat shown.txt
+            shown="$(wc -l < shown.txt)"
+            if [ "$shown" -lt "$total" ]; then echo; echo "… and $((total - shown)) earlier commits: $REPO/commits/$TAG"; fi
+          } > notes.md
+          cat notes.md
+      - name: Create the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ needs.verify.outputs.version }}
+          PRERELEASE: ${{ needs.verify.outputs.prerelease }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = true ]; then flags+=(--prerelease); fi
+          # vigil-agent-$VERSION-*: the agent's three files and the signature of each (<file>.sigstore.json)
+          for platform in linux-amd64 linux-arm64 darwin-arm64; do
+            test -s "vigil-agent-$VERSION-$platform.sigstore.json"
+          done
+          gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --title "Vigil $VERSION" --notes-file notes.md "${flags[@]}" "vigil-$VERSION.mjs" "vigil-$VERSION.mjs.sha256" "vigil-$VERSION.mjs.sigstore.json" vigil-agent-"$VERSION"-* "vigil-agent-$VERSION.sha256"

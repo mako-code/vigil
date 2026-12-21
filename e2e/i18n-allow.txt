@@ -1,0 +1,27 @@
+# e2e/i18n-leaks.mjs: what is not language on a German page though it looks English. One token (a word, matched
+# whole and without case) or a /regex/ a line. Names people give things and Docker's names are read from Core and need
+# no line here; this holds the rest: products, units, ids, versions, protocols, file names.
+/\b[0-9a-f]{12,64}\b/
+/\bv?\d+(?:\.\d+)+(?:[-+][\w.]+)?\b/
+/\b[\w.-]+\.(?:ts|tsx|js|mjs|json|ya?ml|toml|md|env|sh|log|conf|txt)\b/
+/\bhttps?:\/\/\S+/
+/\b[\w-]+@[\w.-]+\b/
+/\bi18-[\w-]+/
+# slugs and example names (my-action, builds-on-local), image references (busybox:latest), absolute paths, secret references (${{ secrets.NAME }})
+/[\w./-]+:[\w.-]+/
+# Docker's moving tag (an image's :latest, after its name; Tag latest)
+/:latest\b/
+/^\s*latest\b/
+# and as the tag a build sets (a build's Settings: "Als latest taggen")
+/[Aa]ls latest\b/
+# a product's own button, quoted as it reads there (a Slack channel's hint: „Add new webhook to workspace“)
+/Add new webhook to workspace/
+/\b[a-z0-9]+(?:-[a-z0-9]+)+\b/
+/(?:^|\s)\/[\w./-]+/
+/\$\{\{ secrets(\.[A-Za-z0-9_]+|\[[^\]]+\]) \}\}/
+# schedules are written in English (the schedule parser reads English): an expression shown as written or as an example
+/\bevery (?:\d+ (?:seconds?|minutes?|hours?|days?)|day|hour|weekday|(?:mon|tues|wednes|thurs|fri|satur|sun)day)(?: at [\d:]+(?:am|pm)?)?/
+# Docker compose's commands, as a run's step names them
+/\bcompose (?:up|down|pull|build)\b/
+# the tag Docker calls latest, quoted as a name
+/„latest“/

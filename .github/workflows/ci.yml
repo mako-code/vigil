@@ -1,0 +1,218 @@
+# Every push and pull request: types, the feature inventory, motion on tokens, the unit suite against a sandboxed
+# Docker, the web build, the three images built and started (amd64, nothing pushed), and the Go agent.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: '26'
+
+jobs:
+  check:
+    name: Types, inventory, motion, web build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      - name: No local files tracked despite .gitignore
+        run: node scripts/release.mjs --check-files
+      - run: npm ci --no-audit --no-fund
+      - name: tsc, every package
+        run: npm run typecheck
+      - name: The code is formatted (Prettier, .prettierrc.json; npm run format writes it)
+        run: npm run format:check
+      - name: The web's typed calls are what Core registers (packages/shared/src/api-calls.ts)
+        run: node scripts/api-calls.mjs --check
+      - name: Every registered call is in docs/FEATURES.md
+        run: node scripts/features.mjs
+      - name: The deploy Action's CLI is what packages/cli builds
+        run: node packages/cli/build.mjs --check
+      - name: scripts/ci-local.mjs (npm run ci) knows every step of this file
+        run: node scripts/ci-local.mjs --check
+      - name: Everything from outside is pinned (the Dockerfile, the workflows, the lockfile, the Go agent's modules, docs/DEPENDENCIES.md)
+        run: node scripts/supply-chain.mjs
+      - name: The Go agent's golden vectors are what Core's TypeScript protocol makes now
+        run: node scripts/agent-vectors.mts --check
+      - name: docs/AGENT_PROTOCOL.md's table of calls is what the agent answers
+        run: node scripts/agent-protocol-doc.mjs --check
+      - name: No high or critical advisory in what the images run
+        run: npm audit --omit=dev --audit-level=high
+      - name: Motion on the system's tokens
+        run: node scripts/motion-lint.mjs
+      - name: No CSS rule for a class no code names
+        run: node scripts/css-unused.mjs
+      - name: No export that no other file imports, in shared, Core, the CLI and the web (knip.json)
+        run: node scripts/exports-check.mjs
+      - name: Every word on screen is a message in English and German (docs/i18n/GLOSSARY.de.md)
+        run: node scripts/i18n-check.mjs
+      - name: Web build
+        run: npm run build -w web
+      - name: The web app opens fast (download budget for the first load, every chunk and the English words in it)
+        run: node scripts/bundle-budget.mjs
+      - name: The user docs agree with the code (links, every call, every setting, generated pages current)
+        run: npm run docs:check
+      - name: The user docs build
+        run: npm run docs:build
+
+  test:
+    name: Unit suite
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+      # every test's agent, and Core's own, is the Go binary: npm test's pretest builds it (scripts/agent-go.mjs)
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - run: npm ci --no-audit --no-fund
+      # Only the second, disposable daemon is used for bulk operations and leaving Swarm.
+      - name: Start the sandboxed Docker daemons (dind)
+        run: |
+          docker run -d --privileged --name vigil-dev-dind -p 127.0.0.1:23750:2375 -e DOCKER_TLS_CERTDIR= docker:29-dind --tls=false
+          docker run -d --privileged --name vigil-empty-dind -p 127.0.0.1:23751:2375 -e DOCKER_TLS_CERTDIR= docker:29-dind --tls=false --label vigil.test=disposable
+          for port in 23750 23751; do
+            for _ in $(seq 1 60); do docker -H "tcp://127.0.0.1:$port" info >/dev/null 2>&1 && break; sleep 1; done
+            docker -H "tcp://127.0.0.1:$port" version
+          done
+      # Fails early, naming whose they are, when networks left behind have nearly used up the dind's address pools
+      - name: The dind's networks
+        run: node scripts/dind-networks.mjs
+      # Every Docker Hub image the suite runs (packages/core/test/images.ts), pulled once when missing; the suite runs
+      # with VIGIL_PULL_POLICY=missing and never pulls them again (npm test's pretest makes the same check)
+      - name: The suite's images in the dind
+        run: node packages/core/test/images.ts
+      - name: npm test
+        env:
+          VIGIL_TEST_EMPTY_DOCKER_HOST: tcp://127.0.0.1:23751
+        run: npm test
+      - name: The dind's log, when the suite failed
+        if: failure()
+        run: docker logs --tail 200 vigil-dev-dind
+
+  agent:
+    name: The Go agent (vet, tests, staticcheck, vulnerabilities, builds)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: agent/go.mod
+          cache-dependency-path: agent/go.sum
+      - name: The modules are what go.sum says, go vet, go test (the golden vectors, the refusals, the fuzz seeds)
+        run: cd agent && go mod verify && go vet ./... && go test ./...
+      - name: staticcheck
+        run: cd agent && go run honnef.co/go/tools/cmd/staticcheck@v0.8.2 ./...
+      - name: No known vulnerability in what the agent calls (govulncheck)
+        run: cd agent && go run golang.org/x/vuln/cmd/govulncheck@v1.8.0 ./...
+      - name: It builds for Linux (static, amd64 and arm64) and macOS
+        run: |
+          cd agent
+          for t in linux/amd64 linux/arm64 darwin/arm64; do CGO_ENABLED=0 GOOS=${t%/*} GOARCH=${t#*/} go build -trimpath -o /dev/null ./cmd/vigil-agent; done
+
+  images:
+    name: Images build and start
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build Core
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: core
+          load: true
+          tags: vigil-core:ci
+          build-args: |
+            VERSION=0.0.0-ci
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=core
+          cache-to: type=gha,scope=core,mode=max
+      - name: Build the agent
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: agent
+          load: true
+          tags: vigil-agent:ci
+          build-args: |
+            VERSION=0.0.0-ci
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=agent
+          cache-to: type=gha,scope=agent,mode=max
+      - name: Build the CLI
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          target: cli
+          load: true
+          tags: vigil-cli:ci
+          build-args: |
+            VERSION=0.0.0-ci
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=cli
+          cache-to: type=gha,scope=cli,mode=max
+      - name: The CLI image runs vigil
+        run: |
+          test "$(docker run --rm vigil-cli:ci vigil --version)" = 0.0.0-ci
+          docker run --rm vigil-cli:ci sh -ec 'test "$(id -u)" = 1000 && test -w "$HOME" && vigil --version'
+          docker run --rm vigil-cli:ci vigil --help | grep 'vigil app deploy' >/dev/null
+      - name: Core starts, answers and serves the app
+        run: |
+          docker run -d --name vigil-ci -p 127.0.0.1:8460:8460 -v /var/run/docker.sock:/var/run/docker.sock \
+            -e VIGIL_INIT_ADMIN_USERNAME=admin -e VIGIL_INIT_ADMIN_PASSWORD=ci-admin-password vigil-core:ci
+          for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' vigil-ci)" = healthy ] && break; sleep 2; done
+          docker logs vigil-ci
+          test "$(docker inspect -f '{{.State.Health.Status}}' vigil-ci)" = healthy
+          curl -fsS http://127.0.0.1:8460/ | grep '<!doctype html>' >/dev/null
+          curl -fsS http://127.0.0.1:8460/docs/deploying/apps | grep '<title>Apps' >/dev/null
+          docker exec vigil-ci vigil --help >/dev/null
+      - name: The agent starts and answers
+        run: |
+          docker run -d --name vigil-agent-ci -v /var/run/docker.sock:/var/run/docker.sock -e VIGIL_TRUST_FIRST_CORE=1 vigil-agent:ci
+          for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' vigil-agent-ci)" = healthy ] && break; sleep 2; done
+          docker logs vigil-agent-ci
+          test "$(docker inspect -f '{{.State.Health.Status}}' vigil-agent-ci)" = healthy
+      # Nothing setuid or setgid in any image, no tests, no package manager or compiler; and
+      # Core starts on a read-only root with no new privileges (docs/site/security/hardening.md says it can)
+      - name: The images hold nothing they do not run, and Core starts on a read-only root
+        run: |
+          for img in vigil-core:ci vigil-agent:ci vigil-cli:ci; do
+            docker run --rm --user 0 --entrypoint sh "$img" -c 'left="$(find / -xdev -type f -perm /6000; ls -d /app/packages/*/test 2>/dev/null; for t in apk npm npx gcc g++ make python3 curl wget; do command -v $t; done)"; [ -z "$left" ] || { echo "left in the image:"; echo "$left"; exit 1; }'
+          done
+          docker run -d --name vigil-ro-ci --read-only --tmpfs /tmp --tmpfs /root --security-opt no-new-privileges:true \
+            -v /var/run/docker.sock:/var/run/docker.sock -v vigil-ro-ci-data:/var/lib/vigil vigil-core:ci
+          for _ in $(seq 1 60); do [ "$(docker inspect -f '{{.State.Health.Status}}' vigil-ro-ci)" = healthy ] && break; sleep 2; done
+          docker logs vigil-ro-ci
+          test "$(docker inspect -f '{{.State.Health.Status}}' vigil-ro-ci)" = healthy
+      - name: Sizes
+        run: docker image ls --format '{{.Repository}}:{{.Tag}} {{.Size}}' | grep ':ci'

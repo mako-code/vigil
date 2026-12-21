@@ -1,0 +1,677 @@
+// Package terminals is terminal sessions that outlive the browser tab: a PTY
+// per session (a host shell, `docker exec -it` into a container, or `msb exec -t` into a sandbox), its recent output
+// kept so a reconnect replays where you were, any number of viewers attached.
+package terminals
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"syscall"
+	"time"
+	"unicode/utf8"
+
+	"github.com/creack/pty"
+
+	"github.com/mako-code/vigil/agent/internal/proc"
+	"github.com/mako-code/vigil/agent/internal/protocol"
+	"github.com/mako-code/vigil/agent/internal/rpc"
+)
+
+const historyBytes = 512 * 1024
+
+// DefaultShell starts the best shell an image has.
+const DefaultShell = `if command -v bash >/dev/null 2>&1; then exec bash; elif command -v ash >/dev/null 2>&1; then exec ash; else exec sh; fi`
+
+// ContainerName is a container's name or id as Docker takes one: never an option of `docker exec`.
+var ContainerName = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]{0,254}$`)
+
+func notAContainer(c string) error {
+	r := []rune(c)
+	if len(r) > 80 {
+		r = r[:80]
+	}
+	return fmt.Errorf("Not a container name: %s", strconv.Quote(string(r)))
+}
+
+// SandboxName is a sandbox name msb takes.
+var SandboxName = regexp.MustCompile(`^[a-z0-9][a-z0-9_.-]{0,127}$`)
+
+// Spec is a TerminalCreateSpec.
+type Spec struct {
+	Name      string `json:"name"`
+	Kind      string `json:"kind"`
+	Container string `json:"container,omitempty"`
+	Command   string `json:"command,omitempty"`
+	Recreate  string `json:"recreate,omitempty"`
+	Cols      int    `json:"cols,omitempty"`
+	Rows      int    `json:"rows,omitempty"`
+}
+
+// Info is a TerminalInfo.
+type Info struct {
+	Name         string  `json:"name"`
+	Kind         string  `json:"kind"`
+	Container    string  `json:"container,omitempty"`
+	Command      string  `json:"command"`
+	CreatedAt    int64   `json:"created_at"`
+	StoredSizeKB float64 `json:"stored_size_kb"`
+	Alive        bool    `json:"alive"`
+}
+
+type message struct {
+	data *string
+	exit *int
+}
+
+type session struct {
+	mu      sync.Mutex
+	info    Info
+	pty     *os.File
+	cmd     *exec.Cmd
+	history string
+	viewers map[int]func(message)
+	next    int
+	exited  *int
+	mark    string
+	done    chan struct{}
+}
+
+func (s *session) view(f func(message)) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.next++
+	s.viewers[s.next] = f
+	return s.next
+}
+
+func (s *session) unview(id int) {
+	s.mu.Lock()
+	delete(s.viewers, id)
+	s.mu.Unlock()
+}
+
+func (s *session) send(m message) {
+	s.mu.Lock()
+	vs := make([]func(message), 0, len(s.viewers))
+	for _, v := range s.viewers {
+		vs = append(vs, v)
+	}
+	s.mu.Unlock()
+	for _, v := range vs {
+		v(m)
+	}
+}
+
+func (s *session) write(d string) {
+	if s.pty != nil {
+		_, _ = s.pty.Write([]byte(d))
+	}
+}
+
+func (s *session) resize(cols, rows int) {
+	s.mu.Lock()
+	alive := s.exited == nil
+	s.mu.Unlock()
+	if alive && s.pty != nil && cols > 0 && rows > 0 {
+		_ = pty.Setsize(s.pty, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	}
+}
+
+// Settings are what the agent's config says of terminals.
+type Settings struct {
+	DefaultCommand            string
+	DisableTerminals          bool
+	DisableContainerTerminals bool
+	Docker                    bool
+	// Msb finds the msb binary ("" when none)
+	Msb func() string
+}
+
+// Terminals are one agent's sessions.
+type Terminals struct {
+	c        Settings
+	mu       sync.Mutex
+	sessions map[string]*session
+}
+
+// New is an agent's terminals.
+func New(c Settings) *Terminals { return &Terminals{c: c, sessions: map[string]*session{}} }
+
+// DockerOff is the refusal of a container's terminal on an agent without Docker.
+func DockerOff() error {
+	return &rpc.Error{Message: protocol.DockerOffMessage, Code: protocol.DockerOff}
+}
+
+// List is every session.
+func (t *Terminals) List() []Info {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	out := []Info{}
+	for _, s := range t.sessions {
+		s.mu.Lock()
+		i := s.info
+		i.StoredSizeKB = float64(len(s.history)) / 1024
+		i.Alive = s.exited == nil
+		s.mu.Unlock()
+		out = append(out, i)
+	}
+	return out
+}
+
+func randHex(n int) string {
+	b := make([]byte, n)
+	_, _ = rand.Read(b)
+	return hex.EncodeToString(b)
+}
+
+func env() []string {
+	return append(proc.CleanEnv(), "TERM=xterm-256color", "COLORTERM=truecolor")
+}
+
+func home() string {
+	if h := os.Getenv("HOME"); h != "" {
+		return h
+	}
+	return "/"
+}
+
+func (t *Terminals) start(name, kind, container, command, file string, args []string, cwd string, cols, rows int, mark string) (*session, error) {
+	if cols <= 0 {
+		cols = 120
+	}
+	if rows <= 0 {
+		rows = 32
+	}
+	cmd := exec.Command(file, args...)
+	cmd.Env = env()
+	cmd.Dir = cwd
+	f, err := pty.StartWithSize(cmd, &pty.Winsize{Cols: uint16(cols), Rows: uint16(rows)})
+	if err != nil {
+		return nil, err
+	}
+	s := &session{info: Info{Name: name, Kind: kind, Container: container, Command: command, CreatedAt: proc.Now(), Alive: true}, pty: f, cmd: cmd, viewers: map[int]func(message){}, mark: mark, done: make(chan struct{})}
+	read := make(chan struct{})
+	go func() {
+		defer close(read)
+		buf := make([]byte, 32*1024)
+		var partial []byte
+		for {
+			n, err := f.Read(buf)
+			if n > 0 {
+				data := append(partial, buf[:n]...)
+				cut := len(data)
+				for i := 0; i < 3 && i < len(data); i++ {
+					if c := data[len(data)-1-i]; c&0xc0 != 0x80 {
+						if !utf8.FullRune(data[len(data)-1-i:]) {
+							cut = len(data) - 1 - i
+						}
+						break
+					}
+				}
+				partial = append([]byte(nil), data[cut:]...)
+				d := strings.ToValidUTF8(string(data[:cut]), "�")
+				s.mu.Lock()
+				s.history += d
+				if len(s.history) > historyBytes {
+					s.history = s.history[len(s.history)-historyBytes:]
+				}
+				s.mu.Unlock()
+				s.send(message{data: &d})
+			}
+			if err != nil {
+				return
+			}
+		}
+	}()
+	go func() {
+		err := cmd.Wait()
+		select {
+		case <-read:
+		case <-time.After(time.Second):
+		}
+		code := 0
+		var ee *exec.ExitError
+		if errors.As(err, &ee) {
+			if ws, ok := ee.Sys().(syscall.WaitStatus); ok && ws.Exited() {
+				code = ws.ExitStatus()
+			}
+		}
+		s.mu.Lock()
+		s.exited = &code
+		s.info.Alive = false
+		s.mu.Unlock()
+		s.send(message{exit: &code})
+		_ = f.Close()
+		close(s.done)
+	}()
+	return s, nil
+}
+
+// Create makes a session (or answers the one of that name, as its recreate rule says).
+func (t *Terminals) Create(spec Spec) (Info, error) {
+	if spec.Kind == "server" && t.c.DisableTerminals {
+		return Info{}, errors.New("Server terminals are disabled on this agent (VIGIL_DISABLE_TERMINALS)")
+	}
+	if (spec.Kind == "container" || spec.Kind == "sandbox") && t.c.DisableContainerTerminals {
+		return Info{}, errors.New("Container terminals are disabled on this agent")
+	}
+	if spec.Kind == "container" && !t.c.Docker {
+		return Info{}, DockerOff()
+	}
+	command := strings.TrimSpace(spec.Command)
+	if command == "" {
+		if spec.Kind == "server" {
+			command = t.c.DefaultCommand
+		} else {
+			command = "sh"
+		}
+	}
+	t.mu.Lock()
+	existing := t.sessions[spec.Name]
+	t.mu.Unlock()
+	if existing != nil {
+		recreate := spec.Recreate
+		if recreate == "" {
+			recreate = "Never"
+		}
+		existing.mu.Lock()
+		same := existing.info.Command == command && existing.info.Container == spec.Container
+		alive := existing.exited == nil
+		info := existing.info
+		existing.mu.Unlock()
+		if alive && (recreate == "Never" || (recreate == "DifferentCommand" && same)) {
+			return info, nil
+		}
+		go func() { _ = t.Delete(spec.Name) }()
+		t.mu.Lock()
+		if t.sessions[spec.Name] == existing {
+			delete(t.sessions, spec.Name)
+		}
+		t.mu.Unlock()
+	}
+	var file, cwd, mark string
+	var args []string
+	shell := func() []string {
+		if command == "sh" || command == "auto" {
+			return []string{"sh", "-c", DefaultShell}
+		}
+		return []string{"sh", "-c", command}
+	}
+	switch spec.Kind {
+	case "container":
+		if spec.Container == "" {
+			return Info{}, errors.New("No container given")
+		}
+		if !ContainerName.MatchString(spec.Container) {
+			return Info{}, notAContainer(spec.Container)
+		}
+		file = "docker"
+		mark = randHex(12)
+		args = append([]string{"exec", "-it", "-e", "TERM=xterm-256color", "-e", "VIGIL_TERMINAL=" + mark, spec.Container}, shell()...)
+	case "sandbox":
+		if spec.Container == "" {
+			return Info{}, errors.New("No sandbox given")
+		}
+		if !SandboxName.MatchString(spec.Container) {
+			return Info{}, fmt.Errorf("Not a sandbox name: %s", spec.Container)
+		}
+		msb := ""
+		if t.c.Msb != nil {
+			msb = t.c.Msb()
+		}
+		if msb == "" {
+			return Info{}, errors.New("microsandbox is not installed on this host")
+		}
+		file = msb
+		args = append([]string{"exec", "-t", "-e", "TERM=xterm-256color", spec.Container, "--"}, shell()...)
+		cwd = home()
+	default:
+		file = "/bin/sh"
+		args = []string{"-c", command}
+		cwd = home()
+	}
+	s, err := t.start(spec.Name, spec.Kind, spec.Container, command, file, args, cwd, spec.Cols, spec.Rows, mark)
+	if err != nil {
+		return Info{}, fmt.Errorf("Terminals are unavailable on this agent: %w", err)
+	}
+	t.mu.Lock()
+	t.sessions[spec.Name] = s
+	t.mu.Unlock()
+	return s.info, nil
+}
+
+func reapScript(mark string) string {
+	return `m='VIGIL_TERMINAL=` + mark + `'; found() { for p in /proc/[0-9]*; do [ "${p#/proc/}" = "$$" ] && continue; grep -q "$m" "$p/environ" 2>/dev/null && echo "${p#/proc/}"; done; }; ` +
+		`l=$(found); [ -z "$l" ] && exit 0; kill -HUP $l 2>/dev/null; i=0; while [ $i -lt 10 ]; do sleep 0.2; l=$(found); [ -z "$l" ] && exit 0; i=$((i+1)); done; kill -KILL $l 2>/dev/null; exit 0`
+}
+
+var markRe = regexp.MustCompile(`^[a-f0-9]{16,64}$`)
+
+// Reap ends what a container terminal started there (every process carrying its mark); within 15 s.
+func Reap(container, mark string) {
+	if !markRe.MatchString(mark) || !ContainerName.MatchString(container) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "docker", "exec", container, "sh", "-c", reapScript(mark))
+	cmd.Env = proc.CleanEnv()
+	_ = cmd.Run()
+}
+
+// Delete ends a session: its PTY, and in a container what its shell started there.
+func (t *Terminals) Delete(name string) error {
+	t.mu.Lock()
+	s := t.sessions[name]
+	delete(t.sessions, name)
+	t.mu.Unlock()
+	if s == nil {
+		return nil
+	}
+	if s.cmd != nil && s.cmd.Process != nil {
+		_ = s.cmd.Process.Signal(syscall.SIGHUP)
+	}
+	s.mu.Lock()
+	code := 0
+	if s.exited != nil {
+		code = *s.exited
+	}
+	s.mu.Unlock()
+	s.send(message{exit: &code})
+	if s.mark != "" && s.info.Container != "" {
+		Reap(s.info.Container, s.mark)
+	}
+	return nil
+}
+
+// DeleteAll ends every session.
+func (t *Terminals) DeleteAll() int {
+	t.mu.Lock()
+	names := make([]string, 0, len(t.sessions))
+	for n := range t.sessions {
+		names = append(names, n)
+	}
+	t.mu.Unlock()
+	var wg sync.WaitGroup
+	for _, n := range names {
+		wg.Add(1)
+		go func() { defer wg.Done(); _ = t.Delete(n) }()
+	}
+	wg.Wait()
+	return len(names)
+}
+
+// Data is a terminal's output event.
+type Data struct {
+	Data   string `json:"data"`
+	Replay bool   `json:"replay,omitempty"`
+	Stderr bool   `json:"stderr,omitempty"`
+}
+
+// Exit is an attach's answer.
+type Exit struct {
+	ExitCode *int `json:"exit_code,omitempty"`
+}
+
+type input struct {
+	Data   *string `json:"data"`
+	Resize *struct {
+		Cols float64 `json:"cols"`
+		Rows float64 `json:"rows"`
+	} `json:"resize"`
+}
+
+// Attach streams a session to one viewer until it detaches (the call is cancelled) or the session ends.
+func (t *Terminals) Attach(c *rpc.Call, name string, cols, rows int) (Exit, error) {
+	t.mu.Lock()
+	s := t.sessions[name]
+	t.mu.Unlock()
+	if s == nil {
+		return Exit{}, fmt.Errorf("No terminal named %s", name)
+	}
+	if cols > 0 && rows > 0 {
+		s.resize(cols, rows)
+	}
+	s.mu.Lock()
+	hist := s.history
+	exited := s.exited
+	s.mu.Unlock()
+	if hist != "" {
+		_ = c.Emit(Data{Data: hist, Replay: true})
+	}
+	if exited != nil {
+		e := *exited
+		return Exit{&e}, nil
+	}
+	ended := make(chan int, 1)
+	id := s.view(func(m message) {
+		if m.data != nil {
+			_ = c.Emit(Data{Data: *m.data})
+		}
+		if m.exit != nil {
+			select {
+			case ended <- *m.exit:
+			default:
+			}
+		}
+	})
+	defer s.unview(id)
+	c.OnInput(func(raw json.RawMessage) {
+		var in input
+		if json.Unmarshal(raw, &in) != nil {
+			return
+		}
+		if in.Data != nil {
+			s.write(*in.Data)
+		}
+		if in.Resize != nil && in.Resize.Cols > 0 && in.Resize.Rows > 0 {
+			s.resize(int(min(in.Resize.Cols, 1000)), int(min(in.Resize.Rows, 500)))
+		}
+	})
+	select {
+	case code := <-ended:
+		return Exit{&code}, nil
+	case <-c.Ctx.Done():
+		return Exit{}, nil
+	}
+}
+
+// Run is one command on this host without a TTY: its output streamed as it comes (stderr marked), its exit status.
+func (t *Terminals) Run(c *rpc.Call, command string) (map[string]int, error) {
+	if t.c.DisableTerminals {
+		return nil, errors.New("Server terminals are disabled on this agent (VIGIL_DISABLE_TERMINALS)")
+	}
+	if strings.TrimSpace(command) == "" {
+		return nil, errors.New("Give a command")
+	}
+	cmd := exec.Command("/bin/sh", "-c", command)
+	cmd.Dir = home()
+	cmd.Env = proc.CleanEnv()
+	out, _ := cmd.StdoutPipe()
+	errp, _ := cmd.StderrPipe()
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	pump := func(r io.Reader, stderr bool) {
+		defer wg.Done()
+		buf := make([]byte, 32*1024)
+		for {
+			n, err := r.Read(buf)
+			if n > 0 {
+				mu.Lock()
+				_ = c.Emit(Data{Data: strings.ToValidUTF8(string(buf[:n]), "�"), Stderr: stderr})
+				mu.Unlock()
+			}
+			if err != nil {
+				return
+			}
+		}
+	}
+	wg.Add(2)
+	go pump(out, false)
+	go pump(errp, true)
+	stop := context.AfterFunc(c.Ctx, func() {
+		_ = cmd.Process.Signal(syscall.SIGTERM)
+		time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
+	})
+	defer stop()
+	wg.Wait()
+	err := cmd.Wait()
+	code := 0
+	var ee *exec.ExitError
+	if errors.As(err, &ee) {
+		ws, _ := ee.Sys().(syscall.WaitStatus)
+		switch {
+		case ws.Exited():
+			code = ws.ExitStatus()
+		case ws.Signaled():
+			code = 128 + int(ws.Signal())
+		default:
+			code = 1
+		}
+	} else if err != nil {
+		return nil, err
+	}
+	return map[string]int{"exit_code": code}, nil
+}
+
+// Execute types one command into a session and streams until it prints its sentinel with the exit code.
+func (t *Terminals) Execute(c *rpc.Call, name, command string, init *Spec) (map[string]int, error) {
+	t.mu.Lock()
+	s := t.sessions[name]
+	t.mu.Unlock()
+	if s == nil {
+		if init == nil {
+			return nil, fmt.Errorf("No terminal named %s", name)
+		}
+		sp := *init
+		sp.Name = name
+		if _, err := t.Create(sp); err != nil {
+			return nil, err
+		}
+		t.mu.Lock()
+		s = t.sessions[name]
+		t.mu.Unlock()
+	}
+	id := randHex(4)
+	start := "__VIGIL_START_" + id + "__"
+	end := "__VIGIL_END_" + id + "__"
+	endRe := regexp.MustCompile(regexp.QuoteMeta(end) + `:(\d+)`)
+	s.mu.Lock()
+	before := s.history
+	s.mu.Unlock()
+	captured := ""
+	scrub := func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		at := strings.LastIndex(s.history, end)
+		after := ""
+		if at >= 0 {
+			if nl := strings.IndexByte(s.history[at:], '\n'); nl >= 0 {
+				after = s.history[at+nl+1:]
+			}
+		}
+		s.history = before + captured + after
+	}
+	result := make(chan int, 1)
+	var mu sync.Mutex
+	buf := ""
+	started := false
+	finished := false
+	vid := s.view(func(m message) {
+		mu.Lock()
+		defer mu.Unlock()
+		if finished {
+			return
+		}
+		if m.exit != nil {
+			finished = true
+			result <- *m.exit
+			return
+		}
+		if m.data != nil {
+			buf += *m.data
+		}
+		if !started {
+			i := strings.Index(buf, start+"\r\n")
+			if i < 0 {
+				i = strings.Index(buf, start+"\n")
+			}
+			if i < 0 || strings.LastIndex(buf, start) != i {
+				return
+			}
+			started = true
+			buf = strings.TrimPrefix(strings.TrimPrefix(buf[i+len(start):], "\r"), "\n")
+		}
+		if loc := endRe.FindStringSubmatchIndex(buf); loc != nil {
+			_ = c.Emit(Data{Data: buf[:loc[0]]})
+			captured += buf[:loc[0]]
+			code, _ := strconv.Atoi(buf[loc[2]:loc[3]])
+			finished = true
+			time.AfterFunc(80*time.Millisecond, scrub)
+			result <- code
+			return
+		}
+		if keep := strings.LastIndexByte(buf, '\n'); keep >= 0 {
+			_ = c.Emit(Data{Data: buf[:keep+1]})
+			captured += buf[:keep+1]
+			buf = buf[keep+1:]
+		}
+	})
+	defer s.unview(vid)
+	s.write("printf '%s\\n' '" + start + "'; " + command + "; printf '%s:%s\\n' '" + end + "' \"$?\"\n")
+	select {
+	case code := <-result:
+		return map[string]int{"exit_code": code}, nil
+	case <-c.Ctx.Done():
+		s.write("\x03")
+		return map[string]int{"exit_code": 130}, nil
+	}
+}
+
+// Exec is a one-off TTY that is not kept as a session (it closes with the viewer): a container's shell, a sandbox's,
+// or `docker attach` to a container's main process.
+func (t *Terminals) Exec(c *rpc.Call, container, shell string, cols, rows int, attach, sandbox bool) (Exit, error) {
+	name := "__ephemeral_" + randHex(6)
+	if attach && !t.c.Docker {
+		return Exit{}, DockerOff()
+	}
+	if attach {
+		if !ContainerName.MatchString(container) {
+			return Exit{}, notAContainer(container)
+		}
+		s, err := t.start(name, "container", container, "attach", "docker", []string{"attach", "--sig-proxy=false", container}, "", cols, rows, "")
+		if err != nil {
+			return Exit{}, fmt.Errorf("Terminals are unavailable on this agent: %w", err)
+		}
+		t.mu.Lock()
+		t.sessions[name] = s
+		t.mu.Unlock()
+	} else {
+		kind := "container"
+		if sandbox {
+			kind = "sandbox"
+		}
+		if shell == "" {
+			shell = "sh"
+		}
+		if _, err := t.Create(Spec{Name: name, Kind: kind, Container: container, Command: shell, Cols: cols, Rows: rows}); err != nil {
+			return Exit{}, err
+		}
+	}
+	defer func() { _ = t.Delete(name) }()
+	return t.Attach(c, name, cols, rows)
+}

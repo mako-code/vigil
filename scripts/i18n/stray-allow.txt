@@ -1,0 +1,21 @@
+# Strings the stray-English check (scripts/i18n/stray.mjs, part of scripts/i18n-check.mjs) lets through on purpose:
+# what reads like a word but is not language a person reads in Vigil's voice. One a line, tab-separated:
+# <file from the repo root>	<the text as the check quotes it>	<why it is not a message>
+packages/web/src/pages/channel/endpoint.tsx	"ISO 8601"	the name of a standard (a template variable's format), the same in every language
+packages/web/src/lib/alert-words.ts	"Test"	the alert type Test, kept in English by the glossary and the same word in German
+packages/web/src/pages/ContainerPage.tsx	"saved"	a default image name (saved:snapshot), a name a person keeps or changes, not a sentence
+packages/web/src/pages/AppNewImage.tsx	"latest"	the image tag latest, a code shown in mono
+packages/web/src/pages/DiagnosticsPage.tsx	"(API ${})"	Docker's API version after the engine's (API 1.47), a name and a number
+packages/web/src/pages/DiagnosticsPage.tsx	"Rootless"	Docker's rootless mode by its name, the term German developers use
+packages/web/src/pages/server/Sandboxes.tsx	"KVM (/dev/kvm)"	the hypervisor's name and its device path
+@vigil/shared	"ALERT_TEMPLATE_FIELDS"	field names a Custom alerter's body names as {{field}}: code, shown as code
+@vigil/shared	"RESOURCE_PLURALS"	the suffix of an API method such as ListNotificationChannels in lib/store.ts. Resource labels use messages.
+@vigil/shared	"EXECUTIONS"	its labels are shown through op.* messages (lib/kinds EXEC_META), never as they are
+@vigil/shared	"TAG_COLORS"	colour codes, shown through settings.tagColourName
+@vigil/shared	"FIRST_SIGN_IN"	the API's values (refuse, pending, no_access, groups): each is said with settings.siFirst.<value>
+@vigil/shared	"SIGN_IN_ICONS"	icon names of the UI's set: each is said with settings.siIcon.<name>
+@vigil/shared	"SIGN_IN_PRESETS"	the presets' product names (Authentik, Keycloak, Entra ID, Google, GitHub), their scopes and example addresses: names and codes, the same in every language
+@vigil/shared	"ALERT_TYPES"	alert type names (code): each is said by ALERT_WORDS in the alerts area
+@vigil/shared	"WORKFLOW_EVENTS"	event names (code): each is said by a workflow.ev* message
+@vigil/shared	"APPROVAL_COVERS"	what a policy covers, as codes: shown through approvals.cover.* messages (components/Approvals.tsx coverWord)
+@vigil/shared	"APPROVAL_COVERS_DEFAULT"	the same codes, the ones ticked on a new policy

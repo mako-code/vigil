@@ -1,0 +1,145 @@
+---
+title: Release notes
+---
+
+# Release notes
+
+What each version of Vigil brings, newest first. Anything in a later version that changes how an existing install behaves is also in the [Upgrade guide](./upgrade), with what to do about it.
+
+## Versioning
+
+Vigil follows semantic versioning. Core and every agent report one version; an agent whose version differs from Core's raises a **ServerVersionMismatch** alert (turn it off on a server's **Settings** tab with **When its agent's version differs from Core's**). Upgrade Core first, then the agents.
+
+Each release is published as three images, `ghcr.io/mako-code/vigil-core`, `ghcr.io/mako-code/vigil-agent` and `ghcr.io/mako-code/vigil-cli`, for linux/amd64 and linux/arm64, signed with cosign and the project's key (`cosign.pub` in the repository; see [Installation](/start/installation)) and carrying an SBOM and provenance. Each is tagged with its version (`1.1.0`), its minor line (`1.1`, which moves to each patch), its major (`1`) and `latest`. The public release workflow gives a pre-release its exact version tag (for example, `1.1.0-rc.1`). Until the first stable version is tagged, it also assigns `latest` to pre-release images. Pin the exact version when testing. The GitHub release attaches the CLI as one file (`vigil-<version>.mjs`) and the agent as one file per platform, each signed with the same key (`<file>.sigstore.json`) and with its SHA-256, and lists every change since the release before.
+
+The API, the file formats, the settings and the environment variables keep their names within a major version. [Compatibility](/reference/compatibility) says what that promise covers.
+
+## 1.1.0 {#v1-1-0}
+
+Vigil’s first public release brings deployment, monitoring, secrets and access controls together on your own infrastructure. Start with [one Docker host](/start/installation), then [connect more servers](/fleet/connecting) as your fleet grows. Use a fresh data directory for this release. See the [upgrade guide](./upgrade#v1-1-0).
+
+### Highlights
+
+- **Deployments.** The [app wizard](/deploying/apps) keeps edits as you switch between Compose sources. Review shows where each variable will be stored and separates the first deployment from future GitHub App pushes. The [rollback workflow](/automation/workflows) shows which apps can trigger it.
+- **Secrets and approvals.** If only some environments accept a [new secret](/secrets/in-the-app), retry the failed values without writing the others again. [Approval reviews](/security/approvals) explain when your vote will apply a change and keep secret values hidden.
+- **Monitoring.** [Activity](/observability/activity) searches the full history you can see. Combine a name or operation with a resource type and an outcome. [Alerts](/observability/alerts) reports the last 14 local calendar days independently of the current list filters.
+- **Disconnected servers.** An unverified service has a connection check and retry path. [Logs](/observability/logs) show interrupted streams so you can retry them while keeping the lines already received.
+- **Access.** Search distinguishes opening a page, executing an operation and asking for approval. Review [user access](/security/users) before saving grant changes.
+- **API.** [ListActivity](/reference/api/system#ListActivity) adds optional `q`, `q_operations` and `before_id`. [CountAlerts](/reference/api/observability#CountAlerts) accepts optional `day_bounds` for interval counts. Omitting the bounds or sending `null` returns the usual open counts.
+
+## Platform overview
+
+Core serves the web app, API and documentation. Its embedded agent manages the local host. Add an agent to each additional server you want to manage.
+
+### Apps
+
+- An [app](/deploying/apps) is what you deploy: a compose project on a server, or a stack on a swarm. Its [source](/deploying/apps#sources) is a **Compose file** you write in Vigil, a **Git repository** (GitHub, GitLab, Gitea, Forgejo, Bitbucket or any other host), a **Host folder** on the server, or an **Image**. A compose app can use several files, env files, and commands to run before and after a deploy.
+- An **Image** app runs [one image](/deploying/apps#one-image): from a registry, or one of your builds, with its ports, volumes, networks, restart policy, command, labels, replicas, memory and CPU limits, and a health check in a form. **Edit as compose** turns it into a compose file you write yourself.
+- **Deploy an app** starts from GitHub (your GitHub App's repositories, a git account's, or a public search), any git host by its address, a folder on the server, a [template](/deploying/templates), a compose file you write, or an image. Vigil finds the compose files and the variables they ask for.
+- **Adopt** what already runs: a compose project becomes an app, and so does a lone container. The container keeps running until the app's first deploy recreates it, and is put back as it was if that deploy fails.
+- [Deploy checks](/deploying/deploy-safety) watch for restarts, early exits and failed health checks. If a deploy fails, Vigil can restore the last good release in the same run.
+- **When to deploy** says what deploys an app: a push to a branch, a tag such as `v*`, a release or a signed request ([webhooks](/deploying/webhooks)). With **Only manually** on, only a person, a schedule or a workflow deploys it. A delivery sent twice runs once.
+- [Auto update](/deploying/auto-updates) looks for newer images, follows tags such as `1.x` or `stable`, and can restrict automatic updates to the days and hours you choose. Updates found outside that window stay visible until the window opens.
+- [Rollback and promote](/cicd/rollback-promote): every good deploy is kept, so you can deploy an earlier one again, or deploy exactly what staging runs to production.
+- Logs, terminals, inspect and autoheal for every app's containers, and a notice (or, if you choose, a redeploy) when a secret it uses changed since its last deploy.
+- [Check for new commits](/deploying/webhooks#check-for-new-commits) lets apps and builds follow git without inbound access.
+
+### Builds
+
+- A [build](/deploying/builds) turns a git repository into an image, versions and tags it, and pushes it to one or several registries. An app that uses it can redeploy after each build.
+- A build runs on a server of yours or on a **build machine**: an agent at an address, or an AWS instance started for the build and terminated after it. Admins keep build machines in **Settings › Build machines**.
+
+### Servers and the agent
+
+- [Tailscale Serve](/start/installation#tailscale) gives Core private HTTPS access. Connect a server over Tailscale or [add a private HTTPS endpoint](/deploying/apps#tailscale) to a Compose app.
+- The agent is one small program, written in Go, the same on every server: run its image or the single file attached to each release. It connects out to Core, so the server opens no port, or Core connects in to it. Core runs its own agent for the machine it is on.
+- Each agent has its own key, Core checks it on every connection, and the keys rotate.
+- An [agent without Docker](/fleet/connecting#without-docker) (`VIGIL_DOCKER=off`) runs sandboxes, a host terminal and usage figures, and never touches Docker.
+- Every container, image, network and volume on each server, on its **Containers**, **Images**, **Networks** and **Volumes** tabs, with Docker events and a port map. [Volume backups](/fleet/volumes) go to a folder or S3, encrypted, and you can restore a single file from one.
+- [Swarm](/fleet/swarm): nodes, services, tasks, stacks, configs and secrets.
+- [Terminals](/fleet/terminals) in the browser that survive a closed tab, and `vigil ssh` from yours.
+- [Sandboxes](/deploying/sandboxes): microVMs from any image, with microsandbox.
+- Podman works through its Docker-compatible socket.
+
+### Workflows, schedules and blueprints
+
+- A [workflow](/automation/workflows) is steps that run in order: a call (deploy an app, run a build, prune a server, start another workflow), a TypeScript script with Vigil's API client ready, a checkout that clones a repository on a server and runs commands in it, or a group of steps that start together.
+- A workflow runs when you start it, on a [schedule](/automation/workflows#schedules) written in plain English or cron, from a signed push, or when something happens in Vigil: a deploy that went well or failed, an alert, Core starting.
+- [Blueprints](/automation/blueprints) declare your setup in YAML files in git: one document per resource (`kind`, `name`, `config`), secrets and roles included (a secret's value is never written back). Vigil shows the plan before it applies anything, can commit changes made in the app back to the files (keeping your comments), and points to a problem by file, line and column. `/schema/vigil.json` gives your editor completion.
+- A blueprint can't declare a workflow with a script, anything on Vigil's own server or a role until an admin turns that on for it.
+
+### Secrets
+
+- [Secrets](/secrets/) has a place of its own: names in folders, a value per environment (Development, Staging, Production, or your own), overrides per server, and references between secrets. An app says which environment and folder it reads; `${{ secrets.NAME }}` finds the nearest value, `${{ secrets['/shop/payments/STRIPE_KEY'] }}` picks one by its full path.
+- Who may view, use, change or reveal a secret is granted per environment and folder. No list ever shows a value. A reveal shows one value and is written to the audit log.
+- Every change is a version: compare, roll back, take a snapshot, or put a whole environment back as it was at a moment.
+- Each environment has its own key, sealed by Core's vault key. Deleting an environment makes its values unreadable for good.
+- Values can be generated and rotated on a schedule. **Share once** creates a [one-view link](/secrets/sharing) for a password or message without saving it. The web app encrypts both new messages and saved values in the sender’s browser. The recipient needs no account: the link opens a page of its own that reads nothing until they choose **Show the secret**, decrypts in their browser, and loads nothing from anywhere but Vigil. A link made from a saved secret is taken back the moment that secret's value changes or is deleted.
+- A secret reaches a command as an environment variable, never as text inside the command.
+- [Secret syncs](/secrets/github-sync) push a folder to a repository's GitHub Actions secrets and show when GitHub's copy has drifted.
+- [Leak scanning](/security/leak-scanning) points out a password or token written into a compose file or an environment when you save, with **Turn it into a secret**, and scans an app's repository for secrets on each deploy.
+- `vigil secrets` in the CLI: `get`, `set`, `export`, `import`, `share`, `history`, `rollback`, and `run -- <command>`, which puts the values only in that command's environment.
+
+### Approvals and break-glass
+
+- [Protect](/security/approvals) an app, and a deploy of it (or its destruction, or a change to its settings, as you choose) creates a request instead. Someone else decides it, one to five approvers, from the groups you choose. A [protected secret environment](/secrets/approvals)'s changes wait for approval the same way.
+- Nobody approves their own request, and a request that changed since it was created can't be approved. Weakening a protection waits for approval too.
+- Requests show on the Approvals page, on the dashboard and in your notification channels, and `vigil approvals` decides them from the CLI.
+- In an emergency an admin can **break glass**: act without approval for up to 60 minutes, with a reason, after proving it is them with everything their account has: the password and the second step together (a code, or a touch of a passkey or security key), never a recovery code. Handing the super admin role on asks for the same. A critical alert goes to every notification channel, a band stays over the admin's pages until the window ends, and the audit log records each action taken in it.
+
+### CI/CD
+
+- The `vigil` CLI ships as one file for Node 20 or later and as the `vigil-cli` image. It waits for a deploy, exits 0, 1 or 2, and prints JSON or a GitHub job summary.
+- The [deploy GitHub Action](/cicd/github-actions) (`mako-code/vigil/actions/deploy`) deploys and reports GitHub Deployments, and `mako-code/vigil/actions/blueprint-plan` posts a blueprint's plan on a pull request. [GitLab CI](/cicd/gitlab-ci) and [any shell](/cicd/shell) use the CLI.
+- Apps can deploy an exact commit and images built in CI.
+- [CI trust](/cicd/ci-trust): a GitHub Actions or GitLab CI job signs in with its own identity, so you keep no Vigil key in CI. A rule says which repositories, branches, environments and workflows you trust. A matching job gets a credential that lasts 15 minutes and reaches only the apps the rule lists, and can hand values to that one deploy. A protected app still waits for approval.
+- [Preview apps](/cicd/preview-apps): a recipe for an app per pull request.
+
+### People and sign-in
+
+- [Accounts, groups and roles](/security/users): a role bound to a person or a group applies at once, and a change to it reaches everyone who has it. An **Auditor** role reads the audit log and changes nothing.
+- [Permissions](/security/permissions) per resource and per type: **None**, **View**, **Operate** and **Manage**, plus Terminal, Attach, Inspect, Logs and Processes, which no level includes.
+- Sign-ups are off by default: people join with a single-use **invitation**. Deactivating someone ends their sessions, API keys and grants at once. What runs as them is listed on their **Ownership** tab, to hand over to someone else before they are deleted.
+- Sign in with a password, a [passkey](/security/two-step) (also without a password), [LDAP or Active Directory](/security/ldap), or [sign-in providers](/security/sso): OpenID Connect (Authentik, Keycloak, Microsoft Entra ID, Google) and GitHub. A provider only says who someone is; what they may do is set in Vigil. Once a provider works and your own account is linked to it, you can turn password sign-in off.
+- [Security keys](/security/two-step#security-keys) beside passkeys: a hardware key (FIDO2 or U2F) is added as a second step after the password, with nothing stored on the key. Each passkey and key shows whether it stays on one device or is synced. **Your account › Sign-in** [says what your second step is](/security/two-step#the-card), what the security policy asks of you and what is still missing.
+- Every change to how an account signs in asks its person to [confirm it is them](/security/two-step#confirming): the password, a code, a touch of a passkey or security key, or, for an account that has none of these, a sign-in of the last 10 minutes.
+- [SCIM 2.0](/security/scim) creates, changes and deactivates accounts from Okta or Microsoft Entra ID. A connection manages only the accounts it created unless an admin lets it manage every account.
+- The [security policy](/security/policies): two-step sign-in for everyone, admins or chosen groups, and [what counts](/security/policies#what-counts) as one (any second step, a passkey or security key, or a key bound to one device), held at sign-in too: someone who has the key the policy asks for signs in with it, and a code from an app is refused; password rules; lockout after wrong tries; session and API key limits; the networks admins and API keys may come from.
+- Two commands on Core's host for an admin who is locked out, with no network path to either: [`vigil reset-password`](/security/users#locked-out) for a forgotten password, and [`vigil reset-two-step`](/security/users#reset-two-step) for a lost key or phone with no recovery code left.
+- [Sessions](/security/sessions) you can see and end. A session ends after 12 hours without use and after 7 days in any case.
+- The [audit log](/security/audit-log), kept apart from Activity: sign-ins, lockouts, reveals and exports, every change to who may do what. It is hash-chained and signed, exported as JSONL or CSV, and forwarded to syslog over TLS or a signed webhook.
+- [API keys and service users](/security/api-keys): a key is **View only**, **View and operate** or **Manage**, on everything or only on chosen resources and tags, with an end date.
+
+### Watching
+
+- The [dashboard](/start/first-steps#dashboard) tells you in one line how the fleet stands ("12 apps, 11 running, 1 failing · 3 servers, all reachable · no open alerts"), then shows open alerts first, what waits for your decision, what changed, and how your secrets and security stand.
+- [Alerts](/observability/alerts) of 34 types, sent to 12 kinds of notification channel (Slack, Discord, Teams, email, ntfy, Telegram, a signed webhook, browser notifications and more), with filters and [maintenance windows](/observability/maintenance).
+- Choose which channels receive a custom alert. See each delivery attempt and [copy a link to the exact alert](/observability/alerts#alerts) even after it moves off the first page.
+- [Uptime and certificate checks](/observability/checks) for what an app serves, run from its own server.
+- [Activity](/observability/activity) keeps every run and change with its log and the settings before and after.
+- [Vulnerability scans](/security/scans) of images, scheduled per server, with policies that hold up an update whose image breaks them.
+- [Prometheus metrics](/observability/metrics) at `/metrics`.
+
+### Coming from another tool
+
+- [Import](/operations/import) a setup from Komodo, Portainer (2.39 and 2.45), Arcane (2.17 and 3.x) or compose folders on a server (such as Dockge's) with **Import from another tool** (on the Dashboard until your first app exists, on **Deploy an app**'s first step and in search), in **Settings › Import**, or with `vigil import`: a preview first, nothing deployed and no container touched, values as secrets, and a hand-over that turns off the old tool's auto update, polling, webhooks and schedules.
+
+### The app and the tools
+
+- Pin frequent destinations to Search. Open it with <kbd>⌘</kbd> <kbd>K</kbd> or <kbd>Ctrl</kbd> <kbd>K</kbd>. Press <kbd>?</kbd> to [customize page shortcuts](/start/first-steps#keyboard). Vigil remembers your shortcuts, pins and sidebar width for your account in this browser.
+- [Install Vigil](/start/app) on a phone or computer. The interface adapts to narrow screens and the system setting for reduced motion.
+- [Colour pairs](/start/first-steps#appearance): seven bright pairs in your account menu, **Current** by default, in a light and a dark theme.
+- In [English and German](/start/language): each person reads Vigil, its alerts and Core's messages in their own language.
+- The interface is built with Etro. Vigil is under MIT; Etro's own files are under the Etro Attribution License, which asks for the "Built with Etro" credit Vigil shows.
+- The [API reference](/reference/api/) lets you explore request and response fields, including pending approvals and errors. Select **TypeScript** to download the client for this version of Core or copy an example. The [CLI](/reference/cli) uses the same named calls.
+- An [MCP server](/ai/mcp) at `/mcp` and `vigil mcp` for AI clients: 28 tools under the key's own permissions, secrets always masked, and destructive calls asked first.
+- [Backups](/operations/backups) of Core's database, encrypted with a key you keep. A restore asks its admin to confirm it is them, and tells every notification channel when Core starts on the restored database.
+- [Upgrades](/operations/upgrading) of Core and its agents from the app, with the images' signatures checked.
+
+### Security
+
+- Core and its agents speak protocol 4: every message is sealed with a key per direction, numbered and accepted only in order, and everything an agent says about itself is signed. An agent or Core of another protocol is refused, with a message that says which side to upgrade.
+- Request bodies are bounded, signing out ends a session's live connection at once, a failed sign-in takes as long for an unknown username as for a real one, passwords are checked without holding up other requests, and Vigil connects only to the address it checked. Behind a proxy, Vigil uses the client's address from the last hop that isn't a trusted proxy.
+- Secrets never leave Core interpolated, are masked in every log, and git and registry tokens never reach the browser. Cloud credentials in Core's environment never reach Core's own agent or what it runs.
+- The images are signed, carry an SBOM and provenance, pin their base by digest, check every download against its SHA-256 and contain no setuid files. An upgrade pulls its image by digest only.
+- A fresh install creates its admin account with a random password in a file only Core's user can read, and asks for a new one at the first sign-in.

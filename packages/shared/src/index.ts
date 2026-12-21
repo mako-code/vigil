@@ -1,0 +1,36 @@
+/** @vigil/shared: everything both ends and the browser agree on. Node-only helpers live under ./node/. */
+/** Vigil's version: the root package.json's, set with `npm run release -- <version>` (scripts/release.mjs). */
+export const VERSION = '1.1.0';
+export * from './common.ts';
+export * from './common-schema.ts';
+export * from './resources.ts';
+export * from './entities.ts';
+export * from './alert-paths.ts';
+export * from './run-log.ts';
+export * from './events.ts';
+export * from './docker.ts';
+export * from './protocol.ts';
+export * from './rpc.ts';
+export * from './text.ts';
+export * from './command-secrets.ts';
+export * from './leaks.ts';
+export * from './secret-paths.ts';
+export * from './linear-regex.ts';
+export * from './deploy-safety.ts';
+export * from './schedule.ts';
+export * from './executions.ts';
+export * from './compose.ts';
+export * from './app-compose.ts';
+export * from './sandbox.ts';
+export * from './image-tags.ts';
+export * from './scan-policy.ts';
+export * from './volume-backup.ts';
+export * from './template-source.ts';
+export * from './upgrade.ts';
+export * from './audit.ts';
+export * from './policy.ts';
+export * from './sign-in.ts';
+export * from './approvals.ts';
+export * from './ci-trust.ts';
+export * from './secret-sync.ts';
+export * from './import.ts';

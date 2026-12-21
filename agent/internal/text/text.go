@@ -1,0 +1,648 @@
+// Package text is what the agent shares with Core's packages/shared/src/text.ts: `${{ secrets.NAME }}` interpolation (plain, and
+// into compose and env files with `$` doubled), redaction of secret values in every form they travel in, the forms a
+// value comes back in from compose and YAML, and the command convention (lines joined with &&).
+package text
+
+import (
+	"encoding/base64"
+	"encoding/hex"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"unicode"
+	"unicode/utf16"
+	"unicode/utf8"
+
+	"github.com/mako-code/vigil/agent/internal/js"
+)
+
+// Secret is what redaction writes in place of a value.
+const Secret = "«secret»"
+
+const (
+	plainFloor   = 3
+	encodedFloor = 8
+	lineFloor    = 8
+	hexFloor     = 6
+	wrapMaxBytes = 512
+	wrapMin      = 16
+)
+
+var wrapWidths = []int{76, 64}
+
+// JSONInner is JSON.stringify(s) without its quotes.
+func JSONInner(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		switch r {
+		case '"':
+			b.WriteString(`\"`)
+		case '\\':
+			b.WriteString(`\\`)
+		case '\b':
+			b.WriteString(`\b`)
+		case '\f':
+			b.WriteString(`\f`)
+		case '\n':
+			b.WriteString(`\n`)
+		case '\r':
+			b.WriteString(`\r`)
+		case '\t':
+			b.WriteString(`\t`)
+		default:
+			if r < 0x20 {
+				b.WriteString(`\u00`)
+				b.WriteString(hex.EncodeToString([]byte{byte(r)}))
+			} else {
+				b.WriteRune(r)
+			}
+		}
+	}
+	return b.String()
+}
+
+// EncodeURIComponent is JavaScript's encodeURIComponent.
+func EncodeURIComponent(s string) string {
+	const unreserved = "-_.!~*'()"
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || strings.IndexByte(unreserved, c) >= 0 {
+			b.WriteByte(c)
+			continue
+		}
+		b.WriteByte('%')
+		b.WriteString(strings.ToUpper(hex.EncodeToString([]byte{c})))
+	}
+	return b.String()
+}
+
+var pctHex = regexp.MustCompile(`%[0-9A-F]{2}`)
+
+// unicodeEscape writes \uXXXX for each UTF-16 unit of the runes `which` picks (JavaScript's replace without the u flag).
+func unicodeEscape(s string, which func(rune) bool, upper bool) string {
+	var b strings.Builder
+	for _, r := range s {
+		if !which(r) {
+			b.WriteRune(r)
+			continue
+		}
+		units := []uint16{uint16(r)}
+		if r >= 0x10000 {
+			a, c := utf16.EncodeRune(r)
+			units = []uint16{uint16(a), uint16(c)}
+		}
+		for _, u := range units {
+			h := hex.EncodeToString([]byte{byte(u >> 8), byte(u)})
+			if upper {
+				h = strings.ToUpper(h)
+			}
+			b.WriteString(`\u` + h)
+		}
+	}
+	return b.String()
+}
+
+func nonASCII(r rune) bool   { return r > 0x7f }
+func goHTML(r rune) bool     { return r == '&' || r == '<' || r == '>' || r == 0x2028 || r == 0x2029 }
+func anyEscaped(r rune) bool { return r > 0x7f || r == '&' || r == '<' || r == '>' }
+
+func wrappedParts(piece string) []string {
+	if len(piece) <= wrapMin {
+		return nil
+	}
+	seen := map[string]bool{}
+	var out []string
+	add := func(s string) {
+		if !seen[s] {
+			seen[s] = true
+			out = append(out, s)
+		}
+	}
+	for _, w := range wrapWidths {
+		for k := 4; k < len(piece); k += 4 {
+			if k <= w && k >= wrapMin {
+				add(piece[:k])
+			}
+			tail := len(piece) - k
+			if tail <= w && tail >= wrapMin {
+				add(piece[k:])
+			}
+		}
+		for g := 4; g+w < len(piece); g += 4 {
+			add(piece[g : g+w])
+		}
+	}
+	return out
+}
+
+func base64Pieces(b []byte) []string {
+	whole := base64.StdEncoding.EncodeToString(b)
+	out := []string{whole, strings.TrimRight(whole, "=")}
+	for shift := 0; shift < 3; shift++ {
+		padded := make([]byte, shift+len(b))
+		copy(padded[shift:], b)
+		enc := base64.StdEncoding.EncodeToString(padded)
+		from := 0
+		if shift > 0 {
+			from = 4
+		}
+		to := ((shift + len(b)) / 3) * 4
+		if to > from {
+			out = append(out, enc[from:to])
+		}
+	}
+	return out
+}
+
+func urlSafe(s string) string { return strings.NewReplacer("+", "-", "/", "_").Replace(s) }
+
+var formsMu sync.Mutex
+var formsCache = map[string][]string{}
+
+var lineSplit = regexp.MustCompile(`\r?\n|\r`)
+
+type ordered struct {
+	seen map[string]bool
+	list []string
+}
+
+func (o *ordered) add(s string) {
+	if o.seen == nil {
+		o.seen = map[string]bool{}
+	}
+	if !o.seen[s] {
+		o.seen[s] = true
+		o.list = append(o.list, s)
+	}
+}
+
+// encodedForms is one secret's forms (cached: logs are redacted line by line).
+func encodedForms(s string) []string {
+	if js.Len(s) < plainFloor {
+		return nil
+	}
+	formsMu.Lock()
+	hit, ok := formsCache[s]
+	formsMu.Unlock()
+	if ok {
+		return hit
+	}
+	var out ordered
+	out.add(s)
+	url := EncodeURIComponent(s)
+	if url != s {
+		out.add(url)
+		out.add(pctHex.ReplaceAllStringFunc(url, strings.ToLower))
+		out.add(strings.ReplaceAll(url, "%20", "+"))
+	}
+	j := JSONInner(s)
+	if j != s {
+		out.add(j)
+		out.add(strings.ReplaceAll(j, "/", `\/`))
+	}
+	for _, which := range []func(rune) bool{nonASCII, goHTML, anyEscaped} {
+		for _, upper := range []bool{false, true} {
+			if u := unicodeEscape(j, which, upper); u != j {
+				out.add(u)
+			}
+		}
+	}
+	b := []byte(s)
+	if len(b) >= hexFloor {
+		h := hex.EncodeToString(b)
+		pairs := make([]string, len(b))
+		for i := range b {
+			pairs[i] = h[i*2 : i*2+2]
+		}
+		for _, x := range []string{h, strings.Join(pairs, " ")} {
+			out.add(x)
+			out.add(strings.ToUpper(x))
+		}
+	}
+	for _, piece := range base64Pieces(b) {
+		if len(piece) < encodedFloor {
+			continue
+		}
+		out.add(piece)
+		out.add(urlSafe(piece))
+		if len(b) <= wrapMaxBytes {
+			for _, part := range wrappedParts(piece) {
+				out.add(part)
+				out.add(urlSafe(part))
+			}
+		}
+	}
+	if strings.ContainsAny(s, "\r\n") {
+		for _, line := range lineSplit.Split(s, -1) {
+			t := js.Trim(line)
+			if js.Len(t) >= lineFloor && t != s {
+				for _, f := range encodedForms(t) {
+					out.add(f)
+				}
+			}
+		}
+	}
+	forms := make([]string, 0, len(out.list))
+	for _, f := range out.list {
+		if js.Len(f) >= plainFloor {
+			forms = append(forms, f)
+		}
+	}
+	formsMu.Lock()
+	if len(formsCache) > 5000 {
+		formsCache = map[string][]string{}
+	}
+	formsCache[s] = forms
+	formsMu.Unlock()
+	return forms
+}
+
+// RedactionForms is every form of these secrets to hide, longest first (what Redact replaces).
+func RedactionForms(secrets []string) []string {
+	var all ordered
+	for _, s := range secrets {
+		for _, f := range encodedForms(s) {
+			all.add(f)
+		}
+	}
+	out := all.list
+	sort.SliceStable(out, func(i, j int) bool { return js.Len(out[i]) > js.Len(out[j]) })
+	return out
+}
+
+// LongestForm is the longest form of these secrets: a stream holds back one character less.
+func LongestForm(secrets []string) int {
+	n := 0
+	for _, f := range RedactionForms(secrets) {
+		if l := js.Len(f); l > n {
+			n = l
+		}
+	}
+	return n
+}
+
+// Redact hides every secret value in text, in the forms it travels in too.
+func Redact(t string, secrets []string) string {
+	if t == "" || len(secrets) == 0 {
+		return t
+	}
+	for _, f := range RedactionForms(secrets) {
+		if strings.Contains(t, f) {
+			t = strings.ReplaceAll(t, f, Secret)
+		}
+	}
+	return t
+}
+
+// ------------------------------------------------------------------ interpolation
+
+// Var is one value a reference stands for.
+type Var struct {
+	Value    string
+	IsSecret bool
+}
+
+// Interpolated is what filling in the references gave.
+type Interpolated struct {
+	Text    string
+	Used    []string
+	Missing []string
+	Secrets []string
+}
+
+const jsSpace = `\t\n\v\f\r \x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}\x{feff}`
+
+// A reference: `${{ secrets.NAME }}`, or by its key `${{ secrets['/shop/NAME'] }}` (double quotes too). `$${{ … }}`
+// is compose's escaped `$`: text, never a reference (RE2 has no look-behind, so the `$` before it is matched and kept).
+const refKey = `((?:/[A-Za-z0-9_.-]+)*/?[A-Za-z_][A-Za-z0-9_.-]*)`
+const refSp = `[` + jsSpace + `]*`
+
+var varRe = regexp.MustCompile(`(\$?)\$\{\{` + refSp + `secrets` + refSp + `(?:\.` + refSp + `([A-Za-z_][A-Za-z0-9_]*)|\[` + refSp + `(?:'` + refKey + `'|"` + refKey + `")` + refSp + `\])` + refSp + `\}\}`)
+
+// refName is a match's name or key, or "" for compose's escaped `$${{ … }}`.
+func refName(m []string) string {
+	if m[1] != "" {
+		return ""
+	}
+	for _, x := range m[2:] {
+		if x != "" {
+			return x
+		}
+	}
+	return ""
+}
+
+// SecretRef is the reference Vigil writes for a name or key (as text.ts secretRef).
+func SecretRef(ref string) string {
+	if plainRefName.MatchString(ref) {
+		return "${{ secrets." + ref + " }}"
+	}
+	return "${{ secrets['" + ref + "'] }}"
+}
+
+var plainRefName = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// maskRefs blanks each reference to as many `x`, so the quotes inside `secrets['/a/B']` are no line's quotes.
+func maskRefs(line string) string {
+	return varRe.ReplaceAllStringFunc(line, func(whole string) string {
+		if refName(varRe.FindStringSubmatch(whole)) == "" {
+			return whole
+		}
+		return strings.Repeat("x", len(whole))
+	})
+}
+
+// Interpolate replaces each reference with its value; unknown names are left as written and reported.
+func Interpolate(t string, vars map[string]Var) Interpolated {
+	var used, missing, secrets ordered
+	out := varRe.ReplaceAllStringFunc(t, func(whole string) string {
+		name := refName(varRe.FindStringSubmatch(whole))
+		if name == "" {
+			return whole
+		}
+		v, ok := vars[name]
+		if !ok {
+			missing.add(name)
+			return whole
+		}
+		used.add(name)
+		if v.IsSecret && v.Value != "" {
+			secrets.add(v.Value)
+		}
+		return v.Value
+	})
+	return Interpolated{Text: out, Used: used.list, Missing: missing.list, Secrets: secrets.list}
+}
+
+// ComposeEscape writes `$` as `$$`, so compose reads a value whole.
+func ComposeEscape(v string) string { return strings.ReplaceAll(v, "$", "$$") }
+
+const sp = `[ \t\v\f\r\x{85}\x{a0}]*`
+
+var (
+	singleQuoted        = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `'`)
+	oneLineSingleQuoted = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `'[^'\n]*'[ \t]*$`)
+	assignment          = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp)
+	blankOrComment      = regexp.MustCompile(`^` + sp + `(?:#.*)?$`)
+	afterQuote          = regexp.MustCompile(`^[ \t]*(?:#.*)?$`)
+	singleBad           = regexp.MustCompile(`['\n\r]`)
+	endsBackslashQuote  = regexp.MustCompile(`\\'\s*$`)
+	quoteBad            = regexp.MustCompile(`['"\\\n\r]`)
+)
+
+func isJSSpaceRune(r rune) bool {
+	return strings.ContainsRune("\t\n\v\f\r \u00a0\u1680\u2028\u2029\u202f\u205f\u3000\ufeff", r) || (r >= 0x2000 && r <= 0x200a)
+}
+
+// otherOrSeparator is \p{Z} or \p{C} (unassigned code points count as C, as JavaScript's tables have them).
+func otherOrSeparator(r rune) bool {
+	if unicode.Is(unicode.Z, r) || unicode.Is(unicode.C, r) {
+		return true
+	}
+	return !unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S)
+}
+
+func plainlyWhole(line string) bool {
+	l := strings.TrimSuffix(line, "\r")
+	if blankOrComment.MatchString(l) {
+		return true
+	}
+	m := assignment.FindString(l)
+	if m == "" && !assignment.MatchString(l) {
+		return false
+	}
+	v := l[len(m):]
+	if v == "" {
+		return true
+	}
+	if v[0] != '"' && v[0] != '\'' {
+		r, _ := utf8.DecodeRuneInString(v)
+		return !(isJSSpaceRune(r) || otherOrSeparator(r))
+	}
+	q := v[0]
+	i := 1
+	for ; i < len(v); i++ {
+		if v[i] == '\\' {
+			i++
+		} else if v[i] == q {
+			break
+		}
+	}
+	return i < len(v) && afterQuote.MatchString(v[i+1:])
+}
+
+func merge(rs []Interpolated) Interpolated {
+	var used, missing, secrets ordered
+	var b strings.Builder
+	for _, r := range rs {
+		b.WriteString(r.Text)
+		for _, x := range r.Used {
+			used.add(x)
+		}
+		for _, x := range r.Missing {
+			missing.add(x)
+		}
+		for _, x := range r.Secrets {
+			secrets.add(x)
+		}
+	}
+	return Interpolated{Text: b.String(), Used: used.list, Missing: missing.list, Secrets: secrets.list}
+}
+
+func fillSingleQuotedLine(line string, vars, escaped map[string]Var) Interpolated {
+	masked := maskRefs(line)
+	open := len(singleQuoted.FindString(masked))
+	close := strings.IndexByte(masked[open:], '\'')
+	var a, b, c string
+	a = line[:open]
+	if close < 0 {
+		b = line[open:]
+	} else {
+		b = line[open : open+close]
+		c = line[open+close:]
+	}
+	return merge([]Interpolated{Interpolate(a, escaped), Interpolate(b, vars), Interpolate(c, escaped)})
+}
+
+// ComposeFillError is a secret an env file line cannot hold whole (its words name the variable, never the value).
+type ComposeFillError struct{ Message string }
+
+func (e *ComposeFillError) Error() string { return e.Message }
+
+// InterpolateForCompose fills the references into a compose file (kind "compose") or an env file (kind "env"), secret
+// values with `$` written as `$$`, and reports the plain values.
+func InterpolateForCompose(t string, vars map[string]Var, kind string) (Interpolated, error) {
+	escaped := map[string]Var{}
+	for k, v := range vars {
+		if v.IsSecret && strings.Contains(v.Value, "$") {
+			v.Value = ComposeEscape(v.Value)
+		}
+		escaped[k] = v
+	}
+	plainSecrets := func(r Interpolated) Interpolated {
+		out := make([]string, len(r.Secrets))
+		for i, s := range r.Secrets {
+			out[i] = s
+			for _, v := range vars {
+				if v.IsSecret && ComposeEscape(v.Value) == s {
+					out[i] = v.Value
+					break
+				}
+			}
+		}
+		r.Secrets = out
+		return r
+	}
+	if kind == "compose" {
+		return plainSecrets(Interpolate(t, escaped)), nil
+	}
+	var used, missing, secrets ordered
+	untrusted := false
+	lines := strings.Split(t, "\n")
+	for i, line := range lines {
+		inside := untrusted
+		opensSingle := singleQuoted.MatchString(maskRefs(line))
+		var r Interpolated
+		if !inside && opensSingle {
+			r = fillSingleQuotedLine(line, vars, escaped)
+		} else {
+			r = Interpolate(line, escaped)
+		}
+		if inside && opensSingle {
+			for _, name := range r.Used {
+				if v, ok := vars[name]; ok && v.IsSecret && strings.Contains(v.Value, "$") {
+					return Interpolated{}, &ComposeFillError{"The secret " + SecretRef(name) + " contains a $, and an earlier line of this env file is not one Vigil reads exactly as compose does, so it cannot tell whether compose reads it literally: simplify the lines above it, or set it in the compose file's environment"}
+				}
+			}
+		}
+		whole := !inside && oneLineSingleQuoted.MatchString(maskRefs(line)) && oneLineSingleQuoted.MatchString(r.Text)
+		for _, l := range strings.Split(r.Text, "\n") {
+			if !plainlyWhole(l) {
+				untrusted = true
+				break
+			}
+		}
+		for _, name := range r.Used {
+			v, ok := vars[name]
+			if !ok || !v.IsSecret {
+				continue
+			}
+			if whole {
+				if singleBad.MatchString(v.Value) || endsBackslashQuote.MatchString(r.Text) {
+					return Interpolated{}, &ComposeFillError{"The secret " + SecretRef(name) + " contains a single quote or a line break, or ends with a backslash, which a single-quoted env value cannot hold: set it in the compose file's environment instead"}
+				}
+			} else if quoteBad.MatchString(v.Value) {
+				return Interpolated{}, &ComposeFillError{"The secret " + SecretRef(name) + " contains a quote, a backslash or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='" + strings.ReplaceAll(SecretRef(name), "'", `"`) + "', nothing after it), or set it in the compose file's environment"}
+			}
+		}
+		for _, x := range r.Used {
+			used.add(x)
+		}
+		for _, x := range r.Missing {
+			missing.add(x)
+		}
+		for _, x := range plainSecrets(r).Secrets {
+			secrets.add(x)
+		}
+		lines[i] = r.Text
+	}
+	return Interpolated{Text: strings.Join(lines, "\n"), Used: used.list, Missing: missing.list, Secrets: secrets.list}, nil
+}
+
+// GoQuoted is text as Go's %q prints it, without the quotes (compose names what it could not read so).
+func GoQuoted(s string) string {
+	named := map[rune]string{'\\': `\\`, '"': `\"`, '\n': `\n`, '\t': `\t`, '\r': `\r`, '\a': `\a`, '\b': `\b`, '\f': `\f`, '\v': `\v`}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case named[r] != "":
+			b.WriteString(named[r])
+		case r < 0x20 || r == 0x7f:
+			b.WriteString(`\x` + hex.EncodeToString([]byte{byte(r)}))
+		case r != ' ' && (otherOrSeparator(r) || (r >= 0x80 && r <= 0xa0) || r == 0xad):
+			if r > 0xffff {
+				b.WriteString(`\U` + leftPad(strings.ToLower(hexRune(r)), 8))
+			} else {
+				b.WriteString(`\u` + leftPad(strings.ToLower(hexRune(r)), 4))
+			}
+		default:
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+func hexRune(r rune) string {
+	const digits = "0123456789abcdef"
+	if r == 0 {
+		return "0"
+	}
+	var out []byte
+	for v := uint32(r); v > 0; v >>= 4 {
+		out = append([]byte{digits[v&15]}, out...)
+	}
+	return string(out)
+}
+
+func leftPad(s string, n int) string {
+	for len(s) < n {
+		s = "0" + s
+	}
+	return s
+}
+
+var notPrintableASCII = regexp.MustCompile(`[^\x20-\x7e]`)
+var quoteSplit = regexp.MustCompile(`['"]`)
+
+// SecretForms is every form a secret comes back in from compose and YAML: as it is, with `$` doubled, and YAML's
+// single- and double-quoted escapes of both, and its pieces (for redact lists).
+func SecretForms(v string) []string {
+	var out ordered
+	out.add(v)
+	for _, x := range []string{v, ComposeEscape(v)} {
+		out.add(x)
+		out.add(strings.ReplaceAll(x, "'", "''"))
+		out.add(JSONInner(x))
+		out.add(GoQuoted(x))
+		for _, piece := range notPrintableASCII.Split(x, -1) {
+			if len(piece) < 3 || piece == x {
+				continue
+			}
+			out.add(piece)
+			out.add(GoQuoted(piece))
+		}
+		for _, piece := range quoteSplit.Split(x, -1) {
+			if js.Len(piece) < 3 || piece == x {
+				continue
+			}
+			out.add(piece)
+			out.add(JSONInner(piece))
+			out.add(GoQuoted(piece))
+		}
+	}
+	return out.list
+}
+
+// ------------------------------------------------------------------ commands
+
+// Lines are the non-empty, non-comment lines, trimmed.
+func Lines(t string) []string {
+	var out []string
+	for _, l := range regexp.MustCompile(`\r?\n`).Split(t, -1) {
+		l = js.Trim(l)
+		if l != "" && !strings.HasPrefix(l, "#") {
+			out = append(out, l)
+		}
+	}
+	return out
+}
+
+// JoinCommand is the command convention: comment lines dropped, the rest joined with && (shell mode keeps the script).
+func JoinCommand(command string, shellMode bool) string {
+	if shellMode {
+		return command
+	}
+	return strings.Join(Lines(command), " && ")
+}

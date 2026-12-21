@@ -1,0 +1,268 @@
+/*
+ * The web app's styles: Tailwind, Etro's theme (src/etro/etro.css, written by scripts/etro.mjs from the registry), the
+ * colour pairs drawn more saturated in the dark theme (styles/vivid-dark.css, written by scripts/etro-dark-chroma.mjs;
+ * after Etro's sheet, so it takes the place of a pair's dark touches), Vigil's own motion (styles/motion.css: a tab
+ * body's rise and the row-to-header morph), and the few rules below that no Etro item draws, on Etro's tokens.
+ * Everything else is Tailwind on Etro's tokens in the components: no colour, size or duration written out.
+ */
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import '../etro/etro.css';
+@import './vivid-dark.css';
+@import './motion.css';
+
+/* the classes Etro's items use are in their own files under src/etro: Tailwind reads them there too */
+@source '../etro';
+/* but the scenes' (Etro's iso kit and Vigil's scenes): their chunk brings its own stylesheet (components/scenes/scenes.css),
+   so none of their classes is in the first download */
+@source not '../etro/ui/iso.tsx';
+@source not '../components/scenes';
+
+html,
+body,
+#root {
+  height: 100%;
+}
+
+/*
+ * Where the colour pair is worn (the palette used vivid and saturated). Etro's own tokens already draw the pair's choice (--mark) on focus rings, the tab indicator, a chosen
+ * row, the current place's tint and the first chart series. Vigil adds two more: the
+ * view's one filled button wears it (its label the pair's own foreground on it, which Etro's contrast contract holds
+ * in every pair and theme; Etro's own rule keeps that button ink; a flow's Continue, Etro step-form's own filled
+ * button, is that button there; a button that says why it is unavailable (components/why) is a tooltip's trigger and
+ * carries that slot), and the current place's icon in the sidebar.
+ */
+[data-slot='button'][data-variant='default'],
+[data-slot='tooltip-trigger'][data-variant='default'][data-size],
+[data-slot='step-form-continue'][data-variant='default'],
+[data-slot='split-button'] {
+  --primary: var(--mark);
+  --primary-foreground: var(--mark-foreground);
+}
+/* hovered, the fill leans toward the ink (Etro's own hover leans toward the mark, which is the fill now) */
+@media (hover: hover) and (pointer: fine) {
+  [data-slot='button'][data-variant='default']:hover:not(:disabled, [aria-disabled='true']),
+  [data-slot='tooltip-trigger'][data-variant='default'][data-size]:hover:not(:disabled, [aria-disabled='true']),
+  [data-slot='step-form-continue'][data-variant='default']:hover:not(:disabled, [aria-disabled='true']),
+  [data-slot='split-button'] button:hover:not(:disabled, [aria-disabled='true']) {
+    --primary: color-mix(in oklab, var(--mark), var(--foreground) 14%);
+  }
+}
+[data-slot='sidebar-menu-button'][data-active] > svg {
+  color: var(--mark);
+}
+
+/*
+ * A scroll box's edge with more beyond it (the sidebar's places): a shade along that edge, so a cut row reads as more to
+ * scroll. Backgrounds only, no script: the ground's covers scroll with the content (local) and hide the shades (fixed
+ * to the box) once an edge is reached.
+ */
+.scroll-edge {
+  --edge-shade: color-mix(in oklab, var(--foreground) 14%, transparent);
+  background:
+    linear-gradient(var(--sidebar) 30%, transparent) top / 100% 2.5rem no-repeat local,
+    linear-gradient(transparent, var(--sidebar) 70%) bottom / 100% 2.5rem no-repeat local,
+    radial-gradient(farthest-side at 50% 0, var(--edge-shade), transparent) top / 100% 0.75rem no-repeat scroll,
+    radial-gradient(farthest-side at 50% 100%, var(--edge-shade), transparent) bottom / 100% 0.75rem no-repeat scroll;
+}
+
+/*
+ * A command wider than its box (Connect a server's docker run, whose key line is long): the same shade along the side
+ * with more of the command, so a cut line reads as more to scroll. A phone's and a Mac's scrollbars show nothing until
+ * the box is scrolled.
+ */
+[data-slot='command-snippet-body'] {
+  --edge-shade: color-mix(in oklab, var(--foreground) 26%, transparent);
+  background:
+    linear-gradient(to right, var(--card) 40%, transparent) left / 3rem 100% no-repeat local,
+    linear-gradient(to left, var(--card) 40%, transparent) right / 3rem 100% no-repeat local,
+    linear-gradient(to right, var(--edge-shade), transparent) left / 1.25rem 100% no-repeat scroll,
+    linear-gradient(to left, var(--edge-shade), transparent) right / 1.25rem 100% no-repeat scroll;
+}
+
+/*
+ * A page's tabs scroll sideways in a box of their own, which cut the focus ring of the first tab (and the top and foot
+ * of every tab's): room for the ring inside the box, given back outside it, so the tabs sit where they did.
+ */
+[data-slot='page-header-bar'] [data-slot='tabs-list'] {
+  padding: var(--spacing);
+  margin: calc(var(--spacing) * -1) calc(var(--spacing) * -1) 0;
+}
+/*
+ * more tabs beyond an edge (a phone; components/page.tsx marks it): the tabs fade out toward that edge. A tab brought
+ * into view (the open one, one reached with the arrow keys) stops clear of the fade.
+ */
+[data-slot='page-header-bar'] [data-slot='tabs-list'] {
+  scroll-padding-inline: 2.5rem;
+}
+[data-slot='page-header-bar'] [data-slot='tabs-list'][data-more-end] {
+  mask-image: linear-gradient(to right, #000 calc(100% - 2.5rem), transparent);
+}
+[data-slot='page-header-bar'] [data-slot='tabs-list'][data-more-start] {
+  mask-image: linear-gradient(to left, #000 calc(100% - 2.5rem), transparent);
+}
+[data-slot='page-header-bar'] [data-slot='tabs-list'][data-more-start][data-more-end] {
+  mask-image: linear-gradient(to right, transparent, #000 2.5rem, #000 calc(100% - 2.5rem), transparent);
+}
+
+/*
+ * The crumbs keep to one line in the top bar, never wrapping onto a second line the bar cuts off. shell/Crumbs.tsx
+ * fits them (the earliest give way whole, a long page name ends at a word); until it has measured, each gives way with
+ * an ellipsis, the earlier ones first.
+ */
+[data-slot='top-bar'] [data-slot='breadcrumb-list'] {
+  flex-wrap: nowrap;
+  min-width: 0;
+  overflow: hidden;
+}
+[data-slot='top-bar'] [data-slot='breadcrumb-item'] {
+  flex-shrink: 4;
+}
+[data-slot='top-bar'] [data-slot='breadcrumb-item']:last-child {
+  flex-shrink: 1;
+}
+[data-slot='top-bar'] [data-slot='breadcrumb-item'] > * {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+[data-slot='top-bar'] [data-slot='breadcrumb-separator'] {
+  flex-shrink: 0;
+}
+
+/* Keep long messages readable without pushing the close button out of reach. */
+[data-slot='toast-title'],
+[data-slot='toast-description'] {
+  max-height: min(20dvh, 9rem);
+  overflow: auto;
+  overflow-wrap: anywhere;
+}
+
+/* Etro reserves a dock on desktop. On phones the same actions sit above the tab bar. */
+[data-slot='page-shell-dock']:has([data-draft-slot] > :empty),
+[data-draft-slot]:has(> :empty) {
+  display: none;
+}
+[data-draft-slot] {
+  max-height: 45dvh;
+  overflow-y: auto;
+  padding-inline: calc(var(--spacing) * 3);
+}
+[data-draft-slot] > :not(:empty) {
+  padding-bottom: calc(var(--spacing) * 2);
+}
+
+/*
+ * A flow's step that only waits (components/NewFlow FlowStep.waiting): the step-form's own buttons, whose Continue
+ * would turn the wait into a red "Try again", give way to the kit's (a disabled Continue beside the waiting line, Back).
+ */
+[data-slot='step-form-body']:has([data-flow-waiting]) div:has(> [data-slot='step-form-continue']) {
+  display: none;
+}
+
+/*
+ * A page whose empty state shows its place's scene (components/Scene.tsx): the header's own steps aside, its room kept,
+ * so the view has one drawing (Etro's empty state: never a second mark beside it).
+ */
+[data-page-slot]:has([data-scene-empty]) [data-page-part='0'] > [data-scene] {
+  display: none;
+}
+
+/* Keep setup actions under their descriptions when a phone cannot fit all three columns. */
+@media (width < 32rem) {
+  [data-dash='setup'] ol > li {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    row-gap: calc(var(--spacing) * 2);
+  }
+  [data-dash='setup'] ol > li > button {
+    grid-column: 2;
+    justify-self: start;
+  }
+  [data-slot='bottom-tabs-tab'][data-tab='dashboard'] {
+    min-width: max-content;
+  }
+  [data-slot='step-form-body'] > :is(form, p) {
+    padding-inline-start: 0;
+  }
+}
+
+/* Below Etro's desktop breakpoint the split view is about to unmount. Stop measuring its
+ * panes while the drawer takes over, keeping the page in the layout throughout the swap. */
+@media (width < 840px) {
+  [data-slot='page-shell'][data-mode='desktop'] > [data-slot='split-view'] {
+    display: contents !important;
+  }
+  #vigil-nav {
+    display: none !important;
+  }
+  #vigil-content {
+    flex: 1 !important;
+  }
+}
+
+/* The selection column holds a flush card's inset (5) and the checkbox (6).
+   Its width is also the sticky Name column's offset. */
+[data-matrix] {
+  --matrix-selection: calc(var(--spacing) * 11);
+}
+[data-matrix] th:first-child {
+  width: var(--matrix-selection);
+  min-width: var(--matrix-selection);
+}
+
+/* On a phone the two frozen columns would cover the values. Keep the selection and
+   name together and show each environment beside its own controls below them. */
+@media (width < 40rem) {
+  table[data-matrix],
+  [data-matrix] :is(thead, tbody) {
+    display: block;
+  }
+  [data-matrix] tr {
+    display: grid;
+    grid-template-columns: var(--matrix-selection) minmax(0, 1fr);
+    align-items: center;
+    border-bottom: 1px solid var(--border);
+  }
+  [data-matrix] tbody tr:last-child {
+    border: 0;
+  }
+  [data-matrix] tr > :is(td, th) {
+    position: static;
+    background: transparent;
+    min-width: 0;
+    max-width: none;
+    border: 0;
+    display: flex;
+    align-items: center;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  [data-matrix] tr > :is(th, :empty, [data-no-overrides]):nth-child(n + 3) {
+    display: none;
+  }
+  [data-matrix] tr > td:nth-child(n + 3):not(:empty, [data-no-overrides]) {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2fr);
+    gap: 0.5rem;
+    padding: 0.25rem 1rem 0.75rem;
+  }
+}
+
+/* Tall labels can peek out above a closed selection panel on narrow screens. */
+[data-slot='bulk-bar'][inert] [data-slot='bulk-bar-panel'] {
+  visibility: hidden;
+}
+
+/* The popup is portalled outside the page. Leave room on both sides even when
+   its longest translated option is wider than its trigger. */
+[data-slot='dropdown-menu-content'],
+[data-slot='select-content'] {
+  max-width: calc(100vw - 1rem);
+  overflow-wrap: anywhere;
+}
+[data-slot='select-content'] {
+  min-width: min(var(--anchor-width), 100vw - 1rem);
+}

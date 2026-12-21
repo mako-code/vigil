@@ -1,0 +1,3420 @@
+/* Etro — Copyright (c) 2026 mako-code. SPDX-License-Identifier: LicenseRef-Etro-Attribution-1.0 */
+/* Written by scripts/etro.mjs from Etro's registry (the items' cssVars and css): do not edit. */
+@import "@fontsource-variable/inter/opsz.css";
+@import "@fontsource-variable/mona-sans/wdth.css";
+@import "@fontsource-variable/jetbrains-mono";
+@custom-variant dark (&:is(.dark *));
+@theme inline {
+  --font-sans: var(--etro-font-sans);
+  --font-display: var(--etro-font-display);
+  --font-display--font-feature-settings: "cv11", "ss03", "tnum" 0;
+  --font-mono: var(--etro-font-mono);
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1rem;
+  --text-ui: 0.8125rem;
+  --text-ui--line-height: 1.25rem;
+  --text-body: 0.875rem;
+  --text-body--line-height: 1.375rem;
+  --text-title: 0.9375rem;
+  --text-title--line-height: 1.375rem;
+  --text-title--font-weight: 600;
+  --text-title--letter-spacing: -0.011em;
+  --text-heading: 1.0625rem;
+  --text-heading--line-height: 1.5rem;
+  --text-heading--font-weight: 600;
+  --text-heading--letter-spacing: -0.014em;
+  --radius-sm: calc(var(--radius) * 0.5);
+  --radius-md: calc(var(--radius) * 0.75);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.25);
+  --radius-2xl: calc(var(--radius) * 1.75);
+  --ease-press: var(--etro-spring-press);
+  --ease-toggle: var(--etro-spring-toggle);
+  --ease-track: var(--etro-spring-track);
+  --ease-follow: var(--etro-spring-follow);
+  --ease-reveal: var(--etro-spring-reveal);
+  --ease-present: var(--etro-spring-present);
+  --ease-settle: var(--etro-spring-settle);
+  --ease-drift: var(--etro-spring-drift);
+  --ease-strike: var(--etro-spring-strike);
+  --ease-release: var(--etro-spring-release);
+  --ease-glide: var(--etro-spring-glide);
+  --ease-trail: var(--etro-spring-trail);
+  --ease-unfold: var(--etro-spring-unfold);
+  --ease-morph: var(--etro-spring-morph);
+  --ease-roll: var(--etro-spring-roll);
+  --ease-snap: var(--etro-spring-snap);
+  --ease-calm: var(--etro-spring-calm);
+  --ease-crystal: var(--etro-spring-crystal);
+  --ease-chaos: var(--etro-spring-chaos);
+  --ease-ether: var(--etro-spring-ether);
+  --ease-enter: cubic-bezier(0.2, 0, 0, 1);
+  --ease-exit: cubic-bezier(0.3, 0, 0.8, 0.15);
+  --ease-move: cubic-bezier(0.65, 0, 0.35, 1);
+  --shadow-float: var(--etro-shadow-float);
+  --shadow-modal: var(--etro-shadow-modal);
+  --shadow-toast: var(--etro-shadow-toast);
+  --shadow-lift: var(--etro-shadow-modal);
+  --shadow-glow: 0 0 0 1px color-mix(in oklab, var(--ring) 45%, transparent);
+  --animate-materialize: etro-materialize max(var(--etro-dur-crystal), var(--etro-dur-fast)) var(--etro-spring-crystal) both;
+  --animate-dissolve: etro-dissolve var(--etro-dur-base) var(--ease-exit, cubic-bezier(0.3, 0, 0.8, 0.15)) both;
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-mark: var(--mark);
+  --color-mark-foreground: var(--mark-foreground);
+  --color-signal: var(--signal);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-destructive-foreground: var(--destructive-foreground);
+  --color-border: var(--border);
+  --color-border-strong: var(--border-strong);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-selected: var(--selected);
+  --color-label-1: var(--label-1);
+  --color-label-2: var(--label-2);
+  --color-label-3: var(--label-3);
+  --color-label-4: var(--label-4);
+  --color-label-5: var(--label-5);
+  --color-label-6: var(--label-6);
+  --color-label-7: var(--label-7);
+  --color-chart-1: var(--chart-1);
+  --color-chart-2: var(--chart-2);
+  --color-chart-3: var(--chart-3);
+  --color-chart-4: var(--chart-4);
+  --color-chart-5: var(--chart-5);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-chaos: var(--chaos);
+  --color-chaos-foreground: var(--chaos-foreground);
+  --color-success: var(--success);
+  --color-success-foreground: var(--success-foreground);
+  --color-warning: var(--warning);
+  --color-warning-foreground: var(--warning-foreground);
+  --color-info: var(--info);
+  --color-info-foreground: var(--info-foreground);
+  --color-destructive-text: var(--destructive-text);
+  --color-success-text: var(--success-text);
+  --color-warning-text: var(--warning-text);
+  --color-info-text: var(--info-text);
+  --color-glow: var(--glow);
+  --color-mark-wash: var(--mark-wash);
+  --color-mark-line: var(--mark-line);
+  --color-mark-edge: var(--mark-edge);
+  --color-etro-spring-snap: var(--etro-spring-snap);
+  --color-etro-dur-snap: var(--etro-dur-snap);
+  --color-etro-spring-crystal: var(--etro-spring-crystal);
+  --color-etro-dur-crystal: var(--etro-dur-crystal);
+  --color-etro-spring-calm: var(--etro-spring-calm);
+  --color-etro-dur-calm: var(--etro-dur-calm);
+  --color-etro-spring-chaos: var(--etro-spring-chaos);
+  --color-etro-dur-chaos: var(--etro-dur-chaos);
+  --color-etro-spring-ether: var(--etro-spring-ether);
+  --color-etro-dur-ether: var(--etro-dur-ether);
+  --color-etro-spring-arrive: var(--etro-spring-arrive);
+  --color-etro-iris-1: var(--etro-iris-1);
+  --color-etro-iris-2: var(--etro-iris-2);
+  --color-etro-iris-3: var(--etro-iris-3);
+  --color-etro-highlight: var(--etro-highlight);
+  --color-etro-shadow-tint: var(--etro-shadow-tint);
+}
+:root {
+  --background: oklch(0.974 0.005 285);
+  --foreground: oklch(0.21 0.02 240);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.02 240);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.02 240);
+  --primary: oklch(0.27 0.032 288);
+  --primary-foreground: oklch(0.99 0.004 288);
+  --mark: var(--color-pair-mark, oklch(0.525 0.13 298));
+  --mark-foreground: var(--color-pair-mark-foreground, oklch(0.99 0.004 298));
+  --signal: var(--color-pair-signal, oklch(0.56 0.096 195));
+  --secondary: oklch(0.935 0.008 285);
+  --secondary-foreground: oklch(0.235 0.02 240);
+  --muted: oklch(0.95 0.006 285);
+  --muted-foreground: oklch(0.485 0.018 230);
+  --accent: oklch(0.3 0.02 285 / 0.055);
+  --accent-foreground: oklch(0.21 0.02 240);
+  --destructive: oklch(0.53 0.2 27);
+  --destructive-foreground: oklch(0.99 0.004 27);
+  --border: oklch(0.3 0.02 285 / 0.13);
+  --border-strong: oklch(0.5 0.018 285);
+  --input: oklch(0.62 0.016 285);
+  --ring: var(--color-pair-ring, oklch(0.525 0.13 298));
+  --selected: var(--color-pair-selected, oklch(0.525 0.13 298 / 0.09));
+  --label-1: oklch(0.52 0.1 298);
+  --label-2: oklch(0.62 0.1 195.1);
+  --label-3: oklch(0.52 0.1 40.9);
+  --label-4: oklch(0.62 0.1 143.7);
+  --label-5: oklch(0.52 0.1 349.4);
+  --label-6: oklch(0.62 0.1 246.6);
+  --label-7: oklch(0.52 0.1 92.3);
+  --chart-1: var(--color-pair-chart-1, oklch(0.52 0.1 298));
+  --chart-2: var(--color-pair-chart-2, oklch(0.62 0.1 195.1));
+  --chart-3: var(--color-pair-chart-3, oklch(0.52 0.1 40.9));
+  --chart-4: var(--color-pair-chart-4, oklch(0.62 0.1 143.7));
+  --chart-5: var(--color-pair-chart-5, oklch(0.52 0.1 349.4));
+  --sidebar: oklch(0.974 0.005 285);
+  --sidebar-foreground: oklch(0.21 0.02 240);
+  --sidebar-primary: oklch(0.27 0.032 288);
+  --sidebar-primary-foreground: oklch(0.99 0.004 288);
+  --sidebar-accent: oklch(0.3 0.02 285 / 0.055);
+  --sidebar-accent-foreground: oklch(0.21 0.02 240);
+  --sidebar-border: oklch(0.3 0.02 285 / 0.13);
+  --sidebar-ring: var(--color-pair-sidebar-ring, oklch(0.525 0.13 298));
+  --chaos: oklch(0.5 0.085 195);
+  --chaos-foreground: oklch(0.99 0.004 195);
+  --success: oklch(0.5 0.12 155);
+  --success-foreground: oklch(0.99 0.004 155);
+  --warning: oklch(0.8 0.15 78);
+  --warning-foreground: oklch(0.25 0.05 60);
+  --info: oklch(0.5 0.13 250);
+  --info-foreground: oklch(0.99 0.004 250);
+  --destructive-text: oklch(0.5 0.19 27);
+  --success-text: oklch(0.47 0.11 155);
+  --warning-text: oklch(0.5 0.11 62);
+  --info-text: oklch(0.48 0.13 250);
+  --glow: oklch(0.82 0.09 188);
+  --mark-wash: var(--color-pair-mark-wash, oklch(0.525 0.13 298 / 0.1));
+  --mark-line: var(--color-pair-mark-line, oklch(0.525 0.13 298 / 0.75));
+  --mark-edge: var(--color-pair-mark-edge, oklch(0.508 0.051 294.8));
+  --radius: 0.5rem;
+  --etro-font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --etro-font-display: "Mona Sans Variable", "Mona Sans", "Inter Variable", ui-sans-serif, system-ui, sans-serif;
+  --etro-font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --etro-spring-press: linear(0, 0.0153, 0.0542, 0.1082, 0.1711, 0.2383, 0.3066, 0.3736, 0.4379, 0.4984, 0.5545, 0.606, 0.6529, 0.6952, 0.7331, 0.767, 0.797, 0.8236, 0.8469, 0.8675, 0.8854, 0.9011, 0.9148, 0.9267, 0.937, 0.9459, 0.9536, 0.9602, 0.9659, 0.9709, 0.9751, 0.9788, 0.9819, 0.9845, 0.9868, 0.9888, 0.9905, 0.9919, 0.9931, 0.9941, 1);
+  --etro-dur-press: 192ms;
+  --etro-spring-toggle: linear(0, 0.0148, 0.0541, 0.1108, 0.1792, 0.2544, 0.3328, 0.4114, 0.4878, 0.5604, 0.6281, 0.6901, 0.746, 0.7958, 0.8394, 0.8771, 0.9092, 0.9363, 0.9586, 0.9768, 0.9912, 1.0025, 1.0109, 1.0171, 1.0213, 1.0238, 1.0251, 1.0254, 1.0248, 1.0237, 1.0222, 1.0204, 1.0185, 1.0165, 1.0145, 1.0126, 1.0108, 1.0091, 1.0076, 1.0062, 1);
+  --etro-dur-toggle: 305ms;
+  --etro-spring-track: linear(0, 0.0148, 0.0541, 0.1108, 0.1792, 0.2544, 0.3328, 0.4114, 0.4878, 0.5604, 0.6281, 0.6901, 0.746, 0.7958, 0.8394, 0.8771, 0.9092, 0.9363, 0.9586, 0.9768, 0.9912, 1.0025, 1.0109, 1.0171, 1.0213, 1.0238, 1.0251, 1.0254, 1.0248, 1.0237, 1.0222, 1.0204, 1.0185, 1.0165, 1.0145, 1.0126, 1.0108, 1.0091, 1.0076, 1.0062, 1);
+  --etro-dur-track: 305ms;
+  --etro-spring-follow: linear(0, 0.0154, 0.0545, 0.1088, 0.172, 0.2395, 0.308, 0.3752, 0.4396, 0.5001, 0.5563, 0.6078, 0.6547, 0.6969, 0.7348, 0.7686, 0.7985, 0.825, 0.8483, 0.8687, 0.8866, 0.9022, 0.9157, 0.9275, 0.9377, 0.9466, 0.9542, 0.9608, 0.9664, 0.9713, 0.9755, 0.9791, 0.9822, 0.9848, 0.9871, 0.989, 0.9906, 0.992, 0.9932, 0.9943, 1);
+  --etro-dur-follow: 141ms;
+  --etro-spring-reveal: linear(0, 0.0148, 0.0537, 0.1096, 0.1766, 0.25, 0.3262, 0.4023, 0.4762, 0.5464, 0.6117, 0.6716, 0.7258, 0.7741, 0.8167, 0.8537, 0.8856, 0.9128, 0.9355, 0.9544, 0.9699, 0.9823, 0.9921, 0.9996, 1.0053, 1.0094, 1.0122, 1.014, 1.0149, 1.0152, 1.0149, 1.0143, 1.0135, 1.0125, 1.0114, 1.0102, 1.0091, 1.0079, 1.0069, 1.0059, 1);
+  --etro-dur-reveal: 273ms;
+  --etro-spring-present: linear(0, 0.0138, 0.0499, 0.1018, 0.1641, 0.2326, 0.3038, 0.3752, 0.4449, 0.5115, 0.574, 0.6318, 0.6846, 0.7323, 0.7749, 0.8126, 0.8457, 0.8744, 0.8991, 0.9202, 0.9381, 0.953, 0.9654, 0.9755, 0.9838, 0.9903, 0.9955, 0.9994, 1.0024, 1.0046, 1.006, 1.007, 1.0075, 1.0077, 1.0077, 1.0074, 1.007, 1.0066, 1.0061, 1.0055, 1);
+  --etro-dur-present: 340ms;
+  --etro-spring-settle: linear(0, 0.0148, 0.0537, 0.1095, 0.1765, 0.2499, 0.3261, 0.4022, 0.4761, 0.5462, 0.6115, 0.6715, 0.7256, 0.7739, 0.8165, 0.8536, 0.8855, 0.9126, 0.9354, 0.9543, 0.9698, 0.9822, 0.992, 0.9996, 1.0053, 1.0094, 1.0122, 1.014, 1.0149, 1.0152, 1.0149, 1.0144, 1.0135, 1.0125, 1.0114, 1.0102, 1.0091, 1.008, 1.0069, 1.0059, 1);
+  --etro-dur-settle: 290ms;
+  --etro-spring-drift: linear(0, 0.0153, 0.0542, 0.1082, 0.1712, 0.2384, 0.3067, 0.3738, 0.438, 0.4985, 0.5546, 0.6062, 0.653, 0.6953, 0.7333, 0.7671, 0.7971, 0.8237, 0.847, 0.8676, 0.8855, 0.9012, 0.9149, 0.9267, 0.937, 0.9459, 0.9536, 0.9603, 0.966, 0.9709, 0.9751, 0.9788, 0.9819, 0.9846, 0.9869, 0.9888, 0.9905, 0.9919, 0.9931, 0.9942, 1);
+  --etro-dur-drift: 679ms;
+  --etro-spring-strike: linear(0, 0.0153, 0.0542, 0.1082, 0.1711, 0.2383, 0.3066, 0.3736, 0.4379, 0.4984, 0.5545, 0.606, 0.6529, 0.6952, 0.7331, 0.767, 0.797, 0.8236, 0.8469, 0.8675, 0.8854, 0.9011, 0.9148, 0.9267, 0.937, 0.9459, 0.9536, 0.9602, 0.9659, 0.9709, 0.9751, 0.9788, 0.9819, 0.9845, 0.9868, 0.9888, 0.9905, 0.9919, 0.9931, 0.9941, 1);
+  --etro-dur-strike: 192ms;
+  --etro-spring-release: linear(0, 0.0227, 0.0824, 0.1675, 0.2681, 0.3762, 0.4853, 0.5902, 0.6876, 0.775, 0.851, 0.9151, 0.9674, 1.0084, 1.0391, 1.0607, 1.0745, 1.0816, 1.0835, 1.0813, 1.0761, 1.0689, 1.0604, 1.0513, 1.0423, 1.0335, 1.0255, 1.0182, 1.012, 1.0067, 1.0024, 0.9991, 0.9966, 0.9948, 0.9937, 0.9932, 0.993, 0.9932, 0.9937, 0.9943, 1);
+  --etro-dur-release: 359ms;
+  --etro-spring-glide: linear(0, 0.0148, 0.0541, 0.1108, 0.1792, 0.2544, 0.3328, 0.4114, 0.4878, 0.5604, 0.6281, 0.6901, 0.746, 0.7958, 0.8394, 0.8771, 0.9092, 0.9363, 0.9586, 0.9768, 0.9912, 1.0025, 1.0109, 1.0171, 1.0213, 1.0238, 1.0251, 1.0254, 1.0248, 1.0237, 1.0222, 1.0204, 1.0185, 1.0165, 1.0145, 1.0126, 1.0108, 1.0091, 1.0076, 1.0062, 1);
+  --etro-dur-glide: 305ms;
+  --etro-spring-trail: linear(0, 0.0098, 0.036, 0.0741, 0.1206, 0.1727, 0.228, 0.2848, 0.3416, 0.3974, 0.4513, 0.5028, 0.5514, 0.597, 0.6394, 0.6786, 0.7145, 0.7474, 0.7772, 0.8041, 0.8284, 0.8501, 0.8696, 0.8869, 0.9022, 0.9157, 0.9277, 0.9381, 0.9473, 0.9553, 0.9622, 0.9682, 0.9734, 0.9779, 0.9817, 0.9849, 0.9877, 0.9901, 0.992, 0.9937, 1);
+  --etro-dur-trail: 328ms;
+  --etro-spring-unfold: linear(0, 0.0148, 0.0537, 0.1096, 0.1766, 0.25, 0.3262, 0.4023, 0.4762, 0.5464, 0.6117, 0.6716, 0.7258, 0.7741, 0.8167, 0.8537, 0.8856, 0.9128, 0.9355, 0.9544, 0.9699, 0.9823, 0.9921, 0.9996, 1.0053, 1.0094, 1.0122, 1.014, 1.0149, 1.0152, 1.0149, 1.0143, 1.0135, 1.0125, 1.0114, 1.0102, 1.0091, 1.0079, 1.0069, 1.0059, 1);
+  --etro-dur-unfold: 273ms;
+  --etro-spring-morph: linear(0, 0.0148, 0.0537, 0.1095, 0.1765, 0.2499, 0.3261, 0.4022, 0.4761, 0.5462, 0.6115, 0.6715, 0.7256, 0.7739, 0.8165, 0.8536, 0.8855, 0.9126, 0.9354, 0.9543, 0.9698, 0.9822, 0.992, 0.9996, 1.0053, 1.0094, 1.0122, 1.014, 1.0149, 1.0152, 1.0149, 1.0144, 1.0135, 1.0125, 1.0114, 1.0102, 1.0091, 1.008, 1.0069, 1.0059, 1);
+  --etro-dur-morph: 290ms;
+  --etro-spring-roll: linear(0, 0.0112, 0.0408, 0.0839, 0.1365, 0.1951, 0.2571, 0.3203, 0.3831, 0.4444, 0.503, 0.5585, 0.6103, 0.6582, 0.7022, 0.7421, 0.7781, 0.8104, 0.8392, 0.8645, 0.8868, 0.9063, 0.9232, 0.9377, 0.9502, 0.9608, 0.9697, 0.9771, 0.9833, 0.9884, 0.9926, 0.9959, 0.9985, 1.0006, 1.0021, 1.0033, 1.0041, 1.0046, 1.0049, 1.005, 1);
+  --etro-dur-roll: 274ms;
+  --etro-spring-snap: var(--etro-spring-press);
+  --etro-dur-snap: var(--etro-dur-press);
+  --etro-spring-crystal: var(--etro-spring-reveal);
+  --etro-dur-crystal: var(--etro-dur-reveal);
+  --etro-spring-calm: var(--etro-spring-present);
+  --etro-dur-calm: var(--etro-dur-present);
+  --etro-spring-chaos: var(--etro-spring-toggle);
+  --etro-dur-chaos: var(--etro-dur-toggle);
+  --etro-spring-ether: var(--etro-spring-drift);
+  --etro-dur-ether: var(--etro-dur-drift);
+  --etro-spring-arrive: var(--etro-spring-settle);
+  --etro-dur-arrive: 290ms;
+  --etro-dur-conceal: 120ms;
+  --etro-dur-dismiss: 200ms;
+  --etro-dur-leave: 120ms;
+  --etro-dur-instant: 75ms;
+  --etro-dur-fast: 120ms;
+  --etro-dur-base: 180ms;
+  --etro-dur-moderate: 240ms;
+  --etro-dur-slow: 320ms;
+  --etro-dur-exit: 120ms;
+  --etro-dur-fade: 150ms;
+  --etro-dur-trace: 200ms;
+  --etro-dur-lag: 110ms;
+  --etro-dur-draw: 280ms;
+  --etro-dur-lap: 1400ms;
+  --etro-dur-toast: 6000ms;
+  --etro-travel-xs: 2px;
+  --etro-travel-sm: 4px;
+  --etro-travel-md: 8px;
+  --etro-travel-lg: 16px;
+  --etro-travel-nudge: 2px;
+  --etro-travel-step: 6px;
+  --etro-travel-panel: 14px;
+  --etro-travel-arrive: 28px;
+  --etro-scale-enter: 0.94;
+  --etro-scale-press: 0.965;
+  --etro-press-small: 0.88;
+  --etro-press-row: 0.985;
+  --etro-press-card: 0.99;
+  --etro-recede: 0.05;
+  --etro-fx-intensity: 0.8;
+  --etro-ambient-speed: 1;
+  --etro-blur-in: 0px;
+  --etro-reach: 1;
+  --etro-glass-tint: 0.72;
+  --etro-glass-blur: 18px;
+  --etro-grain-opacity: 0.06;
+  --etro-iris-1: oklch(0.88 0.07 185);
+  --etro-iris-2: oklch(0.74 0.1 200);
+  --etro-iris-3: oklch(0.8 0.08 300);
+  --etro-iris: linear-gradient(120deg, var(--etro-iris-1), var(--etro-iris-2) 45%, var(--etro-iris-3));
+  --etro-shadow-float: 0 1px 2px oklch(0.3 0.02 215 / 0.08), 0 10px 28px -8px oklch(0.3 0.02 215 / 0.16);
+  --etro-shadow-modal: 0 2px 4px oklch(0.3 0.02 215 / 0.06), 0 24px 56px -16px oklch(0.3 0.02 215 / 0.22);
+  --etro-shadow-toast: 0 1px 2px oklch(0.3 0.02 215 / 0.1), 0 8px 18px -8px oklch(0.3 0.02 215 / 0.2);
+  --etro-highlight: oklch(1 0 0 / 0.8);
+  --etro-shadow-tint: oklch(0.3 0.02 215 / 0.14);
+}
+.dark {
+  --background: oklch(0.228 0.014 285);
+  --foreground: oklch(0.965 0.005 285);
+  --card: oklch(0.256 0.015 285);
+  --card-foreground: oklch(0.965 0.005 285);
+  --popover: oklch(0.286 0.016 285);
+  --popover-foreground: oklch(0.965 0.005 285);
+  --primary: oklch(0.94 0.012 288);
+  --primary-foreground: oklch(0.22 0.025 288);
+  --mark: var(--color-pair-mark, oklch(0.8 0.097 298));
+  --mark-foreground: var(--color-pair-mark-foreground, oklch(0.2 0.03 298));
+  --signal: var(--color-pair-signal, oklch(0.8 0.082 195));
+  --secondary: oklch(0.312 0.015 285);
+  --secondary-foreground: oklch(0.965 0.005 285);
+  --muted: oklch(0.296 0.015 285);
+  --muted-foreground: oklch(0.77 0.014 285);
+  --accent: oklch(0.97 0.01 285 / 0.07);
+  --accent-foreground: oklch(0.965 0.005 285);
+  --destructive: oklch(0.72 0.13 24);
+  --destructive-foreground: oklch(0.17 0.04 24);
+  --border: oklch(0.97 0.01 285 / 0.11);
+  --border-strong: oklch(0.78 0.014 285);
+  --input: oklch(0.64 0.016 285);
+  --ring: var(--color-pair-ring, oklch(0.8 0.097 298));
+  --selected: var(--color-pair-selected, oklch(0.8 0.097 298 / 0.14));
+  --label-1: oklch(0.57 0.08 298);
+  --label-2: oklch(0.665 0.08 195.1);
+  --label-3: oklch(0.57 0.08 40.9);
+  --label-4: oklch(0.665 0.08 143.7);
+  --label-5: oklch(0.57 0.08 349.4);
+  --label-6: oklch(0.665 0.08 246.6);
+  --label-7: oklch(0.57 0.08 92.3);
+  --chart-1: var(--color-pair-chart-1, oklch(0.57 0.08 298));
+  --chart-2: var(--color-pair-chart-2, oklch(0.665 0.08 195.1));
+  --chart-3: var(--color-pair-chart-3, oklch(0.57 0.08 40.9));
+  --chart-4: var(--color-pair-chart-4, oklch(0.665 0.08 143.7));
+  --chart-5: var(--color-pair-chart-5, oklch(0.57 0.08 349.4));
+  --sidebar: oklch(0.228 0.014 285);
+  --sidebar-foreground: oklch(0.965 0.005 285);
+  --sidebar-primary: oklch(0.94 0.012 288);
+  --sidebar-primary-foreground: oklch(0.22 0.025 288);
+  --sidebar-accent: oklch(0.97 0.01 285 / 0.07);
+  --sidebar-accent-foreground: oklch(0.965 0.005 285);
+  --sidebar-border: oklch(0.97 0.01 285 / 0.11);
+  --sidebar-ring: var(--color-pair-sidebar-ring, oklch(0.8 0.097 298));
+  --chaos: oklch(0.8 0.075 195);
+  --chaos-foreground: oklch(0.18 0.03 210);
+  --success: oklch(0.76 0.11 155);
+  --success-foreground: oklch(0.17 0.04 155);
+  --warning: oklch(0.83 0.12 80);
+  --warning-foreground: oklch(0.2 0.04 60);
+  --info: oklch(0.74 0.1 250);
+  --info-foreground: oklch(0.17 0.04 250);
+  --destructive-text: oklch(0.78 0.115 24);
+  --success-text: oklch(0.78 0.11 155);
+  --warning-text: oklch(0.84 0.11 82);
+  --info-text: oklch(0.77 0.095 250);
+  --glow: oklch(0.85 0.09 188);
+  --mark-wash: var(--color-pair-mark-wash, oklch(0.8 0.097 298 / 0.18));
+  --mark-line: var(--color-pair-mark-line, oklch(0.8 0.097 298 / 0.7));
+  --mark-edge: var(--color-pair-mark-edge, oklch(0.786 0.039 294.7));
+  --etro-shadow-float: 0 1px 2px oklch(0.1 0.02 215 / 0.4), 0 10px 28px -8px oklch(0.1 0.02 215 / 0.6);
+  --etro-shadow-modal: 0 2px 4px oklch(0.1 0.02 215 / 0.4), 0 24px 56px -16px oklch(0.1 0.02 215 / 0.7);
+  --etro-shadow-toast: 0 1px 2px oklch(0.1 0.02 215 / 0.4), 0 8px 18px -8px oklch(0.1 0.02 215 / 0.6);
+  --etro-highlight: oklch(1 0 0 / 0.07);
+  --etro-shadow-tint: oklch(0.1 0.02 215 / 0.6);
+}
+@custom-variant hover {
+  @media (hover: hover) and (pointer: fine) {
+    &:hover {
+      @slot;
+    }
+  }
+}
+@custom-variant reduced {
+  &:where([data-paradigm="reduced"], [data-paradigm="reduced"] *) {
+    @slot;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    @slot;
+  }
+}
+@custom-variant hc {
+  &:where([data-contrast="more"], [data-contrast="more"] *) {
+    @slot;
+  }
+  @media (prefers-contrast: more) {
+    @slot;
+  }
+}
+:root[data-paradigm="calm"] {
+  --etro-spring-press: linear(0, 0.0153, 0.0542, 0.1082, 0.1711, 0.2383, 0.3066, 0.3736, 0.4379, 0.4984, 0.5545, 0.606, 0.6529, 0.6952, 0.7331, 0.767, 0.797, 0.8236, 0.8469, 0.8675, 0.8854, 0.9011, 0.9148, 0.9267, 0.937, 0.9459, 0.9536, 0.9602, 0.9659, 0.9709, 0.9751, 0.9788, 0.9819, 0.9845, 0.9868, 0.9888, 0.9905, 0.9919, 0.9931, 0.9941, 1);
+  --etro-dur-press: 192ms;
+  --etro-spring-toggle: linear(0, 0.0153, 0.0543, 0.1084, 0.1715, 0.2388, 0.3072, 0.3743, 0.4386, 0.4991, 0.5552, 0.6068, 0.6536, 0.6959, 0.7338, 0.7676, 0.7976, 0.8241, 0.8475, 0.868, 0.8859, 0.9016, 0.9152, 0.927, 0.9373, 0.9462, 0.9538, 0.9605, 0.9662, 0.9711, 0.9753, 0.9789, 0.982, 0.9847, 0.9869, 0.9889, 0.9905, 0.992, 0.9932, 0.9942, 1);
+  --etro-dur-toggle: 304ms;
+  --etro-spring-track: linear(0, 0.0153, 0.0543, 0.1084, 0.1715, 0.2388, 0.3072, 0.3743, 0.4386, 0.4991, 0.5552, 0.6068, 0.6536, 0.6959, 0.7338, 0.7676, 0.7976, 0.8241, 0.8475, 0.868, 0.8859, 0.9016, 0.9152, 0.927, 0.9373, 0.9462, 0.9538, 0.9605, 0.9662, 0.9711, 0.9753, 0.9789, 0.982, 0.9847, 0.9869, 0.9889, 0.9905, 0.992, 0.9932, 0.9942, 1);
+  --etro-dur-track: 304ms;
+  --etro-spring-follow: linear(0, 0.0154, 0.0545, 0.1088, 0.172, 0.2395, 0.308, 0.3752, 0.4396, 0.5001, 0.5563, 0.6078, 0.6547, 0.6969, 0.7348, 0.7686, 0.7985, 0.825, 0.8483, 0.8687, 0.8866, 0.9022, 0.9157, 0.9275, 0.9377, 0.9466, 0.9542, 0.9608, 0.9664, 0.9713, 0.9755, 0.9791, 0.9822, 0.9848, 0.9871, 0.989, 0.9906, 0.992, 0.9932, 0.9943, 1);
+  --etro-dur-follow: 141ms;
+  --etro-spring-reveal: linear(0, 0.0153, 0.0543, 0.1085, 0.1716, 0.2389, 0.3073, 0.3744, 0.4388, 0.4993, 0.5554, 0.607, 0.6538, 0.6961, 0.734, 0.7678, 0.7978, 0.8243, 0.8476, 0.8681, 0.886, 0.9017, 0.9153, 0.9271, 0.9374, 0.9462, 0.9539, 0.9605, 0.9662, 0.9711, 0.9753, 0.9789, 0.982, 0.9847, 0.987, 0.9889, 0.9906, 0.992, 0.9932, 0.9942, 1);
+  --etro-dur-reveal: 272ms;
+  --etro-spring-present: linear(0, 0.0153, 0.0542, 0.1082, 0.1712, 0.2384, 0.3067, 0.3737, 0.438, 0.4985, 0.5546, 0.6061, 0.653, 0.6953, 0.7332, 0.7671, 0.7971, 0.8236, 0.847, 0.8675, 0.8855, 0.9012, 0.9148, 0.9267, 0.937, 0.9459, 0.9536, 0.9603, 0.966, 0.9709, 0.9751, 0.9788, 0.9819, 0.9846, 0.9868, 0.9888, 0.9905, 0.9919, 0.9931, 0.9941, 1);
+  --etro-dur-present: 336ms;
+  --etro-spring-settle: linear(0, 0.0153, 0.0543, 0.1085, 0.1716, 0.239, 0.3074, 0.3745, 0.4388, 0.4994, 0.5555, 0.607, 0.6539, 0.6962, 0.7341, 0.7679, 0.7979, 0.8244, 0.8477, 0.8682, 0.8861, 0.9017, 0.9153, 0.9271, 0.9374, 0.9463, 0.9539, 0.9605, 0.9662, 0.9711, 0.9753, 0.9789, 0.982, 0.9847, 0.987, 0.9889, 0.9906, 0.992, 0.9932, 0.9942, 1);
+  --etro-dur-settle: 290ms;
+  --etro-spring-drift: linear(0, 0.0153, 0.0542, 0.1083, 0.1712, 0.2385, 0.3068, 0.3739, 0.4382, 0.4986, 0.5548, 0.6063, 0.6532, 0.6955, 0.7334, 0.7672, 0.7972, 0.8238, 0.8471, 0.8677, 0.8856, 0.9013, 0.9149, 0.9268, 0.9371, 0.946, 0.9537, 0.9603, 0.966, 0.9709, 0.9752, 0.9788, 0.9819, 0.9846, 0.9869, 0.9888, 0.9905, 0.9919, 0.9931, 0.9942, 1);
+  --etro-dur-drift: 744ms;
+  --etro-spring-strike: linear(0, 0.0153, 0.0542, 0.1082, 0.1711, 0.2383, 0.3066, 0.3736, 0.4379, 0.4984, 0.5545, 0.606, 0.6529, 0.6952, 0.7331, 0.767, 0.797, 0.8236, 0.8469, 0.8675, 0.8854, 0.9011, 0.9148, 0.9267, 0.937, 0.9459, 0.9536, 0.9602, 0.9659, 0.9709, 0.9751, 0.9788, 0.9819, 0.9845, 0.9868, 0.9888, 0.9905, 0.9919, 0.9931, 0.9941, 1);
+  --etro-dur-strike: 192ms;
+  --etro-spring-release: linear(0, 0.0153, 0.0543, 0.1084, 0.1714, 0.2387, 0.3071, 0.3742, 0.4384, 0.4989, 0.5551, 0.6066, 0.6535, 0.6958, 0.7337, 0.7675, 0.7975, 0.824, 0.8474, 0.8679, 0.8858, 0.9015, 0.9151, 0.9269, 0.9372, 0.9461, 0.9538, 0.9604, 0.9661, 0.971, 0.9752, 0.9789, 0.982, 0.9846, 0.9869, 0.9889, 0.9905, 0.9919, 0.9932, 0.9942, 1);
+  --etro-dur-release: 359ms;
+  --etro-spring-glide: linear(0, 0.0153, 0.0543, 0.1084, 0.1715, 0.2388, 0.3072, 0.3743, 0.4386, 0.4991, 0.5552, 0.6068, 0.6536, 0.6959, 0.7338, 0.7676, 0.7976, 0.8241, 0.8475, 0.868, 0.8859, 0.9016, 0.9152, 0.927, 0.9373, 0.9462, 0.9538, 0.9605, 0.9662, 0.9711, 0.9753, 0.9789, 0.982, 0.9847, 0.9869, 0.9889, 0.9905, 0.992, 0.9932, 0.9942, 1);
+  --etro-dur-glide: 304ms;
+  --etro-spring-trail: linear(0, 0.0153, 0.0541, 0.1081, 0.171, 0.2382, 0.3065, 0.3735, 0.4377, 0.4982, 0.5543, 0.6059, 0.6527, 0.695, 0.733, 0.7668, 0.7969, 0.8234, 0.8468, 0.8674, 0.8853, 0.901, 0.9147, 0.9266, 0.9369, 0.9458, 0.9535, 0.9602, 0.9659, 0.9708, 0.9751, 0.9787, 0.9818, 0.9845, 0.9868, 0.9888, 0.9904, 0.9919, 0.9931, 0.9941, 1);
+  --etro-dur-trail: 326ms;
+  --etro-spring-unfold: linear(0, 0.0153, 0.0543, 0.1085, 0.1716, 0.2389, 0.3073, 0.3744, 0.4388, 0.4993, 0.5554, 0.607, 0.6538, 0.6961, 0.734, 0.7678, 0.7978, 0.8243, 0.8476, 0.8681, 0.886, 0.9017, 0.9153, 0.9271, 0.9374, 0.9462, 0.9539, 0.9605, 0.9662, 0.9711, 0.9753, 0.9789, 0.982, 0.9847, 0.987, 0.9889, 0.9906, 0.992, 0.9932, 0.9942, 1);
+  --etro-dur-unfold: 272ms;
+  --etro-spring-morph: linear(0, 0.0153, 0.0543, 0.1085, 0.1716, 0.239, 0.3074, 0.3745, 0.4388, 0.4994, 0.5555, 0.607, 0.6539, 0.6962, 0.7341, 0.7679, 0.7979, 0.8244, 0.8477, 0.8682, 0.8861, 0.9017, 0.9153, 0.9271, 0.9374, 0.9463, 0.9539, 0.9605, 0.9662, 0.9711, 0.9753, 0.9789, 0.982, 0.9847, 0.987, 0.9889, 0.9906, 0.992, 0.9932, 0.9942, 1);
+  --etro-dur-morph: 290ms;
+  --etro-spring-roll: linear(0, 0.0153, 0.0544, 0.1086, 0.1717, 0.2391, 0.3076, 0.3747, 0.4391, 0.4996, 0.5558, 0.6073, 0.6541, 0.6964, 0.7343, 0.7681, 0.7981, 0.8245, 0.8479, 0.8683, 0.8862, 0.9018, 0.9154, 0.9273, 0.9375, 0.9464, 0.954, 0.9606, 0.9663, 0.9712, 0.9754, 0.979, 0.9821, 0.9847, 0.987, 0.9889, 0.9906, 0.992, 0.9932, 0.9942, 1);
+  --etro-dur-roll: 274ms;
+  --etro-spring-snap: var(--etro-spring-press);
+  --etro-dur-snap: var(--etro-dur-press);
+  --etro-spring-crystal: var(--etro-spring-reveal);
+  --etro-dur-crystal: var(--etro-dur-reveal);
+  --etro-spring-calm: var(--etro-spring-present);
+  --etro-dur-calm: var(--etro-dur-present);
+  --etro-spring-chaos: var(--etro-spring-toggle);
+  --etro-dur-chaos: var(--etro-dur-toggle);
+  --etro-spring-ether: var(--etro-spring-drift);
+  --etro-dur-ether: var(--etro-dur-drift);
+  --etro-spring-arrive: var(--etro-spring-settle);
+  --etro-dur-arrive: 290ms;
+  --etro-dur-conceal: 120ms;
+  --etro-dur-dismiss: 200ms;
+  --etro-dur-leave: 120ms;
+  --etro-dur-instant: 75ms;
+  --etro-dur-fast: 120ms;
+  --etro-dur-base: 180ms;
+  --etro-dur-moderate: 240ms;
+  --etro-dur-slow: 320ms;
+  --etro-dur-exit: 120ms;
+  --etro-dur-fade: 150ms;
+  --etro-dur-trace: 200ms;
+  --etro-dur-lag: 110ms;
+  --etro-dur-draw: 280ms;
+  --etro-dur-lap: 1400ms;
+  --etro-dur-toast: 6000ms;
+  --etro-travel-xs: 1px;
+  --etro-travel-sm: 2px;
+  --etro-travel-md: 4px;
+  --etro-travel-lg: 8px;
+  --etro-travel-nudge: 2px;
+  --etro-travel-step: 6px;
+  --etro-travel-panel: 14px;
+  --etro-travel-arrive: 28px;
+  --etro-scale-enter: 0.97;
+  --etro-scale-press: 0.98;
+  --etro-press-small: 0.88;
+  --etro-press-row: 0.985;
+  --etro-press-card: 0.99;
+  --etro-recede: 0.05;
+  --etro-fx-intensity: 0.5;
+  --etro-ambient-speed: 0.5;
+  --etro-blur-in: 0px;
+  --etro-reach: 1;
+}
+:root[data-paradigm="expressive"] {
+  --etro-spring-press: linear(0, 0.0087, 0.0321, 0.0665, 0.1089, 0.157, 0.2086, 0.2621, 0.3162, 0.3699, 0.4224, 0.473, 0.5213, 0.567, 0.61, 0.65, 0.6871, 0.7213, 0.7527, 0.7813, 0.8073, 0.8309, 0.8521, 0.8711, 0.8881, 0.9032, 0.9167, 0.9286, 0.9391, 0.9483, 0.9563, 0.9633, 0.9694, 0.9747, 0.9792, 0.9831, 0.9864, 0.9892, 0.9916, 0.9936, 1);
+  --etro-dur-press: 192ms;
+  --etro-spring-toggle: linear(0, 0.0134, 0.0495, 0.103, 0.1688, 0.2429, 0.3216, 0.402, 0.4817, 0.5587, 0.6317, 0.6995, 0.7614, 0.8171, 0.8662, 0.909, 0.9455, 0.9761, 1.0011, 1.0211, 1.0366, 1.0479, 1.0558, 1.0606, 1.0629, 1.0632, 1.0617, 1.0589, 1.0552, 1.0508, 1.046, 1.0409, 1.0359, 1.0309, 1.0261, 1.0216, 1.0174, 1.0137, 1.0103, 1.0074, 1);
+  --etro-dur-toggle: 304ms;
+  --etro-spring-track: linear(0, 0.0134, 0.0495, 0.103, 0.1688, 0.2429, 0.3216, 0.402, 0.4817, 0.5587, 0.6317, 0.6995, 0.7614, 0.8171, 0.8662, 0.909, 0.9455, 0.9761, 1.0011, 1.0211, 1.0366, 1.0479, 1.0558, 1.0606, 1.0629, 1.0632, 1.0617, 1.0589, 1.0552, 1.0508, 1.046, 1.0409, 1.0359, 1.0309, 1.0261, 1.0216, 1.0174, 1.0137, 1.0103, 1.0074, 1);
+  --etro-dur-track: 304ms;
+  --etro-spring-follow: linear(0, 0.0154, 0.0545, 0.1088, 0.172, 0.2395, 0.308, 0.3752, 0.4396, 0.5001, 0.5563, 0.6078, 0.6547, 0.6969, 0.7348, 0.7686, 0.7985, 0.825, 0.8483, 0.8687, 0.8866, 0.9022, 0.9157, 0.9275, 0.9377, 0.9466, 0.9542, 0.9608, 0.9664, 0.9713, 0.9755, 0.9791, 0.9822, 0.9848, 0.9871, 0.989, 0.9906, 0.992, 0.9932, 0.9943, 1);
+  --etro-dur-follow: 141ms;
+  --etro-spring-reveal: linear(0, 0.0142, 0.052, 0.1074, 0.1751, 0.2504, 0.3297, 0.41, 0.4888, 0.5644, 0.6354, 0.7008, 0.7602, 0.8131, 0.8596, 0.8998, 0.934, 0.9625, 0.9858, 1.0045, 1.0189, 1.0297, 1.0374, 1.0423, 1.0451, 1.046, 1.0454, 1.0438, 1.0413, 1.0382, 1.0348, 1.0312, 1.0275, 1.0238, 1.0203, 1.017, 1.014, 1.0113, 1.0088, 1.0066, 1);
+  --etro-dur-reveal: 273ms;
+  --etro-spring-present: linear(0, 0.0147, 0.0537, 0.1103, 0.1787, 0.2543, 0.3332, 0.4126, 0.4899, 0.5637, 0.6325, 0.6956, 0.7526, 0.8032, 0.8476, 0.886, 0.9186, 0.9459, 0.9684, 0.9865, 1.0008, 1.0117, 1.0198, 1.0254, 1.029, 1.0309, 1.0315, 1.0311, 1.0299, 1.0282, 1.026, 1.0237, 1.0212, 1.0187, 1.0162, 1.0139, 1.0117, 1.0097, 1.0079, 1.0063, 1);
+  --etro-dur-present: 338ms;
+  --etro-spring-settle: linear(0, 0.0141, 0.0518, 0.107, 0.1743, 0.2494, 0.3285, 0.4085, 0.4872, 0.5627, 0.6336, 0.6991, 0.7584, 0.8114, 0.858, 0.8984, 0.9327, 0.9614, 0.9849, 1.0037, 1.0183, 1.0292, 1.037, 1.0421, 1.045, 1.046, 1.0455, 1.0439, 1.0415, 1.0385, 1.0351, 1.0314, 1.0278, 1.0241, 1.0206, 1.0173, 1.0143, 1.0115, 1.009, 1.0068, 1);
+  --etro-dur-settle: 288ms;
+  --etro-spring-drift: linear(0, 0.013, 0.0474, 0.0969, 0.1565, 0.2221, 0.2907, 0.3598, 0.4275, 0.4926, 0.554, 0.6111, 0.6636, 0.7113, 0.7543, 0.7926, 0.8265, 0.8563, 0.8821, 0.9045, 0.9236, 0.9398, 0.9535, 0.9649, 0.9743, 0.982, 0.9882, 0.9932, 0.9971, 1.0001, 1.0023, 1.0039, 1.005, 1.0058, 1.0061, 1.0063, 1.0062, 1.006, 1.0057, 1.0054, 1);
+  --etro-dur-drift: 573ms;
+  --etro-spring-strike: linear(0, 0.0087, 0.0321, 0.0665, 0.1089, 0.157, 0.2086, 0.2621, 0.3162, 0.3699, 0.4224, 0.473, 0.5213, 0.567, 0.61, 0.65, 0.6871, 0.7213, 0.7527, 0.7813, 0.8073, 0.8309, 0.8521, 0.8711, 0.8881, 0.9032, 0.9167, 0.9286, 0.9391, 0.9483, 0.9563, 0.9633, 0.9694, 0.9747, 0.9792, 0.9831, 0.9864, 0.9892, 0.9916, 0.9936, 1);
+  --etro-dur-strike: 192ms;
+  --etro-spring-release: linear(0, 0.0245, 0.0896, 0.1837, 0.2962, 0.4178, 0.5409, 0.6593, 0.7685, 0.8654, 0.9479, 1.0153, 1.0676, 1.1055, 1.1304, 1.1439, 1.1477, 1.1437, 1.1339, 1.1198, 1.1031, 1.0851, 1.0669, 1.0495, 1.0334, 1.0192, 1.0072, 0.9973, 0.9897, 0.9842, 0.9806, 0.9787, 0.9782, 0.9788, 0.9803, 0.9824, 0.9849, 0.9876, 0.9902, 0.9928, 1);
+  --etro-dur-release: 359ms;
+  --etro-spring-glide: linear(0, 0.0134, 0.0495, 0.103, 0.1688, 0.2429, 0.3216, 0.402, 0.4817, 0.5587, 0.6317, 0.6995, 0.7614, 0.8171, 0.8662, 0.909, 0.9455, 0.9761, 1.0011, 1.0211, 1.0366, 1.0479, 1.0558, 1.0606, 1.0629, 1.0632, 1.0617, 1.0589, 1.0552, 1.0508, 1.046, 1.0409, 1.0359, 1.0309, 1.0261, 1.0216, 1.0174, 1.0137, 1.0103, 1.0074, 1);
+  --etro-dur-glide: 304ms;
+  --etro-spring-trail: linear(0, 0.0145, 0.0527, 0.1074, 0.1729, 0.2447, 0.3192, 0.3935, 0.4658, 0.5345, 0.5986, 0.6575, 0.7109, 0.7587, 0.8011, 0.8382, 0.8703, 0.8978, 0.9212, 0.9408, 0.9571, 0.9704, 0.9811, 0.9897, 0.9963, 1.0014, 1.0051, 1.0077, 1.0095, 1.0105, 1.011, 1.0111, 1.0108, 1.0103, 1.0097, 1.0089, 1.0081, 1.0073, 1.0064, 1.0057, 1);
+  --etro-dur-trail: 327ms;
+  --etro-spring-unfold: linear(0, 0.0142, 0.052, 0.1074, 0.1751, 0.2504, 0.3297, 0.41, 0.4888, 0.5644, 0.6354, 0.7008, 0.7602, 0.8131, 0.8596, 0.8998, 0.934, 0.9625, 0.9858, 1.0045, 1.0189, 1.0297, 1.0374, 1.0423, 1.0451, 1.046, 1.0454, 1.0438, 1.0413, 1.0382, 1.0348, 1.0312, 1.0275, 1.0238, 1.0203, 1.017, 1.014, 1.0113, 1.0088, 1.0066, 1);
+  --etro-dur-unfold: 273ms;
+  --etro-spring-morph: linear(0, 0.0141, 0.0518, 0.107, 0.1743, 0.2494, 0.3285, 0.4085, 0.4872, 0.5627, 0.6336, 0.6991, 0.7584, 0.8114, 0.858, 0.8984, 0.9327, 0.9614, 0.9849, 1.0037, 1.0183, 1.0292, 1.037, 1.0421, 1.045, 1.046, 1.0455, 1.0439, 1.0415, 1.0385, 1.0351, 1.0314, 1.0278, 1.0241, 1.0206, 1.0173, 1.0143, 1.0115, 1.009, 1.0068, 1);
+  --etro-dur-morph: 288ms;
+  --etro-spring-roll: linear(0, 0.0149, 0.0542, 0.111, 0.1794, 0.2547, 0.3332, 0.4118, 0.4882, 0.5609, 0.6286, 0.6906, 0.7465, 0.7962, 0.8398, 0.8775, 0.9096, 0.9366, 0.9589, 0.977, 0.9914, 1.0026, 1.0111, 1.0172, 1.0213, 1.0239, 1.0251, 1.0254, 1.0248, 1.0237, 1.0222, 1.0204, 1.0185, 1.0165, 1.0145, 1.0126, 1.0107, 1.0091, 1.0075, 1.0061, 1);
+  --etro-dur-roll: 273ms;
+  --etro-spring-snap: var(--etro-spring-press);
+  --etro-dur-snap: var(--etro-dur-press);
+  --etro-spring-crystal: var(--etro-spring-reveal);
+  --etro-dur-crystal: var(--etro-dur-reveal);
+  --etro-spring-calm: var(--etro-spring-present);
+  --etro-dur-calm: var(--etro-dur-present);
+  --etro-spring-chaos: var(--etro-spring-toggle);
+  --etro-dur-chaos: var(--etro-dur-toggle);
+  --etro-spring-ether: var(--etro-spring-drift);
+  --etro-dur-ether: var(--etro-dur-drift);
+  --etro-spring-arrive: var(--etro-spring-settle);
+  --etro-dur-arrive: 288ms;
+  --etro-dur-conceal: 120ms;
+  --etro-dur-dismiss: 200ms;
+  --etro-dur-leave: 120ms;
+  --etro-dur-instant: 90ms;
+  --etro-dur-fast: 140ms;
+  --etro-dur-base: 200ms;
+  --etro-dur-moderate: 280ms;
+  --etro-dur-slow: 380ms;
+  --etro-dur-exit: 120ms;
+  --etro-dur-fade: 150ms;
+  --etro-dur-trace: 200ms;
+  --etro-dur-lag: 110ms;
+  --etro-dur-draw: 280ms;
+  --etro-dur-lap: 1400ms;
+  --etro-dur-toast: 6000ms;
+  --etro-travel-xs: 3px;
+  --etro-travel-sm: 6px;
+  --etro-travel-md: 12px;
+  --etro-travel-lg: 24px;
+  --etro-travel-nudge: 2px;
+  --etro-travel-step: 6px;
+  --etro-travel-panel: 14px;
+  --etro-travel-arrive: 28px;
+  --etro-scale-enter: 0.92;
+  --etro-scale-press: 0.955;
+  --etro-press-small: 0.88;
+  --etro-press-row: 0.985;
+  --etro-press-card: 0.99;
+  --etro-recede: 0.05;
+  --etro-fx-intensity: 1;
+  --etro-ambient-speed: 1.4;
+  --etro-blur-in: 0px;
+  --etro-reach: 1;
+}
+:root[data-paradigm="reduced"] {
+  --etro-spring-press: linear;
+  --etro-dur-press: 0ms;
+  --etro-spring-toggle: linear;
+  --etro-dur-toggle: 0ms;
+  --etro-spring-track: linear;
+  --etro-dur-track: 0ms;
+  --etro-spring-follow: linear;
+  --etro-dur-follow: 0ms;
+  --etro-spring-reveal: linear;
+  --etro-dur-reveal: 120ms;
+  --etro-spring-present: linear;
+  --etro-dur-present: 120ms;
+  --etro-spring-settle: linear;
+  --etro-dur-settle: 0ms;
+  --etro-spring-drift: linear;
+  --etro-dur-drift: 0ms;
+  --etro-spring-strike: linear;
+  --etro-dur-strike: 0ms;
+  --etro-spring-release: linear;
+  --etro-dur-release: 0ms;
+  --etro-spring-glide: linear;
+  --etro-dur-glide: 0ms;
+  --etro-spring-trail: linear;
+  --etro-dur-trail: 0ms;
+  --etro-spring-unfold: linear;
+  --etro-dur-unfold: 120ms;
+  --etro-spring-morph: linear;
+  --etro-dur-morph: 0ms;
+  --etro-spring-roll: linear;
+  --etro-dur-roll: 0ms;
+  --etro-spring-snap: var(--etro-spring-press);
+  --etro-dur-snap: var(--etro-dur-press);
+  --etro-spring-crystal: var(--etro-spring-reveal);
+  --etro-dur-crystal: var(--etro-dur-reveal);
+  --etro-spring-calm: var(--etro-spring-present);
+  --etro-dur-calm: var(--etro-dur-present);
+  --etro-spring-chaos: var(--etro-spring-toggle);
+  --etro-dur-chaos: var(--etro-dur-toggle);
+  --etro-spring-ether: var(--etro-spring-drift);
+  --etro-dur-ether: var(--etro-dur-drift);
+  --etro-spring-arrive: linear;
+  --etro-dur-arrive: 120ms;
+  --etro-dur-conceal: 120ms;
+  --etro-dur-dismiss: 120ms;
+  --etro-dur-leave: 120ms;
+  --etro-dur-instant: 0ms;
+  --etro-dur-fast: 120ms;
+  --etro-dur-base: 120ms;
+  --etro-dur-moderate: 120ms;
+  --etro-dur-slow: 120ms;
+  --etro-dur-exit: 120ms;
+  --etro-dur-fade: 120ms;
+  --etro-dur-trace: 120ms;
+  --etro-dur-lag: 0ms;
+  --etro-dur-draw: 0ms;
+  --etro-dur-lap: 1400ms;
+  --etro-dur-toast: 6000ms;
+  --etro-travel-xs: 0px;
+  --etro-travel-sm: 0px;
+  --etro-travel-md: 0px;
+  --etro-travel-lg: 0px;
+  --etro-travel-nudge: 0px;
+  --etro-travel-step: 0px;
+  --etro-travel-panel: 0px;
+  --etro-travel-arrive: 0px;
+  --etro-scale-enter: 1;
+  --etro-scale-press: 1;
+  --etro-press-small: 1;
+  --etro-press-row: 1;
+  --etro-press-card: 1;
+  --etro-recede: 0;
+  --etro-fx-intensity: 0;
+  --etro-ambient-speed: 0;
+  --etro-blur-in: 0px;
+  --etro-reach: 0;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --etro-spring-press: linear;
+    --etro-dur-press: 0ms;
+    --etro-spring-toggle: linear;
+    --etro-dur-toggle: 0ms;
+    --etro-spring-track: linear;
+    --etro-dur-track: 0ms;
+    --etro-spring-follow: linear;
+    --etro-dur-follow: 0ms;
+    --etro-spring-reveal: linear;
+    --etro-dur-reveal: 120ms;
+    --etro-spring-present: linear;
+    --etro-dur-present: 120ms;
+    --etro-spring-settle: linear;
+    --etro-dur-settle: 0ms;
+    --etro-spring-drift: linear;
+    --etro-dur-drift: 0ms;
+    --etro-spring-strike: linear;
+    --etro-dur-strike: 0ms;
+    --etro-spring-release: linear;
+    --etro-dur-release: 0ms;
+    --etro-spring-glide: linear;
+    --etro-dur-glide: 0ms;
+    --etro-spring-trail: linear;
+    --etro-dur-trail: 0ms;
+    --etro-spring-unfold: linear;
+    --etro-dur-unfold: 120ms;
+    --etro-spring-morph: linear;
+    --etro-dur-morph: 0ms;
+    --etro-spring-roll: linear;
+    --etro-dur-roll: 0ms;
+    --etro-spring-snap: var(--etro-spring-press);
+    --etro-dur-snap: var(--etro-dur-press);
+    --etro-spring-crystal: var(--etro-spring-reveal);
+    --etro-dur-crystal: var(--etro-dur-reveal);
+    --etro-spring-calm: var(--etro-spring-present);
+    --etro-dur-calm: var(--etro-dur-present);
+    --etro-spring-chaos: var(--etro-spring-toggle);
+    --etro-dur-chaos: var(--etro-dur-toggle);
+    --etro-spring-ether: var(--etro-spring-drift);
+    --etro-dur-ether: var(--etro-dur-drift);
+    --etro-spring-arrive: linear;
+    --etro-dur-arrive: 120ms;
+    --etro-dur-conceal: 120ms;
+    --etro-dur-dismiss: 120ms;
+    --etro-dur-leave: 120ms;
+    --etro-dur-instant: 0ms;
+    --etro-dur-fast: 120ms;
+    --etro-dur-base: 120ms;
+    --etro-dur-moderate: 120ms;
+    --etro-dur-slow: 120ms;
+    --etro-dur-exit: 120ms;
+    --etro-dur-fade: 120ms;
+    --etro-dur-trace: 120ms;
+    --etro-dur-lag: 0ms;
+    --etro-dur-draw: 0ms;
+    --etro-dur-lap: 1400ms;
+    --etro-dur-toast: 6000ms;
+    --etro-travel-xs: 0px;
+    --etro-travel-sm: 0px;
+    --etro-travel-md: 0px;
+    --etro-travel-lg: 0px;
+    --etro-travel-nudge: 0px;
+    --etro-travel-step: 0px;
+    --etro-travel-panel: 0px;
+    --etro-travel-arrive: 0px;
+    --etro-scale-enter: 1;
+    --etro-scale-press: 1;
+    --etro-press-small: 1;
+    --etro-press-row: 1;
+    --etro-press-card: 1;
+    --etro-recede: 0;
+    --etro-fx-intensity: 0;
+    --etro-ambient-speed: 0;
+    --etro-blur-in: 0px;
+    --etro-reach: 0;
+  }
+  .etro-lap {
+    animation: none;
+    background: var(--signal);
+  }
+  .etro-spinner[data-spinning] [data-arc] {
+    animation: none;
+    stroke-dasharray: 1 0;
+  }
+  .etro-drain {
+    animation: none;
+  }
+}
+@media (prefers-contrast: more) {
+  :root:not(.dark) {
+    --background: oklch(0.988 0.003 255);
+    --foreground: oklch(0.13 0.02 262);
+    --card-foreground: oklch(0.13 0.02 262);
+    --popover-foreground: oklch(0.13 0.02 262);
+    --secondary: oklch(0.945 0.008 255);
+    --secondary-foreground: oklch(0.13 0.02 262);
+    --muted: oklch(0.958 0.006 255);
+    --muted-foreground: oklch(0.36 0.02 255);
+    --accent: oklch(0.915 0.01 255);
+    --accent-foreground: oklch(0.13 0.02 262);
+    --border: oklch(0.5 0.016 255);
+    --border-strong: oklch(0.24 0.02 262);
+    --input: oklch(0.42 0.02 255);
+    --ring: var(--etro-hc-ring, oklch(0.4 0.117 298));
+    --selected: var(--etro-hc-selected, oklch(0.9 0.05 298));
+    --primary: oklch(0.2 0.03 288);
+    --mark: var(--etro-hc-mark, oklch(0.38 0.117 298));
+    --signal: var(--etro-hc-signal, oklch(0.45 0.076 195));
+    --sidebar: oklch(0.975 0.004 255);
+    --sidebar-foreground: oklch(0.13 0.02 262);
+    --sidebar-primary: oklch(0.2 0.03 288);
+    --sidebar-accent: oklch(0.915 0.01 255);
+    --sidebar-accent-foreground: oklch(0.13 0.02 262);
+    --sidebar-border: oklch(0.5 0.016 255);
+    --sidebar-ring: var(--etro-hc-sidebar-ring, oklch(0.4 0.117 298));
+    --chaos: oklch(0.4 0.068 200);
+    --destructive: oklch(0.43 0.175 27);
+    --success: oklch(0.4 0.099 155);
+    --info: oklch(0.4 0.113 250);
+    --destructive-text: oklch(0.4 0.163 27);
+    --success-text: oklch(0.37 0.091 155);
+    --warning-text: oklch(0.38 0.087 62);
+    --info-text: oklch(0.38 0.108 250);
+    --label-1: oklch(0.44 0.09 298);
+    --label-2: oklch(0.54 0.09 195.1);
+    --label-3: oklch(0.44 0.09 40.9);
+    --label-4: oklch(0.54 0.09 143.7);
+    --label-5: oklch(0.44 0.09 349.4);
+    --label-6: oklch(0.54 0.09 246.6);
+    --label-7: oklch(0.44 0.09 92.3);
+    --chart-1: var(--etro-hc-chart-1, oklch(0.44 0.09 298));
+    --chart-2: var(--etro-hc-chart-2, oklch(0.54 0.09 195.1));
+    --chart-3: var(--etro-hc-chart-3, oklch(0.44 0.09 40.9));
+    --chart-4: var(--etro-hc-chart-4, oklch(0.54 0.09 143.7));
+    --chart-5: var(--etro-hc-chart-5, oklch(0.44 0.09 349.4));
+    --mark-wash: var(--etro-hc-mark-wash, oklch(0.9 0.05 298));
+    --mark-line: var(--etro-hc-mark-line, oklch(0.38 0.117 298));
+    --mark-edge: var(--etro-hc-mark-edge, oklch(0.282 0.047 287.9));
+  }
+  :root.dark {
+    --background: oklch(0.12 0.01 262);
+    --foreground: oklch(0.995 0.002 255);
+    --card: oklch(0.19 0.014 262);
+    --card-foreground: oklch(0.995 0.002 255);
+    --popover: oklch(0.225 0.015 262);
+    --popover-foreground: oklch(0.995 0.002 255);
+    --secondary: oklch(0.27 0.016 262);
+    --secondary-foreground: oklch(0.995 0.002 255);
+    --muted: oklch(0.245 0.015 262);
+    --muted-foreground: oklch(0.87 0.012 255);
+    --accent: oklch(0.33 0.018 262);
+    --accent-foreground: oklch(0.995 0.002 255);
+    --border: oklch(0.62 0.016 255);
+    --border-strong: oklch(0.92 0.008 255);
+    --input: oklch(0.74 0.016 255);
+    --ring: var(--etro-hc-ring, oklch(0.87 0.072 298));
+    --selected: var(--etro-hc-selected, oklch(0.36 0.062 298));
+    --primary: oklch(0.97 0.01 288);
+    --mark: var(--etro-hc-mark, oklch(0.87 0.072 298));
+    --signal: var(--etro-hc-signal, oklch(0.87 0.062 195));
+    --sidebar: oklch(0.17 0.013 262);
+    --sidebar-foreground: oklch(0.995 0.002 255);
+    --sidebar-primary: oklch(0.97 0.01 288);
+    --sidebar-accent: oklch(0.33 0.018 262);
+    --sidebar-accent-foreground: oklch(0.995 0.002 255);
+    --sidebar-border: oklch(0.62 0.016 255);
+    --sidebar-ring: var(--etro-hc-sidebar-ring, oklch(0.87 0.072 298));
+    --chaos: oklch(0.87 0.07 192);
+    --destructive: oklch(0.8 0.114 24);
+    --success: oklch(0.84 0.13 155);
+    --info: oklch(0.82 0.094 250);
+    --destructive-text: oklch(0.87 0.069 24);
+    --success-text: oklch(0.86 0.12 155);
+    --warning-text: oklch(0.88 0.12 82);
+    --info-text: oklch(0.85 0.077 250);
+    --label-1: oklch(0.63 0.08 298);
+    --label-2: oklch(0.74 0.08 195.1);
+    --label-3: oklch(0.63 0.08 40.9);
+    --label-4: oklch(0.74 0.08 143.7);
+    --label-5: oklch(0.63 0.08 349.4);
+    --label-6: oklch(0.74 0.08 246.6);
+    --label-7: oklch(0.63 0.08 92.3);
+    --chart-1: var(--etro-hc-chart-1, oklch(0.63 0.08 298));
+    --chart-2: var(--etro-hc-chart-2, oklch(0.74 0.08 195.1));
+    --chart-3: var(--etro-hc-chart-3, oklch(0.63 0.08 40.9));
+    --chart-4: var(--etro-hc-chart-4, oklch(0.74 0.08 143.7));
+    --chart-5: var(--etro-hc-chart-5, oklch(0.63 0.08 349.4));
+    --mark-wash: var(--etro-hc-mark-wash, oklch(0.36 0.062 298));
+    --mark-line: var(--etro-hc-mark-line, oklch(0.87 0.072 298));
+    --mark-edge: var(--etro-hc-mark-edge, oklch(0.905 0.026 289.5));
+  }
+  :root {
+    --etro-glass-tint: 0.94;
+    --etro-grain-opacity: 0;
+  }
+  .etro-rim > span {
+    background: var(--ring);
+  }
+  :root:not(.dark)[data-palette][data-palette], :root:not(.dark) [data-palette][data-palette] {
+    --mark: var(--etro-hc-mark, oklch(0.38 0.117 298));
+    --ring: var(--etro-hc-ring, oklch(0.4 0.117 298));
+    --selected: var(--etro-hc-selected, oklch(0.9 0.05 298));
+    --signal: var(--etro-hc-signal, oklch(0.45 0.076 195));
+    --sidebar-ring: var(--etro-hc-sidebar-ring, oklch(0.4 0.117 298));
+    --chart-1: var(--etro-hc-chart-1, oklch(0.44 0.09 298));
+    --chart-2: var(--etro-hc-chart-2, oklch(0.54 0.09 195.1));
+    --chart-3: var(--etro-hc-chart-3, oklch(0.44 0.09 40.9));
+    --chart-4: var(--etro-hc-chart-4, oklch(0.54 0.09 143.7));
+    --chart-5: var(--etro-hc-chart-5, oklch(0.44 0.09 349.4));
+    --mark-wash: var(--etro-hc-mark-wash, oklch(0.9 0.05 298));
+    --mark-line: var(--etro-hc-mark-line, oklch(0.38 0.117 298));
+    --mark-edge: var(--etro-hc-mark-edge, oklch(0.282 0.047 287.9));
+  }
+  :root.dark[data-palette][data-palette], :root.dark [data-palette][data-palette] {
+    --mark: var(--etro-hc-mark, oklch(0.87 0.072 298));
+    --ring: var(--etro-hc-ring, oklch(0.87 0.072 298));
+    --selected: var(--etro-hc-selected, oklch(0.36 0.062 298));
+    --signal: var(--etro-hc-signal, oklch(0.87 0.062 195));
+    --sidebar-ring: var(--etro-hc-sidebar-ring, oklch(0.87 0.072 298));
+    --chart-1: var(--etro-hc-chart-1, oklch(0.63 0.08 298));
+    --chart-2: var(--etro-hc-chart-2, oklch(0.74 0.08 195.1));
+    --chart-3: var(--etro-hc-chart-3, oklch(0.63 0.08 40.9));
+    --chart-4: var(--etro-hc-chart-4, oklch(0.74 0.08 143.7));
+    --chart-5: var(--etro-hc-chart-5, oklch(0.63 0.08 349.4));
+    --mark-wash: var(--etro-hc-mark-wash, oklch(0.36 0.062 298));
+    --mark-line: var(--etro-hc-mark-line, oklch(0.87 0.072 298));
+    --mark-edge: var(--etro-hc-mark-edge, oklch(0.905 0.026 289.5));
+  }
+}
+:root[data-contrast="more"]:not(.dark) {
+  --background: oklch(0.988 0.003 255);
+  --foreground: oklch(0.13 0.02 262);
+  --card-foreground: oklch(0.13 0.02 262);
+  --popover-foreground: oklch(0.13 0.02 262);
+  --secondary: oklch(0.945 0.008 255);
+  --secondary-foreground: oklch(0.13 0.02 262);
+  --muted: oklch(0.958 0.006 255);
+  --muted-foreground: oklch(0.36 0.02 255);
+  --accent: oklch(0.915 0.01 255);
+  --accent-foreground: oklch(0.13 0.02 262);
+  --border: oklch(0.5 0.016 255);
+  --border-strong: oklch(0.24 0.02 262);
+  --input: oklch(0.42 0.02 255);
+  --ring: var(--etro-hc-ring, oklch(0.4 0.117 298));
+  --selected: var(--etro-hc-selected, oklch(0.9 0.05 298));
+  --primary: oklch(0.2 0.03 288);
+  --mark: var(--etro-hc-mark, oklch(0.38 0.117 298));
+  --signal: var(--etro-hc-signal, oklch(0.45 0.076 195));
+  --sidebar: oklch(0.975 0.004 255);
+  --sidebar-foreground: oklch(0.13 0.02 262);
+  --sidebar-primary: oklch(0.2 0.03 288);
+  --sidebar-accent: oklch(0.915 0.01 255);
+  --sidebar-accent-foreground: oklch(0.13 0.02 262);
+  --sidebar-border: oklch(0.5 0.016 255);
+  --sidebar-ring: var(--etro-hc-sidebar-ring, oklch(0.4 0.117 298));
+  --chaos: oklch(0.4 0.068 200);
+  --destructive: oklch(0.43 0.175 27);
+  --success: oklch(0.4 0.099 155);
+  --info: oklch(0.4 0.113 250);
+  --destructive-text: oklch(0.4 0.163 27);
+  --success-text: oklch(0.37 0.091 155);
+  --warning-text: oklch(0.38 0.087 62);
+  --info-text: oklch(0.38 0.108 250);
+  --label-1: oklch(0.44 0.09 298);
+  --label-2: oklch(0.54 0.09 195.1);
+  --label-3: oklch(0.44 0.09 40.9);
+  --label-4: oklch(0.54 0.09 143.7);
+  --label-5: oklch(0.44 0.09 349.4);
+  --label-6: oklch(0.54 0.09 246.6);
+  --label-7: oklch(0.44 0.09 92.3);
+  --chart-1: var(--etro-hc-chart-1, oklch(0.44 0.09 298));
+  --chart-2: var(--etro-hc-chart-2, oklch(0.54 0.09 195.1));
+  --chart-3: var(--etro-hc-chart-3, oklch(0.44 0.09 40.9));
+  --chart-4: var(--etro-hc-chart-4, oklch(0.54 0.09 143.7));
+  --chart-5: var(--etro-hc-chart-5, oklch(0.44 0.09 349.4));
+  --mark-wash: var(--etro-hc-mark-wash, oklch(0.9 0.05 298));
+  --mark-line: var(--etro-hc-mark-line, oklch(0.38 0.117 298));
+  --mark-edge: var(--etro-hc-mark-edge, oklch(0.282 0.047 287.9));
+}
+:root.dark[data-contrast="more"] {
+  --background: oklch(0.12 0.01 262);
+  --foreground: oklch(0.995 0.002 255);
+  --card: oklch(0.19 0.014 262);
+  --card-foreground: oklch(0.995 0.002 255);
+  --popover: oklch(0.225 0.015 262);
+  --popover-foreground: oklch(0.995 0.002 255);
+  --secondary: oklch(0.27 0.016 262);
+  --secondary-foreground: oklch(0.995 0.002 255);
+  --muted: oklch(0.245 0.015 262);
+  --muted-foreground: oklch(0.87 0.012 255);
+  --accent: oklch(0.33 0.018 262);
+  --accent-foreground: oklch(0.995 0.002 255);
+  --border: oklch(0.62 0.016 255);
+  --border-strong: oklch(0.92 0.008 255);
+  --input: oklch(0.74 0.016 255);
+  --ring: var(--etro-hc-ring, oklch(0.87 0.072 298));
+  --selected: var(--etro-hc-selected, oklch(0.36 0.062 298));
+  --primary: oklch(0.97 0.01 288);
+  --mark: var(--etro-hc-mark, oklch(0.87 0.072 298));
+  --signal: var(--etro-hc-signal, oklch(0.87 0.062 195));
+  --sidebar: oklch(0.17 0.013 262);
+  --sidebar-foreground: oklch(0.995 0.002 255);
+  --sidebar-primary: oklch(0.97 0.01 288);
+  --sidebar-accent: oklch(0.33 0.018 262);
+  --sidebar-accent-foreground: oklch(0.995 0.002 255);
+  --sidebar-border: oklch(0.62 0.016 255);
+  --sidebar-ring: var(--etro-hc-sidebar-ring, oklch(0.87 0.072 298));
+  --chaos: oklch(0.87 0.07 192);
+  --destructive: oklch(0.8 0.114 24);
+  --success: oklch(0.84 0.13 155);
+  --info: oklch(0.82 0.094 250);
+  --destructive-text: oklch(0.87 0.069 24);
+  --success-text: oklch(0.86 0.12 155);
+  --warning-text: oklch(0.88 0.12 82);
+  --info-text: oklch(0.85 0.077 250);
+  --label-1: oklch(0.63 0.08 298);
+  --label-2: oklch(0.74 0.08 195.1);
+  --label-3: oklch(0.63 0.08 40.9);
+  --label-4: oklch(0.74 0.08 143.7);
+  --label-5: oklch(0.63 0.08 349.4);
+  --label-6: oklch(0.74 0.08 246.6);
+  --label-7: oklch(0.63 0.08 92.3);
+  --chart-1: var(--etro-hc-chart-1, oklch(0.63 0.08 298));
+  --chart-2: var(--etro-hc-chart-2, oklch(0.74 0.08 195.1));
+  --chart-3: var(--etro-hc-chart-3, oklch(0.63 0.08 40.9));
+  --chart-4: var(--etro-hc-chart-4, oklch(0.74 0.08 143.7));
+  --chart-5: var(--etro-hc-chart-5, oklch(0.63 0.08 349.4));
+  --mark-wash: var(--etro-hc-mark-wash, oklch(0.36 0.062 298));
+  --mark-line: var(--etro-hc-mark-line, oklch(0.87 0.072 298));
+  --mark-edge: var(--etro-hc-mark-edge, oklch(0.905 0.026 289.5));
+}
+:root[data-contrast="more"] {
+  --etro-glass-tint: 0.94;
+  --etro-grain-opacity: 0;
+}
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --etro-glass-tint: 1;
+    --etro-glass-blur: 0px;
+    --etro-grain-opacity: 0;
+  }
+}
+:root[data-transparency="reduced"] {
+  --etro-glass-tint: 1;
+  --etro-glass-blur: 0px;
+  --etro-grain-opacity: 0;
+}
+@media (forced-colors: active) {
+  :root {
+    --etro-glass-tint: 1;
+    --etro-glass-blur: 0px;
+    --etro-grain-opacity: 0;
+  }
+  .etro-rim, .etro-lap {
+    display: none;
+  }
+  .etro-ring {
+    outline-color: Highlight;
+  }
+}
+:root[data-density="compact"] {
+  --text-sm: 0.8125rem;
+  --text-sm--line-height: 1.125rem;
+}
+@layer base {
+  * {
+    @apply border-border outline-ring;
+  }
+  html {
+    color-scheme: light;
+  }
+  html.dark {
+    color-scheme: dark;
+  }
+  body {
+    @apply bg-background text-foreground font-sans antialiased;
+    font-feature-settings: "cv11", "ss03";
+    text-rendering: optimizeLegibility;
+  }
+  svg.lucide {
+    stroke-width: var(--etro-icon-stroke, 1.5);
+  }
+  a, button, input, select, textarea, label, summary, [role=button], [role=link], [role=tab], [role=checkbox], [role=radio], [role=switch], [role=option], [role=menuitem], [role=menuitemcheckbox], [role=menuitemradio], [role=slider], [role=combobox], [tabindex] {
+    -webkit-tap-highlight-color: transparent;
+    touch-action: manipulation;
+  }
+}
+@keyframes etro-materialize {
+  from {
+    opacity: 0;
+    filter: blur(var(--etro-blur-in));
+    translate: 0 var(--etro-travel-sm);
+  }
+}
+@keyframes etro-dissolve {
+  to {
+    opacity: 0;
+    filter: blur(var(--etro-blur-in));
+    scale: 1.02;
+  }
+}
+@utility motion-surface {
+  transition-property: opacity, scale, translate, filter;
+  transition-duration: var(--etro-dur-base), var(--etro-dur-crystal), var(--etro-dur-crystal), var(--etro-dur-base);
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1), var(--etro-spring-crystal), var(--etro-spring-crystal), cubic-bezier(0.2, 0, 0, 1);
+  &[data-ending-style] {
+    transition-duration: var(--etro-dur-fast);
+    transition-timing-function: cubic-bezier(0.3, 0, 0.8, 0.15);
+  }
+}
+@utility surface-enter {
+  opacity: 0;
+  scale: var(--etro-scale-enter);
+  translate: 0 var(--etro-travel-xs);
+}
+@utility surface-enter-blur {
+  opacity: 0;
+  scale: var(--etro-scale-enter);
+  filter: blur(var(--etro-blur-in));
+}
+@utility move-reveal {
+  transform-origin: var(--transform-origin, 50% 50%);
+  transition-property: opacity, scale;
+  transition-duration: var(--etro-dur-reveal);
+  transition-timing-function: var(--etro-spring-reveal);
+  &[data-starting-style], &[data-ending-style] {
+    opacity: 0;
+    scale: var(--etro-scale-enter);
+  }
+  &[data-ending-style] {
+    transition-duration: var(--etro-dur-conceal);
+    transition-timing-function: cubic-bezier(0.3, 0, 0.8, 0.15);
+  }
+}
+@utility move-reveal-blur {
+  transform-origin: var(--transform-origin, 50% 50%);
+  transition-property: opacity, scale, filter;
+  transition-duration: var(--etro-dur-reveal), var(--etro-dur-reveal), var(--etro-dur-fast);
+  transition-timing-function: var(--etro-spring-reveal), var(--etro-spring-reveal), cubic-bezier(0.2, 0, 0, 1);
+  &[data-starting-style], &[data-ending-style] {
+    opacity: 0;
+    scale: var(--etro-scale-enter);
+    filter: blur(var(--etro-blur-in));
+  }
+  &[data-ending-style] {
+    transition-duration: var(--etro-dur-conceal);
+    transition-timing-function: cubic-bezier(0.3, 0, 0.8, 0.15);
+  }
+}
+@utility move-present {
+  transform-origin: 50% 50%;
+  transition-property: opacity, scale, translate;
+  transition-duration: var(--etro-dur-present);
+  transition-timing-function: var(--etro-spring-present);
+  &[data-starting-style], &[data-ending-style] {
+    opacity: 0;
+    translate: calc(var(--etro-present-x, 0px) * var(--etro-reach, 1)) calc(var(--etro-present-y, var(--etro-travel-md)) * var(--etro-reach, 1));
+    scale: calc(1 - (1 - var(--etro-present-scale, var(--etro-scale-enter))) * var(--etro-reach, 1));
+  }
+  &[data-ending-style] {
+    transition-duration: var(--etro-dur-dismiss);
+    transition-timing-function: cubic-bezier(0.3, 0, 0.8, 0.15);
+  }
+}
+@utility move-arrive {
+  transition-property: opacity, translate;
+  transition-duration: var(--etro-dur-arrive);
+  transition-timing-function: var(--etro-spring-arrive);
+  &[data-starting-style], &[data-ending-style] {
+    opacity: 0;
+    translate: var(--etro-arrive-x, 0px) var(--etro-arrive-y, var(--etro-travel-md));
+  }
+  &[data-ending-style] {
+    transition-duration: var(--etro-dur-leave);
+    transition-timing-function: cubic-bezier(0.3, 0, 0.8, 0.15);
+  }
+}
+@utility arrive-from-top {
+  --etro-arrive-x: 0px;
+  --etro-arrive-y: calc(var(--etro-travel-md) * -1);
+}
+@utility arrive-from-bottom {
+  --etro-arrive-x: 0px;
+  --etro-arrive-y: var(--etro-travel-md);
+}
+@utility arrive-from-left {
+  --etro-arrive-x: calc(var(--etro-travel-md) * -1);
+  --etro-arrive-y: 0px;
+}
+@utility arrive-from-right {
+  --etro-arrive-x: var(--etro-travel-md);
+  --etro-arrive-y: 0px;
+}
+@utility move-seat {
+  transition-property: translate, width, height;
+  transition-duration: var(--etro-dur-track);
+  transition-timing-function: var(--etro-spring-track);
+}
+@utility focus-ring {
+  outline: 2px solid var(--ring);
+  outline-offset: 2px;
+}
+@utility focus-ring-inset {
+  outline: 2px solid var(--ring);
+  outline-offset: -2px;
+}
+@utility pressable {
+  transition-property: color, background-color, border-color, box-shadow, opacity, scale;
+  transition-duration: var(--etro-dur-fade), var(--etro-dur-fade), var(--etro-dur-fade), var(--etro-dur-base), var(--etro-dur-fade), var(--etro-dur-release);
+  transition-timing-function: cubic-bezier(0.2, 0, 0, 1), cubic-bezier(0.2, 0, 0, 1), cubic-bezier(0.2, 0, 0, 1), cubic-bezier(0.2, 0, 0, 1), cubic-bezier(0.2, 0, 0, 1), var(--etro-spring-release);
+  &:active:not(:disabled,[data-disabled]) {
+    scale: var(--etro-scale-press);
+    transition-duration: 60ms, 60ms, 60ms, var(--etro-dur-base), 60ms, var(--etro-dur-strike);
+    transition-timing-function: linear, linear, linear, cubic-bezier(0.2, 0, 0, 1), linear, var(--etro-spring-strike);
+  }
+}
+@utility glass {
+  background-color: color-mix(in oklab, var(--popover) calc(var(--etro-glass-tint) * 100%), transparent);
+  -webkit-backdrop-filter: blur(var(--etro-glass-blur)) saturate(1.5);
+  backdrop-filter: blur(var(--etro-glass-blur)) saturate(1.5);
+}
+@utility text-display {
+  font-family: var(--etro-font-display);
+  font-feature-settings: "cv11", "ss03", "tnum" 0;
+  font-stretch: 118%;
+  font-weight: 380;
+  letter-spacing: -0.02em;
+  line-height: 1.05;
+}
+@property --etro-px {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --etro-py {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 0px;
+}
+@property --etro-sweep {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@property --etro-spin {
+  syntax: "<angle>";
+  inherits: false;
+  initial-value: 0deg;
+}
+@keyframes etro-lap {
+  to {
+    --etro-spin: 360deg;
+  }
+}
+@keyframes etro-turn {
+  to {
+    rotate: 1turn;
+  }
+}
+@keyframes etro-drain {
+  to {
+    scale: 0 1;
+  }
+}
+@layer components {
+  .etro-host {
+    position: relative;
+    isolation: isolate;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .etro-rim {
+    position: absolute;
+    inset: calc(var(--etro-bw, 0px) * -1);
+    z-index: 1;
+    border-radius: inherit;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity var(--etro-dur-trace) ease-out;
+  }
+  .etro-rim > span {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    padding: 1px;
+    background: radial-gradient(var(--etro-rim-size, 84px) circle at var(--etro-px) var(--etro-py), var(--etro-rim-color, var(--mark)) 0 42%, transparent 100%);
+    mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+    mask-clip: content-box, border-box;
+    mask-composite: exclude;
+    transition: --etro-px var(--etro-dur-lag) linear, --etro-py var(--etro-dur-lag) linear;
+  }
+  .etro-host:not([data-hover]) > .etro-rim > span {
+    transition: none;
+  }
+  .etro-host[data-press] > .etro-rim, .etro-host[data-typing] > .etro-rim {
+    opacity: 1;
+  }
+  .etro-ctl {
+    transition: border-color var(--etro-dur-fade) ease-out, background-color var(--etro-dur-fade) ease-out, scale var(--etro-dur-release) var(--etro-spring-release);
+  }
+  .etro-thumb {
+    transition: background-color var(--etro-dur-fade) ease-out, box-shadow var(--etro-dur-fade) ease-out, scale var(--etro-dur-release) var(--etro-spring-release);
+  }
+  :is([data-press], :is(label, [data-slot=field-item]):active :not([data-disabled], [data-readonly])) > * > .etro-thumb {
+    scale: calc(1 - (1 - var(--etro-press-small)) * var(--etro-reach));
+    transition: background-color 60ms linear, box-shadow 60ms linear, scale var(--etro-dur-strike) var(--etro-spring-strike);
+  }
+  [data-press] > .etro-host > .etro-rim {
+    opacity: 1;
+  }
+  [data-press] > .etro-ctl, :is(label, [data-slot=field-item]):active :not([data-disabled], [data-readonly]) > .etro-ctl {
+    scale: calc(1 - (1 - var(--etro-press-scale, var(--etro-press-small))) * var(--etro-reach));
+    transition: border-color 60ms linear, background-color 60ms linear, scale var(--etro-dur-strike) var(--etro-spring-strike);
+  }
+  .etro-ring {
+    position: absolute;
+    inset: calc(var(--etro-bw, 0px) * -1);
+    z-index: 2;
+    border-radius: inherit;
+    pointer-events: none;
+    outline: 2px solid var(--ring);
+    outline-offset: 2px;
+    mask-image: conic-gradient(from calc(var(--etro-sweep) * -0.5), #000 var(--etro-sweep), transparent 0);
+    mask-origin: border-box;
+    mask-clip: no-clip;
+    mask-size: calc(100% + 16px) calc(100% + 16px);
+    mask-position: -8px -8px;
+    mask-repeat: no-repeat;
+    opacity: 0;
+    transition: opacity var(--etro-dur-exit) ease-in, --etro-sweep 0s linear var(--etro-dur-exit);
+  }
+  .etro-host:focus-visible > .etro-ring, .etro-host[data-focus-ring] > .etro-ring, .etro-host[data-label-press] > .etro-ring, :is(:focus-visible, [data-label-press]) > [data-ring-from-parent] > .etro-ring {
+    opacity: 1;
+    --etro-sweep: 364deg;
+    transition: opacity 60ms linear, --etro-sweep var(--etro-dur-draw) cubic-bezier(0.2, 0, 0, 1);
+  }
+  .etro-host:has(> .etro-ring) {
+    outline: none;
+  }
+  .etro-lap {
+    position: absolute;
+    inset: calc(var(--etro-bw, 0px) * -1);
+    z-index: 1;
+    border-radius: inherit;
+    padding: 1.5px;
+    pointer-events: none;
+    background: conic-gradient(from var(--etro-spin), transparent 0turn 0.72turn, var(--signal) 0.72turn 1turn);
+    mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+    mask-clip: content-box, border-box;
+    mask-composite: exclude;
+    animation: etro-lap var(--etro-dur-lap) linear infinite;
+  }
+  .etro-seal {
+    position: absolute;
+    inset: calc(var(--etro-bw, 0px) * -1);
+    z-index: 1;
+    border-radius: inherit;
+    padding: 1.5px;
+    pointer-events: none;
+    background: var(--etro-seal-color, var(--success));
+    mask-image: conic-gradient(from calc(var(--etro-sweep) * -0.5 + 180deg), #000 var(--etro-sweep), transparent 0), linear-gradient(#000 0 0), linear-gradient(#000 0 0);
+    mask-clip: border-box, content-box, border-box;
+    mask-composite: intersect, exclude;
+    opacity: 0;
+    transition: opacity 420ms ease-in, --etro-sweep 0s linear 420ms, background-color 0s linear 420ms;
+  }
+  [data-seal] > .etro-seal {
+    opacity: 1;
+    --etro-sweep: 364deg;
+    transition: opacity 60ms linear, --etro-sweep calc(var(--etro-dur-draw) * 1.6) cubic-bezier(0.2, 0, 0, 1);
+  }
+  [data-seal="failed"] > .etro-seal {
+    --etro-seal-color: var(--destructive);
+  }
+  .etro-press, [data-slot=item][data-interactive] {
+    scale: 1;
+    translate: 0 0;
+    transition: color var(--etro-dur-fade) ease-out, background-color var(--etro-dur-fade) ease-out, border-color var(--etro-dur-fade) ease-out, scale var(--etro-dur-release) var(--etro-spring-release), translate var(--etro-dur-release) var(--etro-spring-release);
+  }
+  .etro-press[data-press], [data-slot=item][data-interactive][data-press] {
+    scale: calc(1 - (1 - var(--etro-press-scale, var(--etro-scale-press))) * var(--etro-reach));
+    translate: calc(var(--etro-press-x, 0) * 1.5px * var(--etro-reach)) calc(var(--etro-press-y, 0) * 1.5px * var(--etro-reach));
+    transition: color 60ms linear, background-color 60ms linear, border-color 60ms linear, scale var(--etro-dur-strike) var(--etro-spring-strike), translate var(--etro-dur-strike) var(--etro-spring-strike);
+  }
+  .etro-glide {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+  .etro-glide-fill {
+    position: absolute;
+    inset: 0;
+  }
+  .etro-glide[data-kind="line"] {
+    background: var(--mark);
+  }
+  .etro-glide[data-kind="chip"] {
+    background: var(--mark-line);
+  }
+  .etro-glide[data-kind="chip"] > .etro-glide-fill {
+    background: var(--card);
+  }
+  .dark .etro-glide[data-kind="chip"] > .etro-glide-fill {
+    background: color-mix(in oklab, var(--muted), var(--mark) 18%);
+  }
+  .etro-glide[data-kind="dot"] {
+    background: var(--mark);
+  }
+  .etro-glide[data-kind="row"] {
+    background: var(--mark-wash);
+  }
+  .etro-glide[data-kind="hover"] {
+    background: var(--accent);
+  }
+  [data-slot=item][data-interactive] > [data-slot=item-actions] > svg {
+    opacity: 0;
+    translate: calc(-4px * var(--etro-reach)) 0;
+    transition: opacity var(--etro-dur-fade) ease-out, translate var(--etro-dur-morph) var(--etro-spring-morph), color var(--etro-dur-fade) ease-out;
+  }
+  [data-slot=item][data-interactive]:is(:focus-visible, :focus-within) > [data-slot=item-actions] > svg {
+    opacity: 1;
+    translate: 0 0;
+  }
+  .etro-drain {
+    transform-origin: 0 50%;
+    animation: etro-drain var(--etro-dur-toast) linear forwards;
+  }
+  [data-drain-hold]:is(:hover, :focus-within) .etro-drain {
+    animation-play-state: paused;
+  }
+  .etro-roll {
+    position: relative;
+    display: inline-grid;
+    vertical-align: top;
+    max-width: 100%;
+    min-width: 0;
+  }
+  .etro-roll > span {
+    grid-area: 1 / 1;
+    display: block;
+    min-width: 0;
+  }
+  .etro-roll[data-nowrap] > span {
+    white-space: nowrap;
+  }
+  [data-etro-draw] {
+    stroke-dasharray: 1 1;
+    stroke-dashoffset: 1;
+    transition: stroke-dashoffset var(--etro-dur-morph) var(--etro-spring-morph);
+  }
+  [data-etro-drawn] [data-etro-draw], [data-etro-draw][data-etro-drawn] {
+    stroke-dashoffset: 0;
+    transition-delay: var(--etro-draw-delay, 0ms);
+  }
+  .etro-spinner [data-arc] {
+    stroke-dasharray: 0.28 0.72;
+    stroke: var(--signal);
+    transform-origin: 12px 12px;
+  }
+  .etro-spinner[data-spinning] [data-arc] {
+    animation: etro-turn 900ms linear infinite;
+  }
+  .etro-unfold {
+    transform-origin: var(--transform-origin, 50% 0);
+    transition: opacity var(--etro-dur-fade) ease-out, scale var(--etro-dur-unfold) var(--etro-spring-unfold), translate var(--etro-dur-unfold) var(--etro-spring-unfold);
+  }
+  .etro-unfold[data-side="bottom"] {
+    --etro-from-y: calc(var(--etro-travel-step) * -1);
+  }
+  .etro-unfold[data-side="top"] {
+    --etro-from-y: var(--etro-travel-step);
+  }
+  .etro-unfold[data-side="left"], .etro-unfold[data-side="inline-start"] {
+    --etro-from-x: var(--etro-travel-step);
+  }
+  .etro-unfold[data-side="right"], .etro-unfold[data-side="inline-end"] {
+    --etro-from-x: calc(var(--etro-travel-step) * -1);
+  }
+  .etro-unfold:is([data-starting-style], [data-ending-style]) {
+    opacity: 0;
+    scale: calc(1 - (1 - var(--etro-scale-enter)) * var(--etro-reach));
+    translate: calc(var(--etro-from-x, 0px) * var(--etro-reach)) calc(var(--etro-from-y, 0px) * var(--etro-reach));
+  }
+  .etro-unfold[data-ending-style] {
+    transition: opacity var(--etro-dur-exit) cubic-bezier(0.3, 0, 0.8, 0.15), scale var(--etro-dur-exit) cubic-bezier(0.3, 0, 0.8, 0.15), translate var(--etro-dur-exit) cubic-bezier(0.3, 0, 0.8, 0.15);
+  }
+  .etro-unfold[data-instant] {
+    transition-duration: 0ms;
+  }
+  .etro-item {
+    position: relative;
+    z-index: 1;
+    transition: opacity var(--etro-dur-fade) ease-out calc(var(--etro-i, 0) * 16ms), translate var(--etro-dur-unfold) var(--etro-spring-unfold) calc(var(--etro-i, 0) * 16ms), scale var(--etro-dur-release) var(--etro-spring-release), color var(--etro-dur-fade) ease-out, background-color var(--etro-dur-fade) ease-out;
+  }
+  .etro-unfold[data-starting-style] .etro-item {
+    opacity: 0;
+    translate: 0 calc(-4px * var(--etro-reach));
+  }
+  .etro-item[data-press] {
+    scale: calc(1 - 0.03 * var(--etro-reach));
+    transition: scale var(--etro-dur-strike) var(--etro-spring-strike), color 60ms linear, background-color 60ms linear;
+  }
+  .etro-item:nth-child(2) {
+    --etro-i: 1;
+  }
+  .etro-item:nth-child(3) {
+    --etro-i: 2;
+  }
+  .etro-item:nth-child(4) {
+    --etro-i: 3;
+  }
+  .etro-item:nth-child(5) {
+    --etro-i: 4;
+  }
+  .etro-item:nth-child(6) {
+    --etro-i: 5;
+  }
+  .etro-item:nth-child(7) {
+    --etro-i: 6;
+  }
+  .etro-item:nth-child(8) {
+    --etro-i: 7;
+  }
+  .etro-item:nth-child(9) {
+    --etro-i: 8;
+  }
+  .etro-item:nth-child(10) {
+    --etro-i: 9;
+  }
+  .etro-item:nth-child(11) {
+    --etro-i: 10;
+  }
+  .etro-item:nth-child(12) {
+    --etro-i: 11;
+  }
+  .etro-item:nth-child(n + 13) {
+    --etro-i: 12;
+  }
+  :where(.etro-cascade) > * {
+    transition: opacity var(--etro-dur-fade) ease-out calc(40ms + var(--etro-i, 0) * 30ms), translate var(--etro-dur-unfold) var(--etro-spring-unfold) calc(40ms + var(--etro-i, 0) * 30ms);
+  }
+  :where(.etro-cascade) > :nth-child(2) {
+    --etro-i: 1;
+  }
+  :where(.etro-cascade) > :nth-child(3) {
+    --etro-i: 2;
+  }
+  :where(.etro-cascade) > :nth-child(4) {
+    --etro-i: 3;
+  }
+  :where(.etro-cascade) > :nth-child(n + 5) {
+    --etro-i: 4;
+  }
+  :where([data-starting-style] .etro-cascade, .etro-cascade[data-starting-style]) > * {
+    opacity: 0;
+    translate: 0 calc(var(--etro-travel-step) * var(--etro-reach));
+  }
+  @keyframes etro-plot-lap {
+    from {
+      translate: -100% 0;
+    }
+    to {
+      translate: 360% 0;
+    }
+  }
+  [data-slot=plot-note-lap] {
+    animation: etro-plot-lap var(--etro-dur-lap) linear infinite;
+  }
+  [data-paradigm=reduced] [data-slot=plot-note-lap] {
+    animation: none;
+    width: 100%;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    [data-slot=plot-note-lap] {
+      animation: none;
+      width: 100%;
+    }
+  }
+  :root[data-etro-transition]::view-transition-group(*), :root[data-etro-transition]::view-transition-old(*), :root[data-etro-transition]::view-transition-new(*) {
+    animation: none !important;
+  }
+  :root[data-etro-transition]::view-transition-old(*), :root[data-etro-transition]::view-transition-new(*) {
+    mix-blend-mode: normal;
+  }
+  :root[data-etro-transition-part] {
+    view-transition-name: none;
+  }
+}
+@starting-style {
+  [data-etro-drawn] [data-etro-draw], [data-etro-draw][data-etro-drawn] {
+    stroke-dashoffset: 1;
+  }
+}
+@media (hover: hover) and (pointer: fine) {
+  .etro-host[data-hover] > .etro-rim, :is([data-hover], [data-row-hover]) > .etro-host > .etro-rim {
+    opacity: 1;
+  }
+  [data-slot=item][data-interactive][data-hover] > [data-slot=item-actions] > svg {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+:root[data-paradigm="reduced"] .etro-lap {
+  animation: none;
+  background: var(--signal);
+}
+:root[data-paradigm="reduced"] .etro-spinner[data-spinning] [data-arc] {
+  animation: none;
+  stroke-dasharray: 1 0;
+}
+:root[data-paradigm="reduced"] .etro-drain {
+  animation: none;
+}
+@media (hover: none) {
+  [data-slot=item][data-interactive] > [data-slot=item-actions] > svg {
+    opacity: 1;
+    translate: 0 0;
+  }
+}
+:root[data-contrast="more"] .etro-rim > span {
+  background: var(--ring);
+}
+:root[data-palette="tide"], [data-palette="tide"] {
+  --mark: oklch(0.525 0.13 298);
+  --mark-foreground: oklch(0.99 0.004 298);
+  --ring: oklch(0.525 0.13 298);
+  --selected: oklch(0.525 0.13 298 / 0.09);
+  --signal: oklch(0.56 0.096 195);
+  --sidebar-ring: oklch(0.525 0.13 298);
+  --chart-1: oklch(0.52 0.1 298);
+  --chart-2: oklch(0.62 0.1 195.1);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 143.7);
+  --chart-5: oklch(0.52 0.1 349.4);
+  --mark-wash: oklch(0.525 0.13 298 / 0.1);
+  --mark-line: oklch(0.525 0.13 298 / 0.75);
+  --mark-edge: oklch(0.508 0.051 294.8);
+  --etro-hc-mark: oklch(0.38 0.117 298);
+  --etro-hc-ring: oklch(0.4 0.117 298);
+  --etro-hc-selected: oklch(0.9 0.05 298);
+  --etro-hc-signal: oklch(0.45 0.076 195);
+  --etro-hc-sidebar-ring: oklch(0.4 0.117 298);
+  --etro-hc-chart-1: oklch(0.44 0.09 298);
+  --etro-hc-chart-2: oklch(0.54 0.09 195.1);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 143.7);
+  --etro-hc-chart-5: oklch(0.44 0.09 349.4);
+  --etro-hc-mark-wash: oklch(0.9 0.05 298);
+  --etro-hc-mark-line: oklch(0.38 0.117 298);
+  --etro-hc-mark-edge: oklch(0.282 0.047 287.9);
+}
+:root.dark[data-palette="tide"], .dark [data-palette="tide"] {
+  --mark: oklch(0.8 0.097 298);
+  --mark-foreground: oklch(0.2 0.03 298);
+  --ring: oklch(0.8 0.097 298);
+  --selected: oklch(0.8 0.097 298 / 0.14);
+  --signal: oklch(0.8 0.082 195);
+  --sidebar-ring: oklch(0.8 0.097 298);
+  --chart-1: oklch(0.57 0.08 298);
+  --chart-2: oklch(0.665 0.08 195.1);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 143.7);
+  --chart-5: oklch(0.57 0.08 349.4);
+  --mark-wash: oklch(0.8 0.097 298 / 0.18);
+  --mark-line: oklch(0.8 0.097 298 / 0.7);
+  --mark-edge: oklch(0.786 0.039 294.7);
+  --etro-hc-mark: oklch(0.87 0.072 298);
+  --etro-hc-ring: oklch(0.87 0.072 298);
+  --etro-hc-selected: oklch(0.36 0.062 298);
+  --etro-hc-signal: oklch(0.87 0.062 195);
+  --etro-hc-sidebar-ring: oklch(0.87 0.072 298);
+  --etro-hc-chart-1: oklch(0.63 0.08 298);
+  --etro-hc-chart-2: oklch(0.74 0.08 195.1);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 143.7);
+  --etro-hc-chart-5: oklch(0.63 0.08 349.4);
+  --etro-hc-mark-wash: oklch(0.36 0.062 298);
+  --etro-hc-mark-line: oklch(0.87 0.072 298);
+  --etro-hc-mark-edge: oklch(0.905 0.026 289.5);
+}
+:root[data-palette="lagoon"], [data-palette="lagoon"] {
+  --mark: oklch(0.505 0.086 195);
+  --mark-foreground: oklch(0.99 0.004 195);
+  --ring: oklch(0.505 0.086 195);
+  --selected: oklch(0.505 0.086 195 / 0.09);
+  --signal: oklch(0.56 0.096 298);
+  --sidebar-ring: oklch(0.505 0.086 195);
+  --chart-1: oklch(0.52 0.089 195);
+  --chart-2: oklch(0.62 0.1 298);
+  --chart-3: oklch(0.52 0.1 92.3);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 40.9);
+  --mark-wash: oklch(0.505 0.086 195 / 0.1);
+  --mark-line: oklch(0.505 0.086 195 / 0.75);
+  --mark-edge: oklch(0.502 0.029 221);
+  --etro-hc-mark: oklch(0.38 0.065 195);
+  --etro-hc-ring: oklch(0.38 0.065 195);
+  --etro-hc-selected: oklch(0.9 0.05 195);
+  --etro-hc-signal: oklch(0.45 0.076 298);
+  --etro-hc-sidebar-ring: oklch(0.38 0.065 195);
+  --etro-hc-chart-1: oklch(0.44 0.075 195);
+  --etro-hc-chart-2: oklch(0.54 0.09 298);
+  --etro-hc-chart-3: oklch(0.44 0.09 92.3);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 40.9);
+  --etro-hc-mark-wash: oklch(0.9 0.05 195);
+  --etro-hc-mark-line: oklch(0.38 0.065 195);
+  --etro-hc-mark-edge: oklch(0.282 0.028 222.3);
+}
+:root.dark[data-palette="lagoon"], .dark [data-palette="lagoon"] {
+  --mark: oklch(0.8 0.097 195);
+  --mark-foreground: oklch(0.2 0.03 195);
+  --ring: oklch(0.8 0.097 195);
+  --selected: oklch(0.8 0.097 195 / 0.14);
+  --signal: oklch(0.86 0.079 298);
+  --sidebar-ring: oklch(0.8 0.097 195);
+  --chart-1: oklch(0.57 0.08 195);
+  --chart-2: oklch(0.665 0.08 298);
+  --chart-3: oklch(0.57 0.08 92.3);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 40.9);
+  --mark-wash: oklch(0.8 0.097 195 / 0.18);
+  --mark-line: oklch(0.8 0.097 195 / 0.7);
+  --mark-edge: oklch(0.786 0.031 213.6);
+  --etro-hc-mark: oklch(0.87 0.072 195);
+  --etro-hc-ring: oklch(0.87 0.072 195);
+  --etro-hc-selected: oklch(0.34 0.058 195);
+  --etro-hc-signal: oklch(0.83 0.062 298);
+  --etro-hc-sidebar-ring: oklch(0.87 0.072 195);
+  --etro-hc-chart-1: oklch(0.63 0.08 195);
+  --etro-hc-chart-2: oklch(0.74 0.08 298);
+  --etro-hc-chart-3: oklch(0.63 0.08 92.3);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 40.9);
+  --etro-hc-mark-wash: oklch(0.34 0.058 195);
+  --etro-hc-mark-line: oklch(0.87 0.072 195);
+  --etro-hc-mark-edge: oklch(0.905 0.025 206.2);
+}
+:root[data-palette="copper"], [data-palette="copper"] {
+  --mark: oklch(0.525 0.13 40);
+  --mark-foreground: oklch(0.99 0.004 40);
+  --ring: oklch(0.525 0.13 40);
+  --selected: oklch(0.525 0.13 40 / 0.09);
+  --signal: oklch(0.56 0.096 195);
+  --sidebar-ring: oklch(0.525 0.13 40);
+  --chart-1: oklch(0.52 0.1 40);
+  --chart-2: oklch(0.62 0.1 195);
+  --chart-3: oklch(0.52 0.1 349.4);
+  --chart-4: oklch(0.62 0.1 143.7);
+  --chart-5: oklch(0.52 0.1 298);
+  --mark-wash: oklch(0.525 0.13 40 / 0.1);
+  --mark-line: oklch(0.525 0.13 40 / 0.75);
+  --mark-edge: oklch(0.508 0.036 21.3);
+  --etro-hc-mark: oklch(0.38 0.117 38);
+  --etro-hc-ring: oklch(0.38 0.117 38);
+  --etro-hc-selected: oklch(0.9 0.05 38);
+  --etro-hc-signal: oklch(0.45 0.076 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.117 38);
+  --etro-hc-chart-1: oklch(0.44 0.09 38);
+  --etro-hc-chart-2: oklch(0.54 0.09 195);
+  --etro-hc-chart-3: oklch(0.44 0.09 349.4);
+  --etro-hc-chart-4: oklch(0.54 0.09 143.7);
+  --etro-hc-chart-5: oklch(0.44 0.09 298);
+  --etro-hc-mark-wash: oklch(0.9 0.05 38);
+  --etro-hc-mark-line: oklch(0.38 0.117 38);
+  --etro-hc-mark-edge: oklch(0.282 0.027 16.8);
+}
+:root.dark[data-palette="copper"], .dark [data-palette="copper"] {
+  --mark: oklch(0.8 0.097 54);
+  --mark-foreground: oklch(0.2 0.03 54);
+  --ring: oklch(0.8 0.097 54);
+  --selected: oklch(0.8 0.097 54 / 0.14);
+  --signal: oklch(0.8 0.082 195);
+  --sidebar-ring: oklch(0.8 0.097 54);
+  --chart-1: oklch(0.57 0.08 54);
+  --chart-2: oklch(0.665 0.08 195);
+  --chart-3: oklch(0.57 0.08 349.4);
+  --chart-4: oklch(0.665 0.08 143.7);
+  --chart-5: oklch(0.57 0.08 298);
+  --mark-wash: oklch(0.8 0.097 54 / 0.18);
+  --mark-line: oklch(0.8 0.097 54 / 0.7);
+  --mark-edge: oklch(0.786 0.024 35.6);
+  --etro-hc-mark: oklch(0.87 0.072 58);
+  --etro-hc-ring: oklch(0.87 0.072 58);
+  --etro-hc-selected: oklch(0.36 0.062 58);
+  --etro-hc-signal: oklch(0.87 0.062 195);
+  --etro-hc-sidebar-ring: oklch(0.87 0.072 58);
+  --etro-hc-chart-1: oklch(0.63 0.08 58);
+  --etro-hc-chart-2: oklch(0.74 0.08 195);
+  --etro-hc-chart-3: oklch(0.63 0.08 349.4);
+  --etro-hc-chart-4: oklch(0.74 0.08 143.7);
+  --etro-hc-chart-5: oklch(0.63 0.08 298);
+  --etro-hc-mark-wash: oklch(0.36 0.062 58);
+  --etro-hc-mark-line: oklch(0.87 0.072 58);
+  --etro-hc-mark-edge: oklch(0.905 0.016 52.2);
+}
+:root[data-palette="dusk"], [data-palette="dusk"] {
+  --mark: oklch(0.525 0.13 40);
+  --mark-foreground: oklch(0.99 0.004 40);
+  --ring: oklch(0.525 0.13 40);
+  --selected: oklch(0.525 0.13 40 / 0.09);
+  --signal: oklch(0.56 0.096 298);
+  --sidebar-ring: oklch(0.525 0.13 40);
+  --chart-1: oklch(0.52 0.1 40);
+  --chart-2: oklch(0.62 0.1 298);
+  --chart-3: oklch(0.52 0.089 195.1);
+  --chart-4: oklch(0.62 0.1 92.3);
+  --chart-5: oklch(0.52 0.1 349.4);
+  --mark-wash: oklch(0.525 0.13 40 / 0.1);
+  --mark-line: oklch(0.525 0.13 40 / 0.75);
+  --mark-edge: oklch(0.508 0.036 21.3);
+  --etro-hc-mark: oklch(0.38 0.117 38);
+  --etro-hc-ring: oklch(0.38 0.117 38);
+  --etro-hc-selected: oklch(0.9 0.05 38);
+  --etro-hc-signal: oklch(0.45 0.076 298);
+  --etro-hc-sidebar-ring: oklch(0.38 0.117 38);
+  --etro-hc-chart-1: oklch(0.44 0.09 38);
+  --etro-hc-chart-2: oklch(0.54 0.09 298);
+  --etro-hc-chart-3: oklch(0.44 0.075 195.1);
+  --etro-hc-chart-4: oklch(0.54 0.09 92.3);
+  --etro-hc-chart-5: oklch(0.44 0.09 349.4);
+  --etro-hc-mark-wash: oklch(0.9 0.05 38);
+  --etro-hc-mark-line: oklch(0.38 0.117 38);
+  --etro-hc-mark-edge: oklch(0.282 0.027 16.8);
+}
+:root.dark[data-palette="dusk"], .dark [data-palette="dusk"] {
+  --mark: oklch(0.8 0.097 54);
+  --mark-foreground: oklch(0.2 0.03 54);
+  --ring: oklch(0.8 0.097 54);
+  --selected: oklch(0.8 0.097 54 / 0.14);
+  --signal: oklch(0.8 0.082 298);
+  --sidebar-ring: oklch(0.8 0.097 54);
+  --chart-1: oklch(0.57 0.08 54);
+  --chart-2: oklch(0.665 0.08 298);
+  --chart-3: oklch(0.57 0.08 195.1);
+  --chart-4: oklch(0.665 0.08 92.3);
+  --chart-5: oklch(0.57 0.08 349.4);
+  --mark-wash: oklch(0.8 0.097 54 / 0.18);
+  --mark-line: oklch(0.8 0.097 54 / 0.7);
+  --mark-edge: oklch(0.786 0.024 35.6);
+  --etro-hc-mark: oklch(0.87 0.072 58);
+  --etro-hc-ring: oklch(0.87 0.072 58);
+  --etro-hc-selected: oklch(0.36 0.062 58);
+  --etro-hc-signal: oklch(0.87 0.062 298);
+  --etro-hc-sidebar-ring: oklch(0.87 0.072 58);
+  --etro-hc-chart-1: oklch(0.63 0.08 58);
+  --etro-hc-chart-2: oklch(0.74 0.08 298);
+  --etro-hc-chart-3: oklch(0.63 0.08 195.1);
+  --etro-hc-chart-4: oklch(0.74 0.08 92.3);
+  --etro-hc-chart-5: oklch(0.63 0.08 349.4);
+  --etro-hc-mark-wash: oklch(0.36 0.062 58);
+  --etro-hc-mark-line: oklch(0.87 0.072 58);
+  --etro-hc-mark-edge: oklch(0.905 0.016 52.2);
+}
+:root[data-palette="garnet"], [data-palette="garnet"] {
+  --mark: oklch(0.525 0.13 8);
+  --mark-foreground: oklch(0.99 0.004 8);
+  --ring: oklch(0.525 0.13 8);
+  --selected: oklch(0.525 0.13 8 / 0.09);
+  --signal: oklch(0.56 0.096 195);
+  --sidebar-ring: oklch(0.525 0.13 8);
+  --chart-1: oklch(0.52 0.1 8);
+  --chart-2: oklch(0.62 0.1 195);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 92.3);
+  --mark-wash: oklch(0.525 0.13 8 / 0.1);
+  --mark-line: oklch(0.525 0.13 8 / 0.75);
+  --mark-edge: oklch(0.508 0.042 350.9);
+  --etro-hc-mark: oklch(0.38 0.117 8);
+  --etro-hc-ring: oklch(0.38 0.117 8);
+  --etro-hc-selected: oklch(0.9 0.05 8);
+  --etro-hc-signal: oklch(0.45 0.076 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.117 8);
+  --etro-hc-chart-1: oklch(0.44 0.09 8);
+  --etro-hc-chart-2: oklch(0.54 0.09 195);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 92.3);
+  --etro-hc-mark-wash: oklch(0.9 0.05 8);
+  --etro-hc-mark-line: oklch(0.38 0.117 8);
+  --etro-hc-mark-edge: oklch(0.282 0.034 344.7);
+}
+:root.dark[data-palette="garnet"], .dark [data-palette="garnet"] {
+  --mark: oklch(0.82 0.097 8);
+  --mark-foreground: oklch(0.2 0.03 8);
+  --ring: oklch(0.82 0.097 8);
+  --selected: oklch(0.82 0.097 8 / 0.14);
+  --signal: oklch(0.86 0.082 195);
+  --sidebar-ring: oklch(0.82 0.097 8);
+  --chart-1: oklch(0.57 0.08 8);
+  --chart-2: oklch(0.665 0.08 195);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 92.3);
+  --mark-wash: oklch(0.82 0.097 8 / 0.18);
+  --mark-line: oklch(0.82 0.097 8 / 0.7);
+  --mark-edge: oklch(0.792 0.032 350.2);
+  --etro-hc-mark: oklch(0.91 0.048 8);
+  --etro-hc-ring: oklch(0.91 0.048 8);
+  --etro-hc-selected: oklch(0.36 0.062 8);
+  --etro-hc-signal: oklch(0.81 0.062 195);
+  --etro-hc-sidebar-ring: oklch(0.91 0.048 8);
+  --etro-hc-chart-1: oklch(0.63 0.08 8);
+  --etro-hc-chart-2: oklch(0.74 0.08 195);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 92.3);
+  --etro-hc-mark-wash: oklch(0.36 0.062 8);
+  --etro-hc-mark-line: oklch(0.91 0.048 8);
+  --etro-hc-mark-edge: oklch(0.917 0.013 345);
+}
+:root[data-palette="marigold"], [data-palette="marigold"] {
+  --mark: oklch(0.52 0.107 95);
+  --mark-foreground: oklch(0.99 0.004 95);
+  --ring: oklch(0.52 0.107 95);
+  --selected: oklch(0.52 0.107 95 / 0.09);
+  --signal: oklch(0.56 0.096 282);
+  --sidebar-ring: oklch(0.52 0.107 95);
+  --chart-1: oklch(0.52 0.1 95);
+  --chart-2: oklch(0.62 0.1 282);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 195.1);
+  --chart-5: oklch(0.52 0.1 349.4);
+  --mark-wash: oklch(0.52 0.107 95 / 0.1);
+  --mark-line: oklch(0.52 0.107 95 / 0.75);
+  --mark-edge: oklch(0.506 0.02 88.6);
+  --etro-hc-mark: oklch(0.38 0.078 95);
+  --etro-hc-ring: oklch(0.38 0.078 95);
+  --etro-hc-selected: oklch(0.9 0.05 95);
+  --etro-hc-signal: oklch(0.45 0.076 282);
+  --etro-hc-sidebar-ring: oklch(0.38 0.078 95);
+  --etro-hc-chart-1: oklch(0.44 0.09 95);
+  --etro-hc-chart-2: oklch(0.54 0.09 282);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 195.1);
+  --etro-hc-chart-5: oklch(0.44 0.09 349.4);
+  --etro-hc-mark-wash: oklch(0.9 0.05 95);
+  --etro-hc-mark-line: oklch(0.38 0.078 95);
+  --etro-hc-mark-edge: oklch(0.282 0.01 112.9);
+}
+:root.dark[data-palette="marigold"], .dark [data-palette="marigold"] {
+  --mark: oklch(0.8 0.087 95);
+  --mark-foreground: oklch(0.2 0.03 95);
+  --ring: oklch(0.8 0.087 95);
+  --selected: oklch(0.8 0.087 95 / 0.14);
+  --signal: oklch(0.8 0.082 282);
+  --sidebar-ring: oklch(0.8 0.087 95);
+  --chart-1: oklch(0.57 0.08 95);
+  --chart-2: oklch(0.665 0.08 282);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 195.1);
+  --chart-5: oklch(0.57 0.08 349.4);
+  --mark-wash: oklch(0.8 0.087 95 / 0.18);
+  --mark-line: oklch(0.8 0.087 95 / 0.7);
+  --mark-edge: oklch(0.786 0.017 89.1);
+  --etro-hc-mark: oklch(0.87 0.072 95);
+  --etro-hc-ring: oklch(0.87 0.072 95);
+  --etro-hc-selected: oklch(0.34 0.062 95);
+  --etro-hc-signal: oklch(0.87 0.062 282);
+  --etro-hc-sidebar-ring: oklch(0.87 0.072 95);
+  --etro-hc-chart-1: oklch(0.63 0.08 95);
+  --etro-hc-chart-2: oklch(0.74 0.08 282);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 195.1);
+  --etro-hc-chart-5: oklch(0.63 0.08 349.4);
+  --etro-hc-mark-wash: oklch(0.34 0.062 95);
+  --etro-hc-mark-line: oklch(0.87 0.072 95);
+  --etro-hc-mark-edge: oklch(0.905 0.016 101.7);
+}
+:root[data-palette="fern"], [data-palette="fern"] {
+  --mark: oklch(0.505 0.13 132);
+  --mark-foreground: oklch(0.99 0.004 132);
+  --ring: oklch(0.505 0.13 132);
+  --selected: oklch(0.505 0.13 132 / 0.09);
+  --signal: oklch(0.56 0.096 298);
+  --sidebar-ring: oklch(0.505 0.13 132);
+  --chart-1: oklch(0.52 0.1 132);
+  --chart-2: oklch(0.62 0.1 298);
+  --chart-3: oklch(0.52 0.1 92.3);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 40.9);
+  --mark-wash: oklch(0.505 0.13 132 / 0.1);
+  --mark-line: oklch(0.505 0.13 132 / 0.75);
+  --mark-edge: oklch(0.502 0.028 143.6);
+  --etro-hc-mark: oklch(0.38 0.105 132);
+  --etro-hc-ring: oklch(0.38 0.105 132);
+  --etro-hc-selected: oklch(0.9 0.05 132);
+  --etro-hc-signal: oklch(0.45 0.076 298);
+  --etro-hc-sidebar-ring: oklch(0.38 0.105 132);
+  --etro-hc-chart-1: oklch(0.44 0.09 132);
+  --etro-hc-chart-2: oklch(0.54 0.09 298);
+  --etro-hc-chart-3: oklch(0.44 0.09 92.3);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 40.9);
+  --etro-hc-mark-wash: oklch(0.9 0.05 132);
+  --etro-hc-mark-line: oklch(0.38 0.105 132);
+  --etro-hc-mark-edge: oklch(0.282 0.025 157.3);
+}
+:root.dark[data-palette="fern"], .dark [data-palette="fern"] {
+  --mark: oklch(0.81 0.097 132);
+  --mark-foreground: oklch(0.2 0.03 132);
+  --ring: oklch(0.81 0.097 132);
+  --selected: oklch(0.81 0.097 132 / 0.14);
+  --signal: oklch(0.8 0.082 298);
+  --sidebar-ring: oklch(0.81 0.097 132);
+  --chart-1: oklch(0.57 0.08 132);
+  --chart-2: oklch(0.665 0.08 298);
+  --chart-3: oklch(0.57 0.08 92.3);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 40.9);
+  --mark-wash: oklch(0.81 0.097 132 / 0.18);
+  --mark-line: oklch(0.81 0.097 132 / 0.7);
+  --mark-edge: oklch(0.789 0.021 144.3);
+  --etro-hc-mark: oklch(0.87 0.072 132);
+  --etro-hc-ring: oklch(0.87 0.072 132);
+  --etro-hc-selected: oklch(0.34 0.062 132);
+  --etro-hc-signal: oklch(0.87 0.062 298);
+  --etro-hc-sidebar-ring: oklch(0.87 0.072 132);
+  --etro-hc-chart-1: oklch(0.63 0.08 132);
+  --etro-hc-chart-2: oklch(0.74 0.08 298);
+  --etro-hc-chart-3: oklch(0.63 0.08 92.3);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 40.9);
+  --etro-hc-mark-wash: oklch(0.34 0.062 132);
+  --etro-hc-mark-line: oklch(0.87 0.072 132);
+  --etro-hc-mark-edge: oklch(0.905 0.019 146.2);
+}
+:root[data-palette="harbor"], [data-palette="harbor"] {
+  --mark: oklch(0.51 0.099 228);
+  --mark-foreground: oklch(0.99 0.004 228);
+  --ring: oklch(0.51 0.099 228);
+  --selected: oklch(0.51 0.099 228 / 0.09);
+  --signal: oklch(0.6 0.096 298);
+  --sidebar-ring: oklch(0.51 0.099 228);
+  --chart-1: oklch(0.52 0.1 228);
+  --chart-2: oklch(0.62 0.1 92.3);
+  --chart-3: oklch(0.52 0.1 298);
+  --chart-4: oklch(0.62 0.1 143.7);
+  --chart-5: oklch(0.52 0.1 349.4);
+  --mark-wash: oklch(0.51 0.099 228 / 0.1);
+  --mark-line: oklch(0.51 0.099 228 / 0.75);
+  --mark-edge: oklch(0.503 0.038 244.1);
+  --etro-hc-mark: oklch(0.38 0.074 228);
+  --etro-hc-ring: oklch(0.38 0.074 228);
+  --etro-hc-selected: oklch(0.9 0.05 228);
+  --etro-hc-signal: oklch(0.45 0.076 298);
+  --etro-hc-sidebar-ring: oklch(0.38 0.074 228);
+  --etro-hc-chart-1: oklch(0.44 0.086 228);
+  --etro-hc-chart-2: oklch(0.54 0.09 92.3);
+  --etro-hc-chart-3: oklch(0.44 0.09 298);
+  --etro-hc-chart-4: oklch(0.54 0.09 143.7);
+  --etro-hc-chart-5: oklch(0.44 0.09 349.4);
+  --etro-hc-mark-wash: oklch(0.9 0.05 228);
+  --etro-hc-mark-line: oklch(0.38 0.074 228);
+  --etro-hc-mark-edge: oklch(0.282 0.035 241);
+}
+:root.dark[data-palette="harbor"], .dark [data-palette="harbor"] {
+  --mark: oklch(0.81 0.097 228);
+  --mark-foreground: oklch(0.2 0.03 228);
+  --ring: oklch(0.81 0.097 228);
+  --selected: oklch(0.81 0.097 228 / 0.14);
+  --signal: oklch(0.74 0.082 298);
+  --sidebar-ring: oklch(0.81 0.097 228);
+  --chart-1: oklch(0.57 0.08 228);
+  --chart-2: oklch(0.665 0.08 92.3);
+  --chart-3: oklch(0.57 0.08 298);
+  --chart-4: oklch(0.665 0.08 143.7);
+  --chart-5: oklch(0.57 0.08 349.4);
+  --mark-wash: oklch(0.81 0.097 228 / 0.18);
+  --mark-line: oklch(0.81 0.097 228 / 0.7);
+  --mark-edge: oklch(0.789 0.035 241.4);
+  --etro-hc-mark: oklch(0.88 0.072 228);
+  --etro-hc-ring: oklch(0.88 0.072 228);
+  --etro-hc-selected: oklch(0.34 0.062 228);
+  --etro-hc-signal: oklch(0.83 0.062 298);
+  --etro-hc-sidebar-ring: oklch(0.88 0.072 228);
+  --etro-hc-chart-1: oklch(0.63 0.08 228);
+  --etro-hc-chart-2: oklch(0.74 0.08 92.3);
+  --etro-hc-chart-3: oklch(0.63 0.08 298);
+  --etro-hc-chart-4: oklch(0.74 0.08 143.7);
+  --etro-hc-chart-5: oklch(0.63 0.08 349.4);
+  --etro-hc-mark-wash: oklch(0.34 0.062 228);
+  --etro-hc-mark-line: oklch(0.88 0.072 228);
+  --etro-hc-mark-edge: oklch(0.908 0.027 233.5);
+}
+:root[data-palette="iris"], [data-palette="iris"] {
+  --mark: oklch(0.525 0.13 282);
+  --mark-foreground: oklch(0.99 0.004 282);
+  --ring: oklch(0.525 0.13 282);
+  --selected: oklch(0.525 0.13 282 / 0.09);
+  --signal: oklch(0.56 0.096 345);
+  --sidebar-ring: oklch(0.525 0.13 282);
+  --chart-1: oklch(0.52 0.1 282);
+  --chart-2: oklch(0.62 0.1 143.7);
+  --chart-3: oklch(0.52 0.1 345);
+  --chart-4: oklch(0.62 0.1 195.1);
+  --chart-5: oklch(0.52 0.1 40.9);
+  --mark-wash: oklch(0.525 0.13 282 / 0.1);
+  --mark-line: oklch(0.525 0.13 282 / 0.75);
+  --mark-edge: oklch(0.508 0.052 282.7);
+  --etro-hc-mark: oklch(0.38 0.117 282);
+  --etro-hc-ring: oklch(0.38 0.117 282);
+  --etro-hc-selected: oklch(0.9 0.05 282);
+  --etro-hc-signal: oklch(0.45 0.076 345);
+  --etro-hc-sidebar-ring: oklch(0.38 0.117 282);
+  --etro-hc-chart-1: oklch(0.44 0.09 282);
+  --etro-hc-chart-2: oklch(0.54 0.09 143.7);
+  --etro-hc-chart-3: oklch(0.44 0.09 345);
+  --etro-hc-chart-4: oklch(0.54 0.09 195.1);
+  --etro-hc-chart-5: oklch(0.44 0.09 40.9);
+  --etro-hc-mark-wash: oklch(0.9 0.05 282);
+  --etro-hc-mark-line: oklch(0.38 0.117 282);
+  --etro-hc-mark-edge: oklch(0.282 0.048 276.3);
+}
+:root.dark[data-palette="iris"], .dark [data-palette="iris"] {
+  --mark: oklch(0.8 0.097 282);
+  --mark-foreground: oklch(0.2 0.03 282);
+  --ring: oklch(0.8 0.097 282);
+  --selected: oklch(0.8 0.097 282 / 0.14);
+  --signal: oklch(0.8 0.082 345);
+  --sidebar-ring: oklch(0.8 0.097 282);
+  --chart-1: oklch(0.57 0.08 282);
+  --chart-2: oklch(0.665 0.08 143.7);
+  --chart-3: oklch(0.57 0.08 345);
+  --chart-4: oklch(0.665 0.08 195.1);
+  --chart-5: oklch(0.57 0.08 40.9);
+  --mark-wash: oklch(0.8 0.097 282 / 0.18);
+  --mark-line: oklch(0.8 0.097 282 / 0.7);
+  --mark-edge: oklch(0.786 0.039 282.8);
+  --etro-hc-mark: oklch(0.87 0.065 282);
+  --etro-hc-ring: oklch(0.87 0.065 282);
+  --etro-hc-selected: oklch(0.34 0.062 282);
+  --etro-hc-signal: oklch(0.87 0.062 345);
+  --etro-hc-sidebar-ring: oklch(0.87 0.065 282);
+  --etro-hc-chart-1: oklch(0.63 0.08 282);
+  --etro-hc-chart-2: oklch(0.74 0.08 143.7);
+  --etro-hc-chart-3: oklch(0.63 0.08 345);
+  --etro-hc-chart-4: oklch(0.74 0.08 195.1);
+  --etro-hc-chart-5: oklch(0.63 0.08 40.9);
+  --etro-hc-mark-wash: oklch(0.34 0.062 282);
+  --etro-hc-mark-line: oklch(0.87 0.065 282);
+  --etro-hc-mark-edge: oklch(0.905 0.025 276.1);
+}
+:root[data-palette="plum"], [data-palette="plum"] {
+  --mark: oklch(0.525 0.13 322);
+  --mark-foreground: oklch(0.99 0.004 322);
+  --ring: oklch(0.525 0.13 322);
+  --selected: oklch(0.525 0.13 322 / 0.09);
+  --signal: oklch(0.58 0.096 195);
+  --sidebar-ring: oklch(0.525 0.13 322);
+  --chart-1: oklch(0.52 0.1 322);
+  --chart-2: oklch(0.62 0.1 195);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 92.3);
+  --mark-wash: oklch(0.525 0.13 322 / 0.1);
+  --mark-line: oklch(0.525 0.13 322 / 0.75);
+  --mark-edge: oklch(0.508 0.05 313.2);
+  --etro-hc-mark: oklch(0.38 0.117 322);
+  --etro-hc-ring: oklch(0.38 0.117 322);
+  --etro-hc-selected: oklch(0.9 0.05 322);
+  --etro-hc-signal: oklch(0.45 0.076 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.117 322);
+  --etro-hc-chart-1: oklch(0.44 0.09 322);
+  --etro-hc-chart-2: oklch(0.54 0.09 195);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 92.3);
+  --etro-hc-mark-wash: oklch(0.9 0.05 322);
+  --etro-hc-mark-line: oklch(0.38 0.117 322);
+  --etro-hc-mark-edge: oklch(0.282 0.044 305.9);
+}
+:root.dark[data-palette="plum"], .dark [data-palette="plum"] {
+  --mark: oklch(0.8 0.097 322);
+  --mark-foreground: oklch(0.2 0.03 322);
+  --ring: oklch(0.8 0.097 322);
+  --selected: oklch(0.8 0.097 322 / 0.14);
+  --signal: oklch(0.86 0.082 195);
+  --sidebar-ring: oklch(0.8 0.097 322);
+  --chart-1: oklch(0.57 0.08 322);
+  --chart-2: oklch(0.665 0.08 195);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 92.3);
+  --mark-wash: oklch(0.8 0.097 322 / 0.18);
+  --mark-line: oklch(0.8 0.097 322 / 0.7);
+  --mark-edge: oklch(0.786 0.037 312.9);
+  --etro-hc-mark: oklch(0.87 0.072 322);
+  --etro-hc-ring: oklch(0.87 0.072 322);
+  --etro-hc-selected: oklch(0.36 0.062 322);
+  --etro-hc-signal: oklch(0.91 0.062 195);
+  --etro-hc-sidebar-ring: oklch(0.87 0.072 322);
+  --etro-hc-chart-1: oklch(0.63 0.08 322);
+  --etro-hc-chart-2: oklch(0.74 0.08 195);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 92.3);
+  --etro-hc-mark-wash: oklch(0.36 0.062 322);
+  --etro-hc-mark-line: oklch(0.87 0.072 322);
+  --etro-hc-mark-edge: oklch(0.905 0.024 309.8);
+}
+:root[data-palette="bloom"], [data-palette="bloom"] {
+  --mark: oklch(0.525 0.13 345);
+  --mark-foreground: oklch(0.99 0.004 345);
+  --ring: oklch(0.525 0.13 345);
+  --selected: oklch(0.525 0.13 345 / 0.09);
+  --signal: oklch(0.56 0.096 282);
+  --sidebar-ring: oklch(0.525 0.13 345);
+  --chart-1: oklch(0.52 0.1 345);
+  --chart-2: oklch(0.62 0.1 143.7);
+  --chart-3: oklch(0.52 0.1 282);
+  --chart-4: oklch(0.62 0.1 92.3);
+  --chart-5: oklch(0.52 0.1 298);
+  --mark-wash: oklch(0.525 0.13 345 / 0.1);
+  --mark-line: oklch(0.525 0.13 345 / 0.75);
+  --mark-edge: oklch(0.508 0.047 331.5);
+  --etro-hc-mark: oklch(0.38 0.117 345);
+  --etro-hc-ring: oklch(0.38 0.117 345);
+  --etro-hc-selected: oklch(0.9 0.05 345);
+  --etro-hc-signal: oklch(0.45 0.076 282);
+  --etro-hc-sidebar-ring: oklch(0.38 0.117 345);
+  --etro-hc-chart-1: oklch(0.44 0.09 345);
+  --etro-hc-chart-2: oklch(0.54 0.09 143.7);
+  --etro-hc-chart-3: oklch(0.44 0.09 282);
+  --etro-hc-chart-4: oklch(0.54 0.09 92.3);
+  --etro-hc-chart-5: oklch(0.44 0.09 298);
+  --etro-hc-mark-wash: oklch(0.9 0.05 345);
+  --etro-hc-mark-line: oklch(0.38 0.117 345);
+  --etro-hc-mark-edge: oklch(0.282 0.039 324.3);
+}
+:root.dark[data-palette="bloom"], .dark [data-palette="bloom"] {
+  --mark: oklch(0.8 0.097 345);
+  --mark-foreground: oklch(0.2 0.03 345);
+  --ring: oklch(0.8 0.097 345);
+  --selected: oklch(0.8 0.097 345 / 0.14);
+  --signal: oklch(0.82 0.082 282);
+  --sidebar-ring: oklch(0.8 0.097 345);
+  --chart-1: oklch(0.57 0.08 345);
+  --chart-2: oklch(0.665 0.08 143.7);
+  --chart-3: oklch(0.57 0.08 282);
+  --chart-4: oklch(0.665 0.08 92.3);
+  --chart-5: oklch(0.57 0.08 298);
+  --mark-wash: oklch(0.8 0.097 345 / 0.18);
+  --mark-line: oklch(0.8 0.097 345 / 0.7);
+  --mark-edge: oklch(0.786 0.035 331);
+  --etro-hc-mark: oklch(0.87 0.072 345);
+  --etro-hc-ring: oklch(0.87 0.072 345);
+  --etro-hc-selected: oklch(0.36 0.062 345);
+  --etro-hc-signal: oklch(0.87 0.062 282);
+  --etro-hc-sidebar-ring: oklch(0.87 0.072 345);
+  --etro-hc-chart-1: oklch(0.63 0.08 345);
+  --etro-hc-chart-2: oklch(0.74 0.08 143.7);
+  --etro-hc-chart-3: oklch(0.63 0.08 282);
+  --etro-hc-chart-4: oklch(0.74 0.08 92.3);
+  --etro-hc-chart-5: oklch(0.63 0.08 298);
+  --etro-hc-mark-wash: oklch(0.36 0.062 345);
+  --etro-hc-mark-line: oklch(0.87 0.072 345);
+  --etro-hc-mark-edge: oklch(0.905 0.022 330.5);
+}
+:root[data-palette="haze"], [data-palette="haze"] {
+  --mark: oklch(0.525 0.078 298);
+  --mark-foreground: oklch(0.99 0.004 298);
+  --ring: oklch(0.525 0.078 298);
+  --selected: oklch(0.525 0.078 298 / 0.09);
+  --signal: oklch(0.56 0.058 195);
+  --sidebar-ring: oklch(0.525 0.078 298);
+  --chart-1: oklch(0.52 0.1 298);
+  --chart-2: oklch(0.62 0.1 195);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 92.3);
+  --mark-wash: oklch(0.525 0.078 298 / 0.1);
+  --mark-line: oklch(0.525 0.078 298 / 0.75);
+  --mark-edge: oklch(0.508 0.036 293.5);
+  --etro-hc-mark: oklch(0.38 0.07 298);
+  --etro-hc-ring: oklch(0.38 0.07 298);
+  --etro-hc-selected: oklch(0.9 0.05 298);
+  --etro-hc-signal: oklch(0.45 0.046 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.07 298);
+  --etro-hc-chart-1: oklch(0.44 0.09 298);
+  --etro-hc-chart-2: oklch(0.54 0.09 195);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 92.3);
+  --etro-hc-mark-wash: oklch(0.9 0.05 298);
+  --etro-hc-mark-line: oklch(0.38 0.07 298);
+  --etro-hc-mark-edge: oklch(0.282 0.033 283.7);
+}
+:root.dark[data-palette="haze"], .dark [data-palette="haze"] {
+  --mark: oklch(0.8 0.058 298);
+  --mark-foreground: oklch(0.2 0.03 298);
+  --ring: oklch(0.8 0.058 298);
+  --selected: oklch(0.8 0.058 298 / 0.14);
+  --signal: oklch(0.86 0.049 195);
+  --sidebar-ring: oklch(0.8 0.058 298);
+  --chart-1: oklch(0.57 0.08 298);
+  --chart-2: oklch(0.665 0.08 195);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 92.3);
+  --mark-wash: oklch(0.8 0.058 298 / 0.18);
+  --mark-line: oklch(0.8 0.058 298 / 0.7);
+  --mark-edge: oklch(0.786 0.027 293.3);
+  --etro-hc-mark: oklch(0.87 0.043 298);
+  --etro-hc-ring: oklch(0.87 0.043 298);
+  --etro-hc-selected: oklch(0.36 0.062 298);
+  --etro-hc-signal: oklch(0.91 0.037 195);
+  --etro-hc-sidebar-ring: oklch(0.87 0.043 298);
+  --etro-hc-chart-1: oklch(0.63 0.08 298);
+  --etro-hc-chart-2: oklch(0.74 0.08 195);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 92.3);
+  --etro-hc-mark-wash: oklch(0.36 0.062 298);
+  --etro-hc-mark-line: oklch(0.87 0.043 298);
+  --etro-hc-mark-edge: oklch(0.905 0.017 285.4);
+}
+:root[data-palette="seaglass"], [data-palette="seaglass"] {
+  --mark: oklch(0.505 0.078 195);
+  --mark-foreground: oklch(0.99 0.004 195);
+  --ring: oklch(0.505 0.078 195);
+  --selected: oklch(0.505 0.078 195 / 0.09);
+  --signal: oklch(0.58 0.058 298);
+  --sidebar-ring: oklch(0.505 0.078 195);
+  --chart-1: oklch(0.52 0.089 195);
+  --chart-2: oklch(0.62 0.1 298);
+  --chart-3: oklch(0.52 0.1 92.3);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 40.9);
+  --mark-wash: oklch(0.505 0.078 195 / 0.1);
+  --mark-line: oklch(0.505 0.078 195 / 0.75);
+  --mark-edge: oklch(0.502 0.027 223.3);
+  --etro-hc-mark: oklch(0.38 0.065 195);
+  --etro-hc-ring: oklch(0.38 0.065 195);
+  --etro-hc-selected: oklch(0.9 0.05 195);
+  --etro-hc-signal: oklch(0.45 0.046 298);
+  --etro-hc-sidebar-ring: oklch(0.38 0.065 195);
+  --etro-hc-chart-1: oklch(0.44 0.075 195);
+  --etro-hc-chart-2: oklch(0.54 0.09 298);
+  --etro-hc-chart-3: oklch(0.44 0.09 92.3);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 40.9);
+  --etro-hc-mark-wash: oklch(0.9 0.05 195);
+  --etro-hc-mark-line: oklch(0.38 0.065 195);
+  --etro-hc-mark-edge: oklch(0.282 0.028 222.3);
+}
+:root.dark[data-palette="seaglass"], .dark [data-palette="seaglass"] {
+  --mark: oklch(0.8 0.058 195);
+  --mark-foreground: oklch(0.2 0.03 195);
+  --ring: oklch(0.8 0.058 195);
+  --selected: oklch(0.8 0.058 195 / 0.14);
+  --signal: oklch(0.74 0.049 298);
+  --sidebar-ring: oklch(0.8 0.058 195);
+  --chart-1: oklch(0.57 0.08 195);
+  --chart-2: oklch(0.665 0.08 298);
+  --chart-3: oklch(0.57 0.08 92.3);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 40.9);
+  --mark-wash: oklch(0.8 0.058 195 / 0.18);
+  --mark-line: oklch(0.8 0.058 195 / 0.7);
+  --mark-edge: oklch(0.786 0.02 224.3);
+  --etro-hc-mark: oklch(0.87 0.043 195);
+  --etro-hc-ring: oklch(0.87 0.043 195);
+  --etro-hc-selected: oklch(0.34 0.058 195);
+  --etro-hc-signal: oklch(0.83 0.037 298);
+  --etro-hc-sidebar-ring: oklch(0.87 0.043 195);
+  --etro-hc-chart-1: oklch(0.63 0.08 195);
+  --etro-hc-chart-2: oklch(0.74 0.08 298);
+  --etro-hc-chart-3: oklch(0.63 0.08 92.3);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 40.9);
+  --etro-hc-mark-wash: oklch(0.34 0.058 195);
+  --etro-hc-mark-line: oklch(0.87 0.043 195);
+  --etro-hc-mark-edge: oklch(0.905 0.016 212.1);
+}
+:root[data-palette="clay"], [data-palette="clay"] {
+  --mark: oklch(0.525 0.078 40);
+  --mark-foreground: oklch(0.99 0.004 40);
+  --ring: oklch(0.525 0.078 40);
+  --selected: oklch(0.525 0.078 40 / 0.09);
+  --signal: oklch(0.56 0.058 195);
+  --sidebar-ring: oklch(0.525 0.078 40);
+  --chart-1: oklch(0.52 0.1 40);
+  --chart-2: oklch(0.62 0.1 195);
+  --chart-3: oklch(0.52 0.1 349.4);
+  --chart-4: oklch(0.62 0.1 143.7);
+  --chart-5: oklch(0.52 0.1 298);
+  --mark-wash: oklch(0.525 0.078 40 / 0.1);
+  --mark-line: oklch(0.525 0.078 40 / 0.75);
+  --mark-edge: oklch(0.508 0.021 7.7);
+  --etro-hc-mark: oklch(0.36 0.07 38);
+  --etro-hc-ring: oklch(0.36 0.07 38);
+  --etro-hc-selected: oklch(0.9 0.05 38);
+  --etro-hc-signal: oklch(0.45 0.046 195);
+  --etro-hc-sidebar-ring: oklch(0.36 0.07 38);
+  --etro-hc-chart-1: oklch(0.44 0.09 38);
+  --etro-hc-chart-2: oklch(0.54 0.09 195);
+  --etro-hc-chart-3: oklch(0.44 0.09 349.4);
+  --etro-hc-chart-4: oklch(0.54 0.09 143.7);
+  --etro-hc-chart-5: oklch(0.44 0.09 298);
+  --etro-hc-mark-wash: oklch(0.9 0.05 38);
+  --etro-hc-mark-line: oklch(0.36 0.07 38);
+  --etro-hc-mark-edge: oklch(0.276 0.015 356.5);
+}
+:root.dark[data-palette="clay"], .dark [data-palette="clay"] {
+  --mark: oklch(0.8 0.058 54);
+  --mark-foreground: oklch(0.2 0.03 54);
+  --ring: oklch(0.8 0.058 54);
+  --selected: oklch(0.8 0.058 54 / 0.14);
+  --signal: oklch(0.8 0.049 195);
+  --sidebar-ring: oklch(0.8 0.058 54);
+  --chart-1: oklch(0.57 0.08 54);
+  --chart-2: oklch(0.665 0.08 195);
+  --chart-3: oklch(0.57 0.08 349.4);
+  --chart-4: oklch(0.665 0.08 143.7);
+  --chart-5: oklch(0.57 0.08 298);
+  --mark-wash: oklch(0.8 0.058 54 / 0.18);
+  --mark-line: oklch(0.8 0.058 54 / 0.7);
+  --mark-edge: oklch(0.786 0.014 20);
+  --etro-hc-mark: oklch(0.87 0.043 58);
+  --etro-hc-ring: oklch(0.87 0.043 58);
+  --etro-hc-selected: oklch(0.36 0.062 58);
+  --etro-hc-signal: oklch(0.87 0.037 195);
+  --etro-hc-sidebar-ring: oklch(0.87 0.043 58);
+  --etro-hc-chart-1: oklch(0.63 0.08 58);
+  --etro-hc-chart-2: oklch(0.74 0.08 195);
+  --etro-hc-chart-3: oklch(0.63 0.08 349.4);
+  --etro-hc-chart-4: oklch(0.74 0.08 143.7);
+  --etro-hc-chart-5: oklch(0.63 0.08 298);
+  --etro-hc-mark-wash: oklch(0.36 0.062 58);
+  --etro-hc-mark-line: oklch(0.87 0.043 58);
+  --etro-hc-mark-edge: oklch(0.905 0.008 45.8);
+}
+:root[data-palette="rosewood"], [data-palette="rosewood"] {
+  --mark: oklch(0.525 0.078 8);
+  --mark-foreground: oklch(0.99 0.004 8);
+  --ring: oklch(0.525 0.078 8);
+  --selected: oklch(0.525 0.078 8 / 0.09);
+  --signal: oklch(0.58 0.058 195);
+  --sidebar-ring: oklch(0.525 0.078 8);
+  --chart-1: oklch(0.52 0.1 8);
+  --chart-2: oklch(0.62 0.1 195);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 92.3);
+  --mark-wash: oklch(0.525 0.078 8 / 0.1);
+  --mark-line: oklch(0.525 0.078 8 / 0.75);
+  --mark-edge: oklch(0.508 0.028 341.4);
+  --etro-hc-mark: oklch(0.38 0.07 8);
+  --etro-hc-ring: oklch(0.38 0.07 8);
+  --etro-hc-selected: oklch(0.9 0.05 8);
+  --etro-hc-signal: oklch(0.45 0.046 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.07 8);
+  --etro-hc-chart-1: oklch(0.44 0.09 8);
+  --etro-hc-chart-2: oklch(0.54 0.09 195);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 92.3);
+  --etro-hc-mark-wash: oklch(0.9 0.05 8);
+  --etro-hc-mark-line: oklch(0.38 0.07 8);
+  --etro-hc-mark-edge: oklch(0.282 0.022 330);
+}
+:root.dark[data-palette="rosewood"], .dark [data-palette="rosewood"] {
+  --mark: oklch(0.8 0.058 8);
+  --mark-foreground: oklch(0.2 0.03 8);
+  --ring: oklch(0.8 0.058 8);
+  --selected: oklch(0.8 0.058 8 / 0.14);
+  --signal: oklch(0.86 0.049 195);
+  --sidebar-ring: oklch(0.8 0.058 8);
+  --chart-1: oklch(0.57 0.08 8);
+  --chart-2: oklch(0.665 0.08 195);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 92.3);
+  --mark-wash: oklch(0.8 0.058 8 / 0.18);
+  --mark-line: oklch(0.8 0.058 8 / 0.7);
+  --mark-edge: oklch(0.786 0.021 340.5);
+  --etro-hc-mark: oklch(0.9 0.043 8);
+  --etro-hc-ring: oklch(0.9 0.043 8);
+  --etro-hc-selected: oklch(0.36 0.062 8);
+  --etro-hc-signal: oklch(0.81 0.037 195);
+  --etro-hc-sidebar-ring: oklch(0.9 0.043 8);
+  --etro-hc-chart-1: oklch(0.63 0.08 8);
+  --etro-hc-chart-2: oklch(0.74 0.08 195);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 92.3);
+  --etro-hc-mark-wash: oklch(0.36 0.062 8);
+  --etro-hc-mark-line: oklch(0.9 0.043 8);
+  --etro-hc-mark-edge: oklch(0.914 0.012 342.4);
+}
+:root[data-palette="sand"], [data-palette="sand"] {
+  --mark: oklch(0.52 0.078 85);
+  --mark-foreground: oklch(0.99 0.004 85);
+  --ring: oklch(0.52 0.078 85);
+  --selected: oklch(0.52 0.078 85 / 0.09);
+  --signal: oklch(0.56 0.058 298);
+  --sidebar-ring: oklch(0.52 0.078 85);
+  --chart-1: oklch(0.52 0.1 85);
+  --chart-2: oklch(0.62 0.1 298);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 195.1);
+  --chart-5: oklch(0.52 0.1 349.4);
+  --mark-wash: oklch(0.52 0.078 85 / 0.1);
+  --mark-line: oklch(0.52 0.078 85 / 0.75);
+  --mark-edge: oklch(0.506 0.012 64.6);
+  --etro-hc-mark: oklch(0.36 0.07 85);
+  --etro-hc-ring: oklch(0.36 0.07 85);
+  --etro-hc-selected: oklch(0.9 0.05 85);
+  --etro-hc-signal: oklch(0.45 0.046 298);
+  --etro-hc-sidebar-ring: oklch(0.36 0.07 85);
+  --etro-hc-chart-1: oklch(0.44 0.09 85);
+  --etro-hc-chart-2: oklch(0.54 0.09 298);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 195.1);
+  --etro-hc-chart-5: oklch(0.44 0.09 349.4);
+  --etro-hc-mark-wash: oklch(0.9 0.05 85);
+  --etro-hc-mark-line: oklch(0.36 0.07 85);
+  --etro-hc-mark-edge: oklch(0.276 0.007 90.9);
+}
+:root.dark[data-palette="sand"], .dark [data-palette="sand"] {
+  --mark: oklch(0.8 0.058 85);
+  --mark-foreground: oklch(0.2 0.03 85);
+  --ring: oklch(0.8 0.058 85);
+  --selected: oklch(0.8 0.058 85 / 0.14);
+  --signal: oklch(0.8 0.049 298);
+  --sidebar-ring: oklch(0.8 0.058 85);
+  --chart-1: oklch(0.57 0.08 85);
+  --chart-2: oklch(0.665 0.08 298);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 195.1);
+  --chart-5: oklch(0.57 0.08 349.4);
+  --mark-wash: oklch(0.8 0.058 85 / 0.18);
+  --mark-line: oklch(0.8 0.058 85 / 0.7);
+  --mark-edge: oklch(0.786 0.009 62.9);
+  --etro-hc-mark: oklch(0.87 0.043 85);
+  --etro-hc-ring: oklch(0.87 0.043 85);
+  --etro-hc-selected: oklch(0.34 0.062 85);
+  --etro-hc-signal: oklch(0.87 0.037 298);
+  --etro-hc-sidebar-ring: oklch(0.87 0.043 85);
+  --etro-hc-chart-1: oklch(0.63 0.08 85);
+  --etro-hc-chart-2: oklch(0.74 0.08 298);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 195.1);
+  --etro-hc-chart-5: oklch(0.63 0.08 349.4);
+  --etro-hc-mark-wash: oklch(0.34 0.062 85);
+  --etro-hc-mark-line: oklch(0.87 0.043 85);
+  --etro-hc-mark-edge: oklch(0.905 0.008 92.4);
+}
+:root[data-palette="sage"], [data-palette="sage"] {
+  --mark: oklch(0.51 0.078 140);
+  --mark-foreground: oklch(0.99 0.004 140);
+  --ring: oklch(0.51 0.078 140);
+  --selected: oklch(0.51 0.078 140 / 0.09);
+  --signal: oklch(0.56 0.058 298);
+  --sidebar-ring: oklch(0.51 0.078 140);
+  --chart-1: oklch(0.52 0.1 140);
+  --chart-2: oklch(0.62 0.1 298);
+  --chart-3: oklch(0.52 0.1 92.3);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 40.9);
+  --mark-wash: oklch(0.51 0.078 140 / 0.1);
+  --mark-line: oklch(0.51 0.078 140 / 0.75);
+  --mark-edge: oklch(0.503 0.015 168.9);
+  --etro-hc-mark: oklch(0.34 0.07 140);
+  --etro-hc-ring: oklch(0.34 0.07 140);
+  --etro-hc-selected: oklch(0.9 0.05 140);
+  --etro-hc-signal: oklch(0.45 0.046 298);
+  --etro-hc-sidebar-ring: oklch(0.34 0.07 140);
+  --etro-hc-chart-1: oklch(0.44 0.09 140);
+  --etro-hc-chart-2: oklch(0.54 0.09 298);
+  --etro-hc-chart-3: oklch(0.44 0.09 92.3);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 40.9);
+  --etro-hc-mark-wash: oklch(0.9 0.05 140);
+  --etro-hc-mark-line: oklch(0.34 0.07 140);
+  --etro-hc-mark-edge: oklch(0.27 0.018 181);
+}
+:root.dark[data-palette="sage"], .dark [data-palette="sage"] {
+  --mark: oklch(0.8 0.058 140);
+  --mark-foreground: oklch(0.2 0.03 140);
+  --ring: oklch(0.8 0.058 140);
+  --selected: oklch(0.8 0.058 140 / 0.14);
+  --signal: oklch(0.8 0.049 298);
+  --sidebar-ring: oklch(0.8 0.058 140);
+  --chart-1: oklch(0.57 0.08 140);
+  --chart-2: oklch(0.665 0.08 298);
+  --chart-3: oklch(0.57 0.08 92.3);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 40.9);
+  --mark-wash: oklch(0.8 0.058 140 / 0.18);
+  --mark-line: oklch(0.8 0.058 140 / 0.7);
+  --mark-edge: oklch(0.786 0.011 170.8);
+  --etro-hc-mark: oklch(0.87 0.043 140);
+  --etro-hc-ring: oklch(0.87 0.043 140);
+  --etro-hc-selected: oklch(0.34 0.062 140);
+  --etro-hc-signal: oklch(0.87 0.037 298);
+  --etro-hc-sidebar-ring: oklch(0.87 0.043 140);
+  --etro-hc-chart-1: oklch(0.63 0.08 140);
+  --etro-hc-chart-2: oklch(0.74 0.08 298);
+  --etro-hc-chart-3: oklch(0.63 0.08 92.3);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 40.9);
+  --etro-hc-mark-wash: oklch(0.34 0.062 140);
+  --etro-hc-mark-line: oklch(0.87 0.043 140);
+  --etro-hc-mark-edge: oklch(0.905 0.012 165.6);
+}
+:root[data-palette="slate"], [data-palette="slate"] {
+  --mark: oklch(0.515 0.078 240);
+  --mark-foreground: oklch(0.99 0.004 240);
+  --ring: oklch(0.515 0.078 240);
+  --selected: oklch(0.515 0.078 240 / 0.09);
+  --signal: oklch(0.56 0.058 195);
+  --sidebar-ring: oklch(0.515 0.078 240);
+  --chart-1: oklch(0.52 0.1 240);
+  --chart-2: oklch(0.62 0.1 92.3);
+  --chart-3: oklch(0.52 0.089 195);
+  --chart-4: oklch(0.62 0.1 298);
+  --chart-5: oklch(0.52 0.1 40.9);
+  --mark-wash: oklch(0.515 0.078 240 / 0.1);
+  --mark-line: oklch(0.515 0.078 240 / 0.75);
+  --mark-edge: oklch(0.504 0.034 255.4);
+  --etro-hc-mark: oklch(0.38 0.07 240);
+  --etro-hc-ring: oklch(0.38 0.07 240);
+  --etro-hc-selected: oklch(0.9 0.05 240);
+  --etro-hc-signal: oklch(0.45 0.046 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.07 240);
+  --etro-hc-chart-1: oklch(0.44 0.09 240);
+  --etro-hc-chart-2: oklch(0.54 0.09 92.3);
+  --etro-hc-chart-3: oklch(0.44 0.075 195);
+  --etro-hc-chart-4: oklch(0.54 0.09 298);
+  --etro-hc-chart-5: oklch(0.44 0.09 40.9);
+  --etro-hc-mark-wash: oklch(0.9 0.05 240);
+  --etro-hc-mark-line: oklch(0.38 0.07 240);
+  --etro-hc-mark-edge: oklch(0.282 0.034 248.8);
+}
+:root.dark[data-palette="slate"], .dark [data-palette="slate"] {
+  --mark: oklch(0.81 0.058 240);
+  --mark-foreground: oklch(0.2 0.03 240);
+  --ring: oklch(0.81 0.058 240);
+  --selected: oklch(0.81 0.058 240 / 0.14);
+  --signal: oklch(0.76 0.049 195);
+  --sidebar-ring: oklch(0.81 0.058 240);
+  --chart-1: oklch(0.57 0.08 240);
+  --chart-2: oklch(0.665 0.08 92.3);
+  --chart-3: oklch(0.57 0.08 195);
+  --chart-4: oklch(0.665 0.08 298);
+  --chart-5: oklch(0.57 0.08 40.9);
+  --mark-wash: oklch(0.81 0.058 240 / 0.18);
+  --mark-line: oklch(0.81 0.058 240 / 0.7);
+  --mark-edge: oklch(0.789 0.025 255.9);
+  --etro-hc-mark: oklch(0.87 0.043 240);
+  --etro-hc-ring: oklch(0.87 0.043 240);
+  --etro-hc-selected: oklch(0.34 0.062 240);
+  --etro-hc-signal: oklch(0.91 0.037 195);
+  --etro-hc-sidebar-ring: oklch(0.87 0.043 240);
+  --etro-hc-chart-1: oklch(0.63 0.08 240);
+  --etro-hc-chart-2: oklch(0.74 0.08 92.3);
+  --etro-hc-chart-3: oklch(0.63 0.08 195);
+  --etro-hc-chart-4: oklch(0.74 0.08 298);
+  --etro-hc-chart-5: oklch(0.63 0.08 40.9);
+  --etro-hc-mark-wash: oklch(0.34 0.062 240);
+  --etro-hc-mark-line: oklch(0.87 0.043 240);
+  --etro-hc-mark-edge: oklch(0.905 0.018 244.5);
+}
+:root[data-palette="heather"], [data-palette="heather"] {
+  --mark: oklch(0.525 0.078 318);
+  --mark-foreground: oklch(0.99 0.004 318);
+  --ring: oklch(0.525 0.078 318);
+  --selected: oklch(0.525 0.078 318 / 0.09);
+  --signal: oklch(0.58 0.058 195);
+  --sidebar-ring: oklch(0.525 0.078 318);
+  --chart-1: oklch(0.52 0.1 318);
+  --chart-2: oklch(0.62 0.1 195);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 92.3);
+  --mark-wash: oklch(0.525 0.078 318 / 0.1);
+  --mark-line: oklch(0.525 0.078 318 / 0.75);
+  --mark-edge: oklch(0.508 0.035 306.6);
+  --etro-hc-mark: oklch(0.38 0.07 318);
+  --etro-hc-ring: oklch(0.38 0.07 318);
+  --etro-hc-selected: oklch(0.9 0.05 318);
+  --etro-hc-signal: oklch(0.45 0.046 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.07 318);
+  --etro-hc-chart-1: oklch(0.44 0.09 318);
+  --etro-hc-chart-2: oklch(0.54 0.09 195);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 92.3);
+  --etro-hc-mark-wash: oklch(0.9 0.05 318);
+  --etro-hc-mark-line: oklch(0.38 0.07 318);
+  --etro-hc-mark-edge: oklch(0.282 0.031 296.1);
+}
+:root.dark[data-palette="heather"], .dark [data-palette="heather"] {
+  --mark: oklch(0.8 0.058 318);
+  --mark-foreground: oklch(0.2 0.03 318);
+  --ring: oklch(0.8 0.058 318);
+  --selected: oklch(0.8 0.058 318 / 0.14);
+  --signal: oklch(0.86 0.049 195);
+  --sidebar-ring: oklch(0.8 0.058 318);
+  --chart-1: oklch(0.57 0.08 318);
+  --chart-2: oklch(0.665 0.08 195);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 92.3);
+  --mark-wash: oklch(0.8 0.058 318 / 0.18);
+  --mark-line: oklch(0.8 0.058 318 / 0.7);
+  --mark-edge: oklch(0.786 0.026 306.3);
+  --etro-hc-mark: oklch(0.87 0.043 318);
+  --etro-hc-ring: oklch(0.87 0.043 318);
+  --etro-hc-selected: oklch(0.36 0.062 318);
+  --etro-hc-signal: oklch(0.91 0.037 195);
+  --etro-hc-sidebar-ring: oklch(0.87 0.043 318);
+  --etro-hc-chart-1: oklch(0.63 0.08 318);
+  --etro-hc-chart-2: oklch(0.74 0.08 195);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 92.3);
+  --etro-hc-mark-wash: oklch(0.36 0.062 318);
+  --etro-hc-mark-line: oklch(0.87 0.043 318);
+  --etro-hc-mark-edge: oklch(0.905 0.016 300.2);
+}
+:root[data-palette="graphite"], [data-palette="graphite"] {
+  --mark: oklch(0.52 0.035 265);
+  --mark-foreground: oklch(0.99 0.004 265);
+  --ring: oklch(0.52 0.035 265);
+  --selected: oklch(0.52 0.035 265 / 0.09);
+  --signal: oklch(0.58 0.026 195);
+  --sidebar-ring: oklch(0.52 0.035 265);
+  --chart-1: oklch(0.52 0.1 265);
+  --chart-2: oklch(0.62 0.1 92.3);
+  --chart-3: oklch(0.52 0.089 195);
+  --chart-4: oklch(0.62 0.1 298);
+  --chart-5: oklch(0.52 0.1 40.9);
+  --mark-wash: oklch(0.52 0.035 265 / 0.1);
+  --mark-line: oklch(0.52 0.035 265 / 0.75);
+  --mark-edge: oklch(0.506 0.023 275.9);
+  --etro-hc-mark: oklch(0.38 0.032 265);
+  --etro-hc-ring: oklch(0.38 0.032 265);
+  --etro-hc-selected: oklch(0.9 0.035 265);
+  --etro-hc-signal: oklch(0.45 0.02 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.032 265);
+  --etro-hc-chart-1: oklch(0.44 0.09 265);
+  --etro-hc-chart-2: oklch(0.54 0.09 92.3);
+  --etro-hc-chart-3: oklch(0.44 0.075 195);
+  --etro-hc-chart-4: oklch(0.54 0.09 298);
+  --etro-hc-chart-5: oklch(0.44 0.09 40.9);
+  --etro-hc-mark-wash: oklch(0.9 0.035 265);
+  --etro-hc-mark-line: oklch(0.38 0.032 265);
+  --etro-hc-mark-edge: oklch(0.282 0.023 263.2);
+}
+:root.dark[data-palette="graphite"], .dark [data-palette="graphite"] {
+  --mark: oklch(0.8 0.026 265);
+  --mark-foreground: oklch(0.2 0.03 265);
+  --ring: oklch(0.8 0.026 265);
+  --selected: oklch(0.8 0.026 265 / 0.14);
+  --signal: oklch(0.86 0.022 195);
+  --sidebar-ring: oklch(0.8 0.026 265);
+  --chart-1: oklch(0.57 0.08 265);
+  --chart-2: oklch(0.665 0.08 92.3);
+  --chart-3: oklch(0.57 0.08 195);
+  --chart-4: oklch(0.665 0.08 298);
+  --chart-5: oklch(0.57 0.08 40.9);
+  --mark-wash: oklch(0.8 0.026 265 / 0.18);
+  --mark-line: oklch(0.8 0.026 265 / 0.7);
+  --mark-edge: oklch(0.786 0.017 276.1);
+  --etro-hc-mark: oklch(0.87 0.019 265);
+  --etro-hc-ring: oklch(0.87 0.019 265);
+  --etro-hc-selected: oklch(0.34 0.035 265);
+  --etro-hc-signal: oklch(0.91 0.017 195);
+  --etro-hc-sidebar-ring: oklch(0.87 0.019 265);
+  --etro-hc-chart-1: oklch(0.63 0.08 265);
+  --etro-hc-chart-2: oklch(0.74 0.08 92.3);
+  --etro-hc-chart-3: oklch(0.63 0.08 195);
+  --etro-hc-chart-4: oklch(0.74 0.08 298);
+  --etro-hc-chart-5: oklch(0.63 0.08 40.9);
+  --etro-hc-mark-wash: oklch(0.34 0.035 265);
+  --etro-hc-mark-line: oklch(0.87 0.019 265);
+  --etro-hc-mark-edge: oklch(0.905 0.011 260.1);
+}
+:root[data-palette="stone"], [data-palette="stone"] {
+  --mark: oklch(0.52 0.035 60);
+  --mark-foreground: oklch(0.99 0.004 60);
+  --ring: oklch(0.52 0.035 60);
+  --selected: oklch(0.52 0.035 60 / 0.09);
+  --signal: oklch(0.56 0.026 298);
+  --sidebar-ring: oklch(0.52 0.035 60);
+  --chart-1: oklch(0.52 0.1 60);
+  --chart-2: oklch(0.62 0.1 298);
+  --chart-3: oklch(0.52 0.1 143.7);
+  --chart-4: oklch(0.62 0.1 349.4);
+  --chart-5: oklch(0.52 0.1 92.3);
+  --mark-wash: oklch(0.52 0.035 60 / 0.1);
+  --mark-line: oklch(0.52 0.035 60 / 0.75);
+  --mark-edge: oklch(0.506 0.009 340.1);
+  --etro-hc-mark: oklch(0.38 0.032 60);
+  --etro-hc-ring: oklch(0.38 0.032 60);
+  --etro-hc-selected: oklch(0.9 0.035 60);
+  --etro-hc-signal: oklch(0.45 0.02 298);
+  --etro-hc-sidebar-ring: oklch(0.38 0.032 60);
+  --etro-hc-chart-1: oklch(0.44 0.09 60);
+  --etro-hc-chart-2: oklch(0.54 0.09 298);
+  --etro-hc-chart-3: oklch(0.44 0.09 143.7);
+  --etro-hc-chart-4: oklch(0.54 0.09 349.4);
+  --etro-hc-chart-5: oklch(0.44 0.09 92.3);
+  --etro-hc-mark-wash: oklch(0.9 0.035 60);
+  --etro-hc-mark-line: oklch(0.38 0.032 60);
+  --etro-hc-mark-edge: oklch(0.282 0.006 296.1);
+}
+:root.dark[data-palette="stone"], .dark [data-palette="stone"] {
+  --mark: oklch(0.8 0.026 60);
+  --mark-foreground: oklch(0.2 0.03 60);
+  --ring: oklch(0.8 0.026 60);
+  --selected: oklch(0.8 0.026 60 / 0.14);
+  --signal: oklch(0.86 0.022 298);
+  --sidebar-ring: oklch(0.8 0.026 60);
+  --chart-1: oklch(0.57 0.08 60);
+  --chart-2: oklch(0.665 0.08 298);
+  --chart-3: oklch(0.57 0.08 143.7);
+  --chart-4: oklch(0.665 0.08 349.4);
+  --chart-5: oklch(0.57 0.08 92.3);
+  --mark-wash: oklch(0.8 0.026 60 / 0.18);
+  --mark-line: oklch(0.8 0.026 60 / 0.7);
+  --mark-edge: oklch(0.786 0.007 337.4);
+  --etro-hc-mark: oklch(0.87 0.019 60);
+  --etro-hc-ring: oklch(0.87 0.019 60);
+  --etro-hc-selected: oklch(0.34 0.035 60);
+  --etro-hc-signal: oklch(0.91 0.017 298);
+  --etro-hc-sidebar-ring: oklch(0.87 0.019 60);
+  --etro-hc-chart-1: oklch(0.63 0.08 60);
+  --etro-hc-chart-2: oklch(0.74 0.08 298);
+  --etro-hc-chart-3: oklch(0.63 0.08 143.7);
+  --etro-hc-chart-4: oklch(0.74 0.08 349.4);
+  --etro-hc-chart-5: oklch(0.63 0.08 92.3);
+  --etro-hc-mark-wash: oklch(0.34 0.035 60);
+  --etro-hc-mark-line: oklch(0.87 0.019 60);
+  --etro-hc-mark-edge: oklch(0.905 0.002 345.7);
+}
+:root[data-palette="current"], [data-palette="current"] {
+  --mark: oklch(0.525 0.169 298);
+  --mark-foreground: oklch(0.99 0.004 298);
+  --ring: oklch(0.525 0.169 298);
+  --selected: oklch(0.525 0.169 298 / 0.09);
+  --signal: oklch(0.56 0.096 195);
+  --sidebar-ring: oklch(0.525 0.169 298);
+  --chart-1: oklch(0.52 0.1 298);
+  --chart-2: oklch(0.62 0.1 195);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 92.3);
+  --mark-wash: oklch(0.525 0.169 298 / 0.1);
+  --mark-line: oklch(0.525 0.169 298 / 0.75);
+  --mark-edge: oklch(0.508 0.063 295.4);
+  --etro-hc-mark: oklch(0.38 0.152 298);
+  --etro-hc-ring: oklch(0.38 0.152 298);
+  --etro-hc-selected: oklch(0.9 0.05 298);
+  --etro-hc-signal: oklch(0.45 0.077 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.152 298);
+  --etro-hc-chart-1: oklch(0.44 0.09 298);
+  --etro-hc-chart-2: oklch(0.54 0.09 195);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 92.3);
+  --etro-hc-mark-wash: oklch(0.9 0.05 298);
+  --etro-hc-mark-line: oklch(0.38 0.152 298);
+  --etro-hc-mark-edge: oklch(0.282 0.058 289.8);
+}
+:root.dark[data-palette="current"], .dark [data-palette="current"] {
+  --mark: oklch(0.8 0.116 298);
+  --mark-foreground: oklch(0.2 0.03 298);
+  --ring: oklch(0.8 0.116 298);
+  --selected: oklch(0.8 0.116 298 / 0.14);
+  --signal: oklch(0.8 0.107 195);
+  --sidebar-ring: oklch(0.8 0.116 298);
+  --chart-1: oklch(0.57 0.08 298);
+  --chart-2: oklch(0.665 0.08 195);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 92.3);
+  --mark-wash: oklch(0.8 0.116 298 / 0.18);
+  --mark-line: oklch(0.8 0.116 298 / 0.7);
+  --mark-edge: oklch(0.786 0.044 295.2);
+  --etro-hc-mark: oklch(0.87 0.073 298);
+  --etro-hc-ring: oklch(0.87 0.073 298);
+  --etro-hc-selected: oklch(0.36 0.062 298);
+  --etro-hc-signal: oklch(0.89 0.081 195);
+  --etro-hc-sidebar-ring: oklch(0.87 0.073 298);
+  --etro-hc-chart-1: oklch(0.63 0.08 298);
+  --etro-hc-chart-2: oklch(0.74 0.08 195);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 92.3);
+  --etro-hc-mark-wash: oklch(0.36 0.062 298);
+  --etro-hc-mark-line: oklch(0.87 0.073 298);
+  --etro-hc-mark-edge: oklch(0.905 0.026 289.7);
+}
+:root[data-palette="reef"], [data-palette="reef"] {
+  --mark: oklch(0.505 0.087 190);
+  --mark-foreground: oklch(0.99 0.004 190);
+  --ring: oklch(0.505 0.087 190);
+  --selected: oklch(0.505 0.087 190 / 0.09);
+  --signal: oklch(0.56 0.125 305);
+  --sidebar-ring: oklch(0.505 0.087 190);
+  --chart-1: oklch(0.52 0.09 190);
+  --chart-2: oklch(0.62 0.1 305);
+  --chart-3: oklch(0.52 0.1 92.3);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 40.9);
+  --mark-wash: oklch(0.505 0.087 190 / 0.1);
+  --mark-line: oklch(0.505 0.087 190 / 0.75);
+  --mark-edge: oklch(0.502 0.028 216.6);
+  --etro-hc-mark: oklch(0.38 0.066 190);
+  --etro-hc-ring: oklch(0.38 0.066 190);
+  --etro-hc-selected: oklch(0.9 0.05 190);
+  --etro-hc-signal: oklch(0.45 0.099 305);
+  --etro-hc-sidebar-ring: oklch(0.38 0.066 190);
+  --etro-hc-chart-1: oklch(0.44 0.076 190);
+  --etro-hc-chart-2: oklch(0.54 0.09 305);
+  --etro-hc-chart-3: oklch(0.44 0.09 92.3);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 40.9);
+  --etro-hc-mark-wash: oklch(0.9 0.05 190);
+  --etro-hc-mark-line: oklch(0.38 0.066 190);
+  --etro-hc-mark-edge: oklch(0.282 0.027 219);
+}
+:root.dark[data-palette="reef"], .dark [data-palette="reef"] {
+  --mark: oklch(0.8 0.126 190);
+  --mark-foreground: oklch(0.2 0.03 190);
+  --ring: oklch(0.8 0.126 190);
+  --selected: oklch(0.8 0.126 190 / 0.14);
+  --signal: oklch(0.78 0.107 305);
+  --sidebar-ring: oklch(0.8 0.126 190);
+  --chart-1: oklch(0.57 0.08 190);
+  --chart-2: oklch(0.665 0.08 305);
+  --chart-3: oklch(0.57 0.08 92.3);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 40.9);
+  --mark-wash: oklch(0.8 0.126 190 / 0.18);
+  --mark-line: oklch(0.8 0.126 190 / 0.7);
+  --mark-edge: oklch(0.786 0.038 204.8);
+  --etro-hc-mark: oklch(0.87 0.094 190);
+  --etro-hc-ring: oklch(0.87 0.094 190);
+  --etro-hc-selected: oklch(0.34 0.059 190);
+  --etro-hc-signal: oklch(0.85 0.081 305);
+  --etro-hc-sidebar-ring: oklch(0.87 0.094 190);
+  --etro-hc-chart-1: oklch(0.63 0.08 190);
+  --etro-hc-chart-2: oklch(0.74 0.08 305);
+  --etro-hc-chart-3: oklch(0.63 0.08 92.3);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 40.9);
+  --etro-hc-mark-wash: oklch(0.34 0.059 190);
+  --etro-hc-mark-line: oklch(0.87 0.094 190);
+  --etro-hc-mark-edge: oklch(0.905 0.031 199.5);
+}
+:root[data-palette="kiln"], [data-palette="kiln"] {
+  --mark: oklch(0.525 0.165 40);
+  --mark-foreground: oklch(0.99 0.004 40);
+  --ring: oklch(0.525 0.165 40);
+  --selected: oklch(0.525 0.165 40 / 0.09);
+  --signal: oklch(0.56 0.096 195);
+  --sidebar-ring: oklch(0.525 0.165 40);
+  --chart-1: oklch(0.52 0.1 40);
+  --chart-2: oklch(0.62 0.1 195);
+  --chart-3: oklch(0.52 0.1 349.4);
+  --chart-4: oklch(0.62 0.1 143.7);
+  --chart-5: oklch(0.52 0.1 298);
+  --mark-wash: oklch(0.525 0.165 40 / 0.1);
+  --mark-line: oklch(0.525 0.165 40 / 0.75);
+  --mark-edge: oklch(0.508 0.046 25.5);
+  --etro-hc-mark: oklch(0.38 0.124 38);
+  --etro-hc-ring: oklch(0.38 0.124 38);
+  --etro-hc-selected: oklch(0.9 0.05 38);
+  --etro-hc-signal: oklch(0.45 0.077 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.124 38);
+  --etro-hc-chart-1: oklch(0.44 0.09 38);
+  --etro-hc-chart-2: oklch(0.54 0.09 195);
+  --etro-hc-chart-3: oklch(0.44 0.09 349.4);
+  --etro-hc-chart-4: oklch(0.54 0.09 143.7);
+  --etro-hc-chart-5: oklch(0.44 0.09 298);
+  --etro-hc-mark-wash: oklch(0.9 0.05 38);
+  --etro-hc-mark-line: oklch(0.38 0.124 38);
+  --etro-hc-mark-edge: oklch(0.282 0.029 18.4);
+}
+:root.dark[data-palette="kiln"], .dark [data-palette="kiln"] {
+  --mark: oklch(0.8 0.126 54);
+  --mark-foreground: oklch(0.2 0.03 54);
+  --ring: oklch(0.8 0.126 54);
+  --selected: oklch(0.8 0.126 54 / 0.14);
+  --signal: oklch(0.8 0.107 195);
+  --sidebar-ring: oklch(0.8 0.126 54);
+  --chart-1: oklch(0.57 0.08 54);
+  --chart-2: oklch(0.665 0.08 195);
+  --chart-3: oklch(0.57 0.08 349.4);
+  --chart-4: oklch(0.665 0.08 143.7);
+  --chart-5: oklch(0.57 0.08 298);
+  --mark-wash: oklch(0.8 0.126 54 / 0.18);
+  --mark-line: oklch(0.8 0.126 54 / 0.7);
+  --mark-edge: oklch(0.786 0.033 40.5);
+  --etro-hc-mark: oklch(0.87 0.084 58);
+  --etro-hc-ring: oklch(0.87 0.084 58);
+  --etro-hc-selected: oklch(0.36 0.062 58);
+  --etro-hc-signal: oklch(0.87 0.081 195);
+  --etro-hc-sidebar-ring: oklch(0.87 0.084 58);
+  --etro-hc-chart-1: oklch(0.63 0.08 58);
+  --etro-hc-chart-2: oklch(0.74 0.08 195);
+  --etro-hc-chart-3: oklch(0.63 0.08 349.4);
+  --etro-hc-chart-4: oklch(0.74 0.08 143.7);
+  --etro-hc-chart-5: oklch(0.63 0.08 298);
+  --etro-hc-mark-wash: oklch(0.36 0.062 58);
+  --etro-hc-mark-line: oklch(0.87 0.084 58);
+  --etro-hc-mark-edge: oklch(0.905 0.02 53.3);
+}
+:root[data-palette="crimson"], [data-palette="crimson"] {
+  --mark: oklch(0.525 0.169 10);
+  --mark-foreground: oklch(0.99 0.004 10);
+  --ring: oklch(0.525 0.169 10);
+  --selected: oklch(0.525 0.169 10 / 0.09);
+  --signal: oklch(0.56 0.096 195);
+  --sidebar-ring: oklch(0.525 0.169 10);
+  --chart-1: oklch(0.52 0.1 10);
+  --chart-2: oklch(0.62 0.1 195);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 92.3);
+  --mark-wash: oklch(0.525 0.169 10 / 0.1);
+  --mark-line: oklch(0.525 0.169 10 / 0.75);
+  --mark-edge: oklch(0.508 0.053 356.4);
+  --etro-hc-mark: oklch(0.38 0.152 10);
+  --etro-hc-ring: oklch(0.38 0.152 10);
+  --etro-hc-selected: oklch(0.9 0.05 10);
+  --etro-hc-signal: oklch(0.45 0.077 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.152 10);
+  --etro-hc-chart-1: oklch(0.44 0.09 10);
+  --etro-hc-chart-2: oklch(0.54 0.09 195);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 92.3);
+  --etro-hc-mark-wash: oklch(0.9 0.05 10);
+  --etro-hc-mark-line: oklch(0.38 0.152 10);
+  --etro-hc-mark-edge: oklch(0.282 0.043 352.1);
+}
+:root.dark[data-palette="crimson"], .dark [data-palette="crimson"] {
+  --mark: oklch(0.83 0.097 10);
+  --mark-foreground: oklch(0.2 0.03 10);
+  --ring: oklch(0.83 0.097 10);
+  --selected: oklch(0.83 0.097 10 / 0.14);
+  --signal: oklch(0.82 0.107 195);
+  --sidebar-ring: oklch(0.83 0.097 10);
+  --chart-1: oklch(0.57 0.08 10);
+  --chart-2: oklch(0.665 0.08 195);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 92.3);
+  --mark-wash: oklch(0.83 0.097 10 / 0.18);
+  --mark-line: oklch(0.83 0.097 10 / 0.7);
+  --mark-edge: oklch(0.795 0.031 351.9);
+  --etro-hc-mark: oklch(0.91 0.047 10);
+  --etro-hc-ring: oklch(0.91 0.047 10);
+  --etro-hc-selected: oklch(0.36 0.062 10);
+  --etro-hc-signal: oklch(0.93 0.081 195);
+  --etro-hc-sidebar-ring: oklch(0.91 0.047 10);
+  --etro-hc-chart-1: oklch(0.63 0.08 10);
+  --etro-hc-chart-2: oklch(0.74 0.08 195);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 92.3);
+  --etro-hc-mark-wash: oklch(0.36 0.062 10);
+  --etro-hc-mark-line: oklch(0.91 0.047 10);
+  --etro-hc-mark-edge: oklch(0.917 0.013 346.8);
+}
+:root[data-palette="saffron"], [data-palette="saffron"] {
+  --mark: oklch(0.52 0.106 92);
+  --mark-foreground: oklch(0.99 0.004 92);
+  --ring: oklch(0.52 0.106 92);
+  --selected: oklch(0.52 0.106 92 / 0.09);
+  --signal: oklch(0.56 0.125 282);
+  --sidebar-ring: oklch(0.52 0.106 92);
+  --chart-1: oklch(0.52 0.1 92);
+  --chart-2: oklch(0.62 0.1 282);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 195.1);
+  --chart-5: oklch(0.52 0.1 349.4);
+  --mark-wash: oklch(0.52 0.106 92 / 0.1);
+  --mark-line: oklch(0.52 0.106 92 / 0.75);
+  --mark-edge: oklch(0.506 0.02 83.8);
+  --etro-hc-mark: oklch(0.38 0.078 92);
+  --etro-hc-ring: oklch(0.38 0.078 92);
+  --etro-hc-selected: oklch(0.9 0.05 92);
+  --etro-hc-signal: oklch(0.45 0.099 282);
+  --etro-hc-sidebar-ring: oklch(0.38 0.078 92);
+  --etro-hc-chart-1: oklch(0.44 0.09 92);
+  --etro-hc-chart-2: oklch(0.54 0.09 282);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 195.1);
+  --etro-hc-chart-5: oklch(0.44 0.09 349.4);
+  --etro-hc-mark-wash: oklch(0.9 0.05 92);
+  --etro-hc-mark-line: oklch(0.38 0.078 92);
+  --etro-hc-mark-edge: oklch(0.282 0.01 106.3);
+}
+:root.dark[data-palette="saffron"], .dark [data-palette="saffron"] {
+  --mark: oklch(0.8 0.076 92);
+  --mark-foreground: oklch(0.2 0.03 92);
+  --ring: oklch(0.8 0.076 92);
+  --selected: oklch(0.8 0.076 92 / 0.14);
+  --signal: oklch(0.8 0.103 282);
+  --sidebar-ring: oklch(0.8 0.076 92);
+  --chart-1: oklch(0.57 0.08 92);
+  --chart-2: oklch(0.665 0.08 282);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 195.1);
+  --chart-5: oklch(0.57 0.08 349.4);
+  --mark-wash: oklch(0.8 0.076 92 / 0.18);
+  --mark-line: oklch(0.8 0.076 92 / 0.7);
+  --mark-edge: oklch(0.786 0.013 82.5);
+  --etro-hc-mark: oklch(0.91 0.094 92);
+  --etro-hc-ring: oklch(0.91 0.094 92);
+  --etro-hc-selected: oklch(0.34 0.062 92);
+  --etro-hc-signal: oklch(0.87 0.065 282);
+  --etro-hc-sidebar-ring: oklch(0.91 0.094 92);
+  --etro-hc-chart-1: oklch(0.63 0.08 92);
+  --etro-hc-chart-2: oklch(0.74 0.08 282);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 195.1);
+  --etro-hc-chart-5: oklch(0.63 0.08 349.4);
+  --etro-hc-mark-wash: oklch(0.34 0.062 92);
+  --etro-hc-mark-line: oklch(0.91 0.094 92);
+  --etro-hc-mark-edge: oklch(0.917 0.023 96.1);
+}
+:root[data-palette="meadow"], [data-palette="meadow"] {
+  --mark: oklch(0.505 0.136 130);
+  --mark-foreground: oklch(0.99 0.004 130);
+  --ring: oklch(0.505 0.136 130);
+  --selected: oklch(0.505 0.136 130 / 0.09);
+  --signal: oklch(0.56 0.125 305);
+  --sidebar-ring: oklch(0.505 0.136 130);
+  --chart-1: oklch(0.52 0.1 130);
+  --chart-2: oklch(0.62 0.1 305);
+  --chart-3: oklch(0.52 0.1 92.3);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 40.9);
+  --mark-wash: oklch(0.505 0.136 130 / 0.1);
+  --mark-line: oklch(0.505 0.136 130 / 0.75);
+  --mark-edge: oklch(0.502 0.03 140.3);
+  --etro-hc-mark: oklch(0.38 0.102 130);
+  --etro-hc-ring: oklch(0.38 0.102 130);
+  --etro-hc-selected: oklch(0.9 0.05 130);
+  --etro-hc-signal: oklch(0.45 0.099 305);
+  --etro-hc-sidebar-ring: oklch(0.38 0.102 130);
+  --etro-hc-chart-1: oklch(0.44 0.09 130);
+  --etro-hc-chart-2: oklch(0.54 0.09 305);
+  --etro-hc-chart-3: oklch(0.44 0.09 92.3);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 40.9);
+  --etro-hc-mark-wash: oklch(0.9 0.05 130);
+  --etro-hc-mark-line: oklch(0.38 0.102 130);
+  --etro-hc-mark-edge: oklch(0.282 0.024 156);
+}
+:root.dark[data-palette="meadow"], .dark [data-palette="meadow"] {
+  --mark: oklch(0.8 0.126 130);
+  --mark-foreground: oklch(0.2 0.03 130);
+  --ring: oklch(0.8 0.126 130);
+  --selected: oklch(0.8 0.126 130 / 0.14);
+  --signal: oklch(0.8 0.107 305);
+  --sidebar-ring: oklch(0.8 0.126 130);
+  --chart-1: oklch(0.57 0.08 130);
+  --chart-2: oklch(0.665 0.08 305);
+  --chart-3: oklch(0.57 0.08 92.3);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 40.9);
+  --mark-wash: oklch(0.8 0.126 130 / 0.18);
+  --mark-line: oklch(0.8 0.126 130 / 0.7);
+  --mark-edge: oklch(0.786 0.029 138.1);
+  --etro-hc-mark: oklch(0.87 0.094 130);
+  --etro-hc-ring: oklch(0.87 0.094 130);
+  --etro-hc-selected: oklch(0.34 0.062 130);
+  --etro-hc-signal: oklch(0.87 0.08 305);
+  --etro-hc-sidebar-ring: oklch(0.87 0.094 130);
+  --etro-hc-chart-1: oklch(0.63 0.08 130);
+  --etro-hc-chart-2: oklch(0.74 0.08 305);
+  --etro-hc-chart-3: oklch(0.63 0.08 92.3);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 40.9);
+  --etro-hc-mark-wash: oklch(0.34 0.062 130);
+  --etro-hc-mark-line: oklch(0.87 0.094 130);
+  --etro-hc-mark-edge: oklch(0.905 0.025 140.5);
+}
+:root[data-palette="jade"], [data-palette="jade"] {
+  --mark: oklch(0.435 0.084 172);
+  --mark-foreground: oklch(0.99 0.004 172);
+  --ring: oklch(0.435 0.084 172);
+  --selected: oklch(0.435 0.084 172 / 0.09);
+  --signal: oklch(0.56 0.125 305);
+  --sidebar-ring: oklch(0.435 0.084 172);
+  --chart-1: oklch(0.52 0.1 172);
+  --chart-2: oklch(0.62 0.1 305);
+  --chart-3: oklch(0.52 0.1 92.3);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 40.9);
+  --mark-wash: oklch(0.435 0.084 172 / 0.1);
+  --mark-line: oklch(0.435 0.084 172 / 0.75);
+  --mark-edge: oklch(0.48 0.023 201.6);
+  --etro-hc-mark: oklch(0.34 0.066 172);
+  --etro-hc-ring: oklch(0.34 0.066 172);
+  --etro-hc-selected: oklch(0.9 0.05 172);
+  --etro-hc-signal: oklch(0.45 0.099 305);
+  --etro-hc-sidebar-ring: oklch(0.34 0.066 172);
+  --etro-hc-chart-1: oklch(0.44 0.085 172);
+  --etro-hc-chart-2: oklch(0.54 0.09 305);
+  --etro-hc-chart-3: oklch(0.44 0.09 92.3);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 40.9);
+  --etro-hc-mark-wash: oklch(0.9 0.05 172);
+  --etro-hc-mark-line: oklch(0.34 0.066 172);
+  --etro-hc-mark-edge: oklch(0.27 0.024 207.3);
+}
+:root.dark[data-palette="jade"], .dark [data-palette="jade"] {
+  --mark: oklch(0.81 0.076 172);
+  --mark-foreground: oklch(0.2 0.03 172);
+  --ring: oklch(0.81 0.076 172);
+  --selected: oklch(0.81 0.076 172 / 0.14);
+  --signal: oklch(0.8 0.107 305);
+  --sidebar-ring: oklch(0.81 0.076 172);
+  --chart-1: oklch(0.57 0.08 172);
+  --chart-2: oklch(0.665 0.08 305);
+  --chart-3: oklch(0.57 0.08 92.3);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 40.9);
+  --mark-wash: oklch(0.81 0.076 172 / 0.18);
+  --mark-line: oklch(0.81 0.076 172 / 0.7);
+  --mark-edge: oklch(0.789 0.021 197.6);
+  --etro-hc-mark: oklch(0.87 0.094 172);
+  --etro-hc-ring: oklch(0.87 0.094 172);
+  --etro-hc-selected: oklch(0.34 0.062 172);
+  --etro-hc-signal: oklch(0.87 0.08 305);
+  --etro-hc-sidebar-ring: oklch(0.87 0.094 172);
+  --etro-hc-chart-1: oklch(0.63 0.08 172);
+  --etro-hc-chart-2: oklch(0.74 0.08 305);
+  --etro-hc-chart-3: oklch(0.63 0.08 92.3);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 40.9);
+  --etro-hc-mark-wash: oklch(0.34 0.062 172);
+  --etro-hc-mark-line: oklch(0.87 0.094 172);
+  --etro-hc-mark-edge: oklch(0.905 0.029 182.9);
+}
+:root[data-palette="azure"], [data-palette="azure"] {
+  --mark: oklch(0.51 0.097 225);
+  --mark-foreground: oklch(0.99 0.004 225);
+  --ring: oklch(0.51 0.097 225);
+  --selected: oklch(0.51 0.097 225 / 0.09);
+  --signal: oklch(0.58 0.125 305);
+  --sidebar-ring: oklch(0.51 0.097 225);
+  --chart-1: oklch(0.52 0.098 225);
+  --chart-2: oklch(0.62 0.1 92.3);
+  --chart-3: oklch(0.52 0.1 305);
+  --chart-4: oklch(0.62 0.1 143.7);
+  --chart-5: oklch(0.52 0.1 349.4);
+  --mark-wash: oklch(0.51 0.097 225 / 0.1);
+  --mark-line: oklch(0.51 0.097 225 / 0.75);
+  --mark-edge: oklch(0.503 0.037 242.2);
+  --etro-hc-mark: oklch(0.38 0.072 225);
+  --etro-hc-ring: oklch(0.38 0.072 225);
+  --etro-hc-selected: oklch(0.9 0.05 225);
+  --etro-hc-signal: oklch(0.45 0.099 305);
+  --etro-hc-sidebar-ring: oklch(0.38 0.072 225);
+  --etro-hc-chart-1: oklch(0.44 0.083 225);
+  --etro-hc-chart-2: oklch(0.54 0.09 92.3);
+  --etro-hc-chart-3: oklch(0.44 0.09 305);
+  --etro-hc-chart-4: oklch(0.54 0.09 143.7);
+  --etro-hc-chart-5: oklch(0.44 0.09 349.4);
+  --etro-hc-mark-wash: oklch(0.9 0.05 225);
+  --etro-hc-mark-line: oklch(0.38 0.072 225);
+  --etro-hc-mark-edge: oklch(0.282 0.034 239.4);
+}
+:root.dark[data-palette="azure"], .dark [data-palette="azure"] {
+  --mark: oklch(0.8 0.126 225);
+  --mark-foreground: oklch(0.2 0.03 225);
+  --ring: oklch(0.8 0.126 225);
+  --selected: oklch(0.8 0.126 225 / 0.14);
+  --signal: oklch(0.74 0.107 305);
+  --sidebar-ring: oklch(0.8 0.126 225);
+  --chart-1: oklch(0.57 0.08 225);
+  --chart-2: oklch(0.665 0.08 92.3);
+  --chart-3: oklch(0.57 0.08 305);
+  --chart-4: oklch(0.665 0.08 143.7);
+  --chart-5: oklch(0.57 0.08 349.4);
+  --mark-wash: oklch(0.8 0.126 225 / 0.18);
+  --mark-line: oklch(0.8 0.126 225 / 0.7);
+  --mark-edge: oklch(0.786 0.044 236.2);
+  --etro-hc-mark: oklch(0.87 0.086 225);
+  --etro-hc-ring: oklch(0.87 0.086 225);
+  --etro-hc-selected: oklch(0.34 0.062 225);
+  --etro-hc-signal: oklch(0.81 0.081 305);
+  --etro-hc-sidebar-ring: oklch(0.87 0.086 225);
+  --etro-hc-chart-1: oklch(0.63 0.08 225);
+  --etro-hc-chart-2: oklch(0.74 0.08 92.3);
+  --etro-hc-chart-3: oklch(0.63 0.08 305);
+  --etro-hc-chart-4: oklch(0.74 0.08 143.7);
+  --etro-hc-chart-5: oklch(0.63 0.08 349.4);
+  --etro-hc-mark-wash: oklch(0.34 0.062 225);
+  --etro-hc-mark-line: oklch(0.87 0.086 225);
+  --etro-hc-mark-edge: oklch(0.905 0.031 230.2);
+}
+:root[data-palette="cobalt"], [data-palette="cobalt"] {
+  --mark: oklch(0.525 0.169 268);
+  --mark-foreground: oklch(0.99 0.004 268);
+  --ring: oklch(0.525 0.169 268);
+  --selected: oklch(0.525 0.169 268 / 0.09);
+  --signal: oklch(0.56 0.096 195);
+  --sidebar-ring: oklch(0.525 0.169 268);
+  --chart-1: oklch(0.52 0.1 268);
+  --chart-2: oklch(0.62 0.1 92.3);
+  --chart-3: oklch(0.52 0.089 195);
+  --chart-4: oklch(0.62 0.1 298);
+  --chart-5: oklch(0.52 0.1 40.9);
+  --mark-wash: oklch(0.525 0.169 268 / 0.1);
+  --mark-line: oklch(0.525 0.169 268 / 0.75);
+  --mark-edge: oklch(0.508 0.063 271.4);
+  --etro-hc-mark: oklch(0.38 0.152 268);
+  --etro-hc-ring: oklch(0.38 0.152 268);
+  --etro-hc-selected: oklch(0.9 0.048 268);
+  --etro-hc-signal: oklch(0.45 0.077 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.152 268);
+  --etro-hc-chart-1: oklch(0.44 0.09 268);
+  --etro-hc-chart-2: oklch(0.54 0.09 92.3);
+  --etro-hc-chart-3: oklch(0.44 0.075 195);
+  --etro-hc-chart-4: oklch(0.54 0.09 298);
+  --etro-hc-chart-5: oklch(0.44 0.09 40.9);
+  --etro-hc-mark-wash: oklch(0.9 0.048 268);
+  --etro-hc-mark-line: oklch(0.38 0.152 268);
+  --etro-hc-mark-edge: oklch(0.282 0.06 266.6);
+}
+:root.dark[data-palette="cobalt"], .dark [data-palette="cobalt"] {
+  --mark: oklch(0.82 0.089 268);
+  --mark-foreground: oklch(0.2 0.03 268);
+  --ring: oklch(0.82 0.089 268);
+  --selected: oklch(0.82 0.089 268 / 0.14);
+  --signal: oklch(0.8 0.107 195);
+  --sidebar-ring: oklch(0.82 0.089 268);
+  --chart-1: oklch(0.57 0.08 268);
+  --chart-2: oklch(0.665 0.08 92.3);
+  --chart-3: oklch(0.57 0.08 195);
+  --chart-4: oklch(0.665 0.08 298);
+  --chart-5: oklch(0.57 0.08 40.9);
+  --mark-wash: oklch(0.82 0.089 268 / 0.18);
+  --mark-line: oklch(0.82 0.089 268 / 0.7);
+  --mark-edge: oklch(0.792 0.036 272.5);
+  --etro-hc-mark: oklch(0.88 0.058 268);
+  --etro-hc-ring: oklch(0.88 0.058 268);
+  --etro-hc-selected: oklch(0.34 0.062 268);
+  --etro-hc-signal: oklch(0.85 0.081 195);
+  --etro-hc-sidebar-ring: oklch(0.88 0.058 268);
+  --etro-hc-chart-1: oklch(0.63 0.08 268);
+  --etro-hc-chart-2: oklch(0.74 0.08 92.3);
+  --etro-hc-chart-3: oklch(0.63 0.08 195);
+  --etro-hc-chart-4: oklch(0.74 0.08 298);
+  --etro-hc-chart-5: oklch(0.63 0.08 40.9);
+  --etro-hc-mark-wash: oklch(0.34 0.062 268);
+  --etro-hc-mark-line: oklch(0.88 0.058 268);
+  --etro-hc-mark-edge: oklch(0.908 0.023 264.9);
+}
+:root[data-palette="orchid"], [data-palette="orchid"] {
+  --mark: oklch(0.525 0.169 310);
+  --mark-foreground: oklch(0.99 0.004 310);
+  --ring: oklch(0.525 0.169 310);
+  --selected: oklch(0.525 0.169 310 / 0.09);
+  --signal: oklch(0.56 0.096 195);
+  --sidebar-ring: oklch(0.525 0.169 310);
+  --chart-1: oklch(0.52 0.1 310);
+  --chart-2: oklch(0.62 0.1 195);
+  --chart-3: oklch(0.52 0.1 40.9);
+  --chart-4: oklch(0.62 0.1 246.6);
+  --chart-5: oklch(0.52 0.1 92.3);
+  --mark-wash: oklch(0.525 0.169 310 / 0.1);
+  --mark-line: oklch(0.525 0.169 310 / 0.75);
+  --mark-edge: oklch(0.508 0.062 305.1);
+  --etro-hc-mark: oklch(0.38 0.152 310);
+  --etro-hc-ring: oklch(0.38 0.152 310);
+  --etro-hc-selected: oklch(0.9 0.05 310);
+  --etro-hc-signal: oklch(0.45 0.077 195);
+  --etro-hc-sidebar-ring: oklch(0.38 0.152 310);
+  --etro-hc-chart-1: oklch(0.44 0.09 310);
+  --etro-hc-chart-2: oklch(0.54 0.09 195);
+  --etro-hc-chart-3: oklch(0.44 0.09 40.9);
+  --etro-hc-chart-4: oklch(0.54 0.09 246.6);
+  --etro-hc-chart-5: oklch(0.44 0.09 92.3);
+  --etro-hc-mark-wash: oklch(0.9 0.05 310);
+  --etro-hc-mark-line: oklch(0.38 0.152 310);
+  --etro-hc-mark-edge: oklch(0.282 0.056 299.3);
+}
+:root.dark[data-palette="orchid"], .dark [data-palette="orchid"] {
+  --mark: oklch(0.8 0.126 310);
+  --mark-foreground: oklch(0.2 0.03 310);
+  --ring: oklch(0.8 0.126 310);
+  --selected: oklch(0.8 0.126 310 / 0.14);
+  --signal: oklch(0.8 0.107 195);
+  --sidebar-ring: oklch(0.8 0.126 310);
+  --chart-1: oklch(0.57 0.08 310);
+  --chart-2: oklch(0.665 0.08 195);
+  --chart-3: oklch(0.57 0.08 40.9);
+  --chart-4: oklch(0.665 0.08 246.6);
+  --chart-5: oklch(0.57 0.08 92.3);
+  --mark-wash: oklch(0.8 0.126 310 / 0.18);
+  --mark-line: oklch(0.8 0.126 310 / 0.7);
+  --mark-edge: oklch(0.786 0.047 304.9);
+  --etro-hc-mark: oklch(0.87 0.086 310);
+  --etro-hc-ring: oklch(0.87 0.086 310);
+  --etro-hc-selected: oklch(0.36 0.062 310);
+  --etro-hc-signal: oklch(0.91 0.081 195);
+  --etro-hc-sidebar-ring: oklch(0.87 0.086 310);
+  --etro-hc-chart-1: oklch(0.63 0.08 310);
+  --etro-hc-chart-2: oklch(0.74 0.08 195);
+  --etro-hc-chart-3: oklch(0.63 0.08 40.9);
+  --etro-hc-chart-4: oklch(0.74 0.08 246.6);
+  --etro-hc-chart-5: oklch(0.63 0.08 92.3);
+  --etro-hc-mark-wash: oklch(0.36 0.062 310);
+  --etro-hc-mark-line: oklch(0.87 0.086 310);
+  --etro-hc-mark-edge: oklch(0.905 0.029 301);
+}
+:root[data-palette="fuchsia"], [data-palette="fuchsia"] {
+  --mark: oklch(0.525 0.169 340);
+  --mark-foreground: oklch(0.99 0.004 340);
+  --ring: oklch(0.525 0.169 340);
+  --selected: oklch(0.525 0.169 340 / 0.09);
+  --signal: oklch(0.56 0.125 282);
+  --sidebar-ring: oklch(0.525 0.169 340);
+  --chart-1: oklch(0.52 0.1 340);
+  --chart-2: oklch(0.62 0.1 143.7);
+  --chart-3: oklch(0.52 0.1 282);
+  --chart-4: oklch(0.62 0.1 92.3);
+  --chart-5: oklch(0.52 0.1 298);
+  --mark-wash: oklch(0.525 0.169 340 / 0.1);
+  --mark-line: oklch(0.525 0.169 340 / 0.75);
+  --mark-edge: oklch(0.508 0.059 329.9);
+  --etro-hc-mark: oklch(0.38 0.152 340);
+  --etro-hc-ring: oklch(0.38 0.152 340);
+  --etro-hc-selected: oklch(0.9 0.05 340);
+  --etro-hc-signal: oklch(0.45 0.099 282);
+  --etro-hc-sidebar-ring: oklch(0.38 0.152 340);
+  --etro-hc-chart-1: oklch(0.44 0.09 340);
+  --etro-hc-chart-2: oklch(0.54 0.09 143.7);
+  --etro-hc-chart-3: oklch(0.44 0.09 282);
+  --etro-hc-chart-4: oklch(0.54 0.09 92.3);
+  --etro-hc-chart-5: oklch(0.44 0.09 298);
+  --etro-hc-mark-wash: oklch(0.9 0.05 340);
+  --etro-hc-mark-line: oklch(0.38 0.152 340);
+  --etro-hc-mark-edge: oklch(0.282 0.05 324.2);
+}
+:root.dark[data-palette="fuchsia"], .dark [data-palette="fuchsia"] {
+  --mark: oklch(0.8 0.126 340);
+  --mark-foreground: oklch(0.2 0.03 340);
+  --ring: oklch(0.8 0.126 340);
+  --selected: oklch(0.8 0.126 340 / 0.14);
+  --signal: oklch(0.8 0.103 282);
+  --sidebar-ring: oklch(0.8 0.126 340);
+  --chart-1: oklch(0.57 0.08 340);
+  --chart-2: oklch(0.665 0.08 143.7);
+  --chart-3: oklch(0.57 0.08 282);
+  --chart-4: oklch(0.665 0.08 92.3);
+  --chart-5: oklch(0.57 0.08 298);
+  --mark-wash: oklch(0.8 0.126 340 / 0.18);
+  --mark-line: oklch(0.8 0.126 340 / 0.7);
+  --mark-edge: oklch(0.786 0.044 329.5);
+  --etro-hc-mark: oklch(0.87 0.094 340);
+  --etro-hc-ring: oklch(0.87 0.094 340);
+  --etro-hc-selected: oklch(0.36 0.062 340);
+  --etro-hc-signal: oklch(0.93 0.034 282);
+  --etro-hc-sidebar-ring: oklch(0.87 0.094 340);
+  --etro-hc-chart-1: oklch(0.63 0.08 340);
+  --etro-hc-chart-2: oklch(0.74 0.08 143.7);
+  --etro-hc-chart-3: oklch(0.63 0.08 282);
+  --etro-hc-chart-4: oklch(0.74 0.08 92.3);
+  --etro-hc-chart-5: oklch(0.63 0.08 298);
+  --etro-hc-mark-wash: oklch(0.36 0.062 340);
+  --etro-hc-mark-line: oklch(0.87 0.094 340);
+  --etro-hc-mark-edge: oklch(0.905 0.029 329);
+}
+:root[data-contrast="more"]:not(.dark)[data-palette][data-palette], :root[data-contrast="more"]:not(.dark) [data-palette][data-palette] {
+  --mark: var(--etro-hc-mark, oklch(0.38 0.117 298));
+  --ring: var(--etro-hc-ring, oklch(0.4 0.117 298));
+  --selected: var(--etro-hc-selected, oklch(0.9 0.05 298));
+  --signal: var(--etro-hc-signal, oklch(0.45 0.076 195));
+  --sidebar-ring: var(--etro-hc-sidebar-ring, oklch(0.4 0.117 298));
+  --chart-1: var(--etro-hc-chart-1, oklch(0.44 0.09 298));
+  --chart-2: var(--etro-hc-chart-2, oklch(0.54 0.09 195.1));
+  --chart-3: var(--etro-hc-chart-3, oklch(0.44 0.09 40.9));
+  --chart-4: var(--etro-hc-chart-4, oklch(0.54 0.09 143.7));
+  --chart-5: var(--etro-hc-chart-5, oklch(0.44 0.09 349.4));
+  --mark-wash: var(--etro-hc-mark-wash, oklch(0.9 0.05 298));
+  --mark-line: var(--etro-hc-mark-line, oklch(0.38 0.117 298));
+  --mark-edge: var(--etro-hc-mark-edge, oklch(0.282 0.047 287.9));
+}
+:root.dark[data-contrast="more"][data-palette][data-palette], :root.dark[data-contrast="more"] [data-palette][data-palette] {
+  --mark: var(--etro-hc-mark, oklch(0.87 0.072 298));
+  --ring: var(--etro-hc-ring, oklch(0.87 0.072 298));
+  --selected: var(--etro-hc-selected, oklch(0.36 0.062 298));
+  --signal: var(--etro-hc-signal, oklch(0.87 0.062 195));
+  --sidebar-ring: var(--etro-hc-sidebar-ring, oklch(0.87 0.072 298));
+  --chart-1: var(--etro-hc-chart-1, oklch(0.63 0.08 298));
+  --chart-2: var(--etro-hc-chart-2, oklch(0.74 0.08 195.1));
+  --chart-3: var(--etro-hc-chart-3, oklch(0.63 0.08 40.9));
+  --chart-4: var(--etro-hc-chart-4, oklch(0.74 0.08 143.7));
+  --chart-5: var(--etro-hc-chart-5, oklch(0.63 0.08 349.4));
+  --mark-wash: var(--etro-hc-mark-wash, oklch(0.36 0.062 298));
+  --mark-line: var(--etro-hc-mark-line, oklch(0.87 0.072 298));
+  --mark-edge: var(--etro-hc-mark-edge, oklch(0.905 0.026 289.5));
+}

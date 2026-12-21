@@ -1,0 +1,38 @@
+# Vigil on one host: Core with its embedded agent. The data directory is mounted at the same path inside and
+# outside so compose bind mounts in your apps (./data:/data) land where Docker on the host expects them.
+#
+#   docker compose up -d     then open http://localhost:8460 and sign in as admin with the password Core wrote to
+#                            /var/lib/vigil/initial-admin-password (0600; its log says where); you choose a new one
+#                            at once and the file is deleted. Nobody can claim a fresh install by opening it first.
+#
+# The published image, linux/amd64 and linux/arm64. Pin a version for upgrades you choose (VIGIL_IMAGE=
+# ghcr.io/mako-code/vigil-core:1.1 follows 1.1's fixes; :1.1.0 stays put). Built from this checkout instead:
+#   docker build --build-arg VERSION=1.1.0 -t vigil-core . && VIGIL_IMAGE=vigil-core docker compose up -d
+services:
+  vigil:
+    image: ${VIGIL_IMAGE:-ghcr.io/mako-code/vigil-core:latest}
+    container_name: vigil
+    restart: unless-stopped
+    # For remote access, put an HTTPS proxy on this host or use compose.tailscale.yaml.
+    ports:
+      - "127.0.0.1:8460:8460"
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      VIGIL_DATA_DIR: /var/lib/vigil
+      # empty unless you set it: Core then calls itself http://localhost:8460, and takes no CI job's token (CI trust)
+      VIGIL_PUBLIC_URL: ${VIGIL_PUBLIC_URL:-}
+      VIGIL_PROC_DIR: /host/proc
+      # the first admin chosen by you instead of made by Core (both, before the first start; ignored once anyone exists)
+      # VIGIL_INIT_ADMIN_USERNAME: admin
+      # VIGIL_INIT_ADMIN_PASSWORD: change-me
+      # VIGIL_WEBHOOK_SECRET: a-long-random-string
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/vigil:/var/lib/vigil
+      - /proc:/host/proc:ro
+    # tighter (docs: Hardening › Run Core tighter): a read-only root, nothing gains privileges
+    # read_only: true
+    # tmpfs: [/tmp, /root]
+    # sandboxes (microsandbox microVMs) on this host need KVM: uncomment on a Linux host with /dev/kvm
+    # devices:
+    #   - /dev/kvm

@@ -1,0 +1,25 @@
+/*
+ * The scenes' own stylesheet, in their chunk (components/scenes): the utilities Etro's iso kit (src/etro/ui/iso.tsx)
+ * and Vigil's scenes use, made here and nowhere else, so none of them is in the first download (styles/app.css leaves
+ * these files out of its scan). Etro's theme and variants are read for reference only: nothing of them is written
+ * again here.
+ */
+@import 'tailwindcss/theme' theme(reference);
+@import 'tailwindcss/utilities' source(none);
+@reference '../../etro/etro.css';
+
+@source '../../etro/ui/iso.tsx';
+@source './';
+
+/*
+ * A part that arrives (iso's `arrives`) shows once the scene plays: here `data-arrives:opacity-0` is written after the
+ * playing scene's `opacity-100`, at the same weight, so it would stay hidden. Said again with more weight.
+ */
+[data-slot='iso'][data-active] [data-arrives] {
+  opacity: 1;
+}
+
+/* played again (components/Scene.tsx): set back to its first frame at once, with no motion, before it plays */
+[data-snap] [data-slot='iso'] * {
+  transition: none !important;
+}

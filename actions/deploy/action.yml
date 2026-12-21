@@ -1,0 +1,111 @@
+# vigil/deploy: deploy an app with Vigil from a workflow, wait for the result, fail the job when the
+# deploy fails, and report it as a GitHub Deployment of this commit (in progress, then success or failure) linking the
+# run in Vigil and the app. Runs the Vigil CLI bundled beside it (vigil.mjs) on the runner's Node (20 or later).
+# Docs: docs/site/cicd/github-actions.md.
+name: Vigil deploy
+description: Deploy an app with Vigil, wait for the result, and report it as a GitHub Deployment.
+author: Vigil
+branding:
+  icon: upload-cloud
+  color: purple
+
+inputs:
+  url:
+    description: Vigil's address, e.g. https://vigil.example.com
+    required: true
+  app:
+    description: The app to deploy (its name or id)
+    required: true
+  image:
+    description: An image app's new image, of its own repository - a tag (1.4.3), a digest (sha256:...) or a whole reference (ghcr.io/acme/api@sha256:...)
+    required: false
+  images:
+    description: An app's new images, one service=image a line (web=ghcr.io/acme/web@sha256:...), each of the repository that service runs
+    required: false
+  commit:
+    description: An app's exact commit to deploy (its repository's), e.g. github.sha
+    required: false
+  wait:
+    description: Wait for the deploy to finish and fail the job when it fails (true), or only start it (false)
+    required: false
+    default: 'true'
+  timeout:
+    description: How long to wait (90s, 10m, 1h); the deploy carries on in Vigil after it, and the step exits 2
+    required: false
+    default: 30m
+  environment:
+    description: The GitHub environment the Deployment is for (default - the app's name)
+    required: false
+  environment-url:
+    description: The app's address on the Deployment (default - the app's first link in Vigil)
+    required: false
+  auth:
+    description: How to sign in to Vigil - oidc (the job's own identity - no stored secret; the job needs permissions - id-token - write, and Vigil a CI trust rule for this repository) or api-key (a Vigil API key from secrets)
+    required: false
+    default: api-key
+  rule:
+    description: With auth - oidc - the CI trust rule to sign in under, when more than one takes this job
+    required: false
+  audience:
+    description: With auth - oidc - the audience the job's token is asked for (default - url; it must be Vigil's public URL)
+    required: false
+  values:
+    description: With auth - oidc - names of values to hand this deploy, read from the step's environment and sealed to Vigil's key (MIGRATION_TOKEN, or DB_URL=env:PROD_DB_URL); the rule must allow each name
+    required: false
+  wait-approval:
+    description: A protected app - how long to wait for someone to approve the request in Vigil (30m, 2h) before the step exits 2; unset - exit 2 at once with the request's link
+    required: false
+  api-key:
+    description: A Vigil API key (vigil key make ci --access operate --resources App:api --expires 90d); from secrets
+    required: false
+  api-secret:
+    description: Its secret; from secrets
+    required: false
+  github-token:
+    description: The token that makes the GitHub Deployment (the job needs permissions - deployments - write)
+    required: false
+    default: ${{ github.token }}
+  github-deployment:
+    description: Report the deploy as a GitHub Deployment (true) or not (false)
+    required: false
+    default: 'true'
+
+outputs:
+  update-id:
+    description: The run's id in Vigil
+    value: ${{ steps.deploy.outputs.update-id }}
+  status:
+    description: success, failure, timeout (still running when the wait ended), held (held up by the vulnerability policy), started (wait - false), waits_for_approval (a protected app - the request waits), or rejected, withdrawn, expired, stale (the request was closed without a deploy)
+    value: ${{ steps.deploy.outputs.status }}
+  approval-request:
+    description: The approval request's id in Vigil, when the app is protected
+    value: ${{ steps.deploy.outputs.approval-request }}
+  url:
+    description: The run's page in Vigil
+    value: ${{ steps.deploy.outputs.url }}
+
+runs:
+  using: composite
+  steps:
+    - id: deploy
+      shell: bash
+      run: node "$GITHUB_ACTION_PATH/deploy.mjs"
+      env:
+        INPUT_URL: ${{ inputs.url }}
+        INPUT_APP: ${{ inputs.app }}
+        INPUT_IMAGE: ${{ inputs.image }}
+        INPUT_IMAGES: ${{ inputs.images }}
+        INPUT_COMMIT: ${{ inputs.commit }}
+        INPUT_WAIT: ${{ inputs.wait }}
+        INPUT_TIMEOUT: ${{ inputs.timeout }}
+        INPUT_ENVIRONMENT: ${{ inputs.environment }}
+        INPUT_ENVIRONMENT_URL: ${{ inputs.environment-url }}
+        INPUT_AUTH: ${{ inputs.auth }}
+        INPUT_RULE: ${{ inputs.rule }}
+        INPUT_AUDIENCE: ${{ inputs.audience }}
+        INPUT_VALUES: ${{ inputs.values }}
+        INPUT_WAIT_APPROVAL: ${{ inputs.wait-approval }}
+        INPUT_API_KEY: ${{ inputs.api-key }}
+        INPUT_API_SECRET: ${{ inputs.api-secret }}
+        INPUT_GITHUB_TOKEN: ${{ inputs.github-token }}
+        INPUT_GITHUB_DEPLOYMENT: ${{ inputs.github-deployment }}

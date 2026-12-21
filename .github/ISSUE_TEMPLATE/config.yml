@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a vulnerability
+    url: https://github.com/mako-code/vigil/security/advisories/new
+    about: Send sensitive details directly to the maintainers.
+  - name: Documentation
+    url: https://github.com/mako-code/vigil/blob/main/README.md#documentation
+    about: Find setup guides, configuration options and API references.

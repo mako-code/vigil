@@ -1,0 +1,49 @@
+name: Report a bug
+description: Help us reproduce a problem in Vigil.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **Could this expose data or bypass permissions?** [Report a vulnerability privately](https://github.com/mako-code/vigil/security/advisories/new).
+        Remove tokens, passwords and private details from logs and screenshots.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: Describe the unexpected behavior and what you expected instead. Include the exact error if you can.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: How can we reproduce it?
+      placeholder: |
+        1. Open Apps and select a stopped app.
+        2. Choose Start.
+        3. …
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Vigil version
+      description: Find it in Settings → Core or the response to GET /health.
+      placeholder: 1.0.0
+    validations:
+      required: true
+  - type: dropdown
+    id: install
+    attributes:
+      label: How do you run Core?
+      options:
+        - The vigil-core image (Docker Compose)
+        - From source
+        - Other
+    validations:
+      required: true
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment
+      description: Include the host OS, Docker or Podman version and browser when relevant.

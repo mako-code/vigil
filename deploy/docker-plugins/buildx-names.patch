@@ -1,0 +1,71 @@
+--- a/store/util.go
++++ b/store/util.go
+@@ -2,9 +2,9 @@
+ 
+ import (
++	"crypto/rand"
+ 	"os"
+ 	"regexp"
+ 	"strings"
+ 
+-	"github.com/docker/docker/pkg/namesgenerator"
+ 	"github.com/pkg/errors"
+ )
+@@ -39,7 +39,10 @@
+ 
+ func GenerateName(txn *Txn) (string, error) {
+-	var name string
+-	for i := range 6 {
+-		name = namesgenerator.GetRandomName(i)
++	return generateName(txn, rand.Text)
++}
++
++func generateName(txn *Txn, random func() string) (string, error) {
++	for range 6 {
++		name := "builder-" + strings.ToLower(random()[:16])
+ 		if _, err := txn.NodeGroupByName(name); err != nil {
+ 			if !os.IsNotExist(errors.Cause(err)) {
+--- /dev/null
++++ b/store/vigil_names_test.go
+@@ -0,0 +1,41 @@
++package store
++
++import (
++	"testing"
++
++	"github.com/docker/buildx/util/confutil"
++	"github.com/stretchr/testify/require"
++)
++
++func TestVigilBuilderNames(t *testing.T) {
++	s, err := New(confutil.NewConfig(nil, confutil.WithDir(t.TempDir())))
++	require.NoError(t, err)
++	txn, release, err := s.Txn()
++	require.NoError(t, err)
++	defer release()
++
++	name, err := GenerateName(txn)
++	require.NoError(t, err)
++	normalized, err := ValidateName(name)
++	require.NoError(t, err)
++	require.Equal(t, name, normalized)
++
++	const taken = "AAAAAAAAAAAAAAAA"
++	require.NoError(t, txn.Save(&NodeGroup{Name: "builder-aaaaaaaaaaaaaaaa"}))
++	candidates := []string{taken, "BBBBBBBBBBBBBBBB"}
++	name, err = generateName(txn, func() string {
++		next := candidates[0]
++		candidates = candidates[1:]
++		return next
++	})
++	require.NoError(t, err)
++	require.Equal(t, "builder-bbbbbbbbbbbbbbbb", name)
++
++	attempts := 0
++	_, err = generateName(txn, func() string {
++		attempts++
++		return taken
++	})
++	require.Error(t, err)
++	require.Equal(t, 6, attempts)
++}

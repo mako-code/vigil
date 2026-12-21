@@ -1,0 +1,29 @@
+# What Prettier leaves alone (npm run format, npm run format:check). It also skips what .gitignore ignores.
+
+# Written by a script, checked by CI against what the script writes now: formatting them would fail that check.
+packages/shared/src/api-calls.ts
+packages/core/src/api-inferred.ts
+packages/shared/src/field-docs.ts
+docs/site/.vitepress/theme/scheme.css
+agent/testdata/vectors.json
+actions/deploy/vigil.mjs
+packages/web/public/manifest.webmanifest
+package-lock.json
+
+# The message catalogs: one `'key': "words",` line per message, written by scripts/i18n (extract, add, put, ops,
+# indexes, core-errors) and read back line by line by them and by scripts/i18n-check.mjs.
+packages/web/src/i18n/en/*.ts
+packages/web/src/i18n/de/*.ts
+packages/shared/src/i18n/core/en.ts
+packages/shared/src/i18n/core/de.ts
+
+# Prose. The docs, FEATURES.md and the generated reference pages are Markdown that scripts write and parse.
+*.md
+
+# The compose file a person copies: docs/site/start/installation.md shows the same text, its quotes included.
+compose.yaml
+
+# Not ours to format: Etro's items, written by scripts/etro.mjs from Etro's registry as they come (scripts/etro.mjs
+# --check compares them), and the Go agent (gofmt formats Go).
+packages/web/src/etro/
+agent/

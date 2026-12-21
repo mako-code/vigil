@@ -1,0 +1,154 @@
+/**
+ * Vigil: who you are first (sign in, or make the first account on a new install), then the window. The root reads the
+ * language and the catalogs (useWords), so a switch, or a page's words arriving, draws every word again in place.
+ */
+import { SignInContext, type AuthInfo } from './lib/sign-in-info';
+import { lazyTranslated, preloadable } from './i18n/lazy';
+import { Suspense, use, useCallback, useEffect, useRef, useState } from 'react';
+import { auth, setRestrictedHandler, setUnauthorizedHandler, write } from './lib/api';
+import { setCoreDefault, setLanguageSaver, useWords } from './i18n';
+import { approvals } from './lib/approvals';
+import { earlyAuth } from './lib/early';
+import { onLiveRefresh, startLive } from './lib/live';
+import { preparePage, readFirst } from './lib/router';
+import { store, useUser } from './lib/store';
+import { useDialogFocusLabels } from './lib/dialog-focus';
+import { startWorker } from './lib/pwa';
+import { sayNotSaved } from './lib/saved';
+import { Unreachable } from './pages/Unreachable';
+import './routes';
+
+const loadShell = preloadable(() => import('./shell/Shell'));
+const loadLogin = preloadable(() => import('./pages/Login'));
+const EnrolGate = lazyTranslated(() => import('./pages/EnrolGate').then((m) => ({ default: m.EnrolGate })));
+
+setUnauthorizedHandler(() => store.setUser(null));
+// the grace ran out while the app was open: who am I says so, and the app shows only the way to set two-step up
+setRestrictedHandler(
+  () =>
+    void auth
+      .me()
+      .then((me) => me?.restricted && store.setUser(me))
+      .catch(() => {}),
+);
+// a refused save of the language is said (the choice is worn here at once either way)
+// (a session that may only set two-step up may save nothing: the choice stays in this browser)
+setLanguageSaver((language) => (store.user()?.restricted ? Promise.resolve() : write('SetUserLanguage', { language }).catch(sayNotSaved)));
+
+/** the signed-in window's live parts start once, for a full session */
+function boot() {
+  startLive();
+  void store.refreshAll();
+  approvals.start();
+}
+
+/**
+ * The page at the address the app was opened on, fetched after sign-in alongside the first reads
+ * (public/boot.js): the window is first drawn with it in (router `preparePage`), never as a window with an empty pane
+ * that the page fills a moment later. Then the page's own first reads (routes.tsx, router `readFirst`), asked for as
+ * soon as Core has said who is signed in, so the page is drawn with what it shows. Each waited for only so long
+ * (FIRST_PAGE_WAIT_MS for the page's code, FIRST_READS_WAIT_MS more for its reads): on a network or a Core that slow,
+ * the window comes first and the rest follows as it arrives.
+ */
+const FIRST_PAGE_WAIT_MS = 2000;
+const FIRST_READS_WAIT_MS = 150;
+const after = (ms: number) => new Promise<void>((done) => setTimeout(done, ms));
+const windowReady = (reads: Promise<void>) =>
+  Promise.race([
+    preparePage(window.location.pathname, loadShell()).then(() => Promise.race([reads, after(FIRST_READS_WAIT_MS)])),
+    after(FIRST_PAGE_WAIT_MS),
+  ]);
+
+const waiting = <div className="h-dvh bg-background" aria-busy="true" />;
+
+export function App() {
+  return (
+    <Suspense fallback={waiting}>
+      <Session />
+    </Suspense>
+  );
+}
+
+function Session() {
+  // every word follows the language and the catalogs (i18n/index.tsx)
+  const { locale } = useWords();
+  useDialogFocusLabels(locale);
+  const user = useUser();
+  const [info, setInfo] = useState<AuthInfo>();
+  const [infoFailed, setInfoFailed] = useState(false);
+  const [checked, setChecked] = useState(false);
+  // Core did not answer (offline, or Core down): say so, never the sign-in page or anything from before
+  const [unreachable, setUnreachable] = useState(false);
+  const [trying, setTrying] = useState(false);
+  const infoRequest = useRef(0);
+  const readInfo = useCallback(() => {
+    const request = ++infoRequest.current;
+    auth.info(earlyAuth('info')).then(
+      (next) => {
+        if (request !== infoRequest.current) return;
+        setCoreDefault(next.default_language);
+        setInfo(next);
+        setInfoFailed(false);
+      },
+      () => {
+        if (request === infoRequest.current) setInfoFailed(true);
+      },
+    );
+  }, []);
+  const who = useCallback(async () => {
+    setTrying(true);
+    try {
+      const me = await auth.me(earlyAuth('me'));
+      setUnreachable(false);
+      store.setUser(me);
+      if (!me) {
+        // Settle the form before first paint. The view boundary handles a failed import when use() reads it.
+        await loadLogin().catch(() => {});
+      } else if (!me.restricted) {
+        boot();
+        await windowReady(readFirst(window.location.pathname, me));
+      }
+    } catch {
+      setUnreachable(true);
+    } finally {
+      setTrying(false);
+      setChecked(true);
+    }
+  }, []);
+  useEffect(() => {
+    startWorker();
+    readInfo();
+    void who();
+    return onLiveRefresh(
+      (e) => e.type === 'run' && e.run.operation === 'UpdateSecurityPolicy' && e.run.status === 'Complete' && e.run.success,
+      readInfo,
+      50,
+    );
+  }, [readInfo, who]);
+
+  if (!checked) return waiting;
+  if (unreachable) return <Unreachable busy={trying} onRetry={() => (trying ? undefined : (infoFailed && readInfo(), void who()))} />;
+  if (!info && !infoFailed) return waiting;
+  if (!user) {
+    const { Login } = use(loadLogin());
+    return (
+      <Login
+        info={info}
+        onIn={async (u) => {
+          // the full account as /auth/me gives it (what they may add, linked logins), the same shape as on reload
+          const me = (await auth.me().catch(() => null)) ?? u;
+          if (!me?.restricted) await Promise.race([preparePage(window.location.pathname, loadShell()), after(FIRST_PAGE_WAIT_MS)]);
+          store.setUser(me);
+          if (!me?.restricted) boot();
+        }}
+      />
+    );
+  }
+  if (user.restricted) return <EnrolGate info={info} onDone={boot} />;
+  const { Shell } = use(loadShell());
+  return (
+    <SignInContext value={info}>
+      <Shell brand={info} />
+    </SignInContext>
+  );
+}

@@ -1,0 +1,9 @@
+/** kind: the resource types' names, by `type` (select): name/names for labels, word/words in a sentence,
+ * aWord ("an app", in German the accusative: an object), count ("3 apps"). i18n-dynamic: none */
+export default {
+  'kind.count': "{n, plural, one {# {type, select, Server {server} Swarm {swarm} App {app} Build {build} Workflow {workflow} Blueprint {blueprint} NotificationChannel {notification channel} Sandbox {sandbox} System {Core} other {{type}}}} other {# {type, select, Server {servers} Swarm {swarms} App {apps} Build {builds} Workflow {workflows} Blueprint {blueprints} NotificationChannel {notification channels} Sandbox {sandboxes} System {Core} other {{type}}}}}",
+  'kind.name': "{type, select, Server {Server} Swarm {Swarm} App {App} Build {Build} Workflow {Workflow} Blueprint {Blueprint} NotificationChannel {Notification channel} Sandbox {Sandbox} Container {Container} User {User} UserGroup {Group} Role {Role} Session {Session} Secret {Secret} SecretEnvironment {Secret environment} SecretShare {Share link} SecurityPolicy {Security policy} ApiKey {API key} AuditSink {Audit sink} Invitation {Invitation} OnboardingKey {Onboarding key} ScimConnection {Provisioning connection} System {Core} other {{type}}}",
+  'kind.names': "{type, select, Server {Servers} Swarm {Swarms} App {Apps} Build {Builds} Workflow {Workflows} Blueprint {Blueprints} NotificationChannel {Notification channels} Sandbox {Sandboxes} System {Core} other {{type}}}",
+  'kind.word': "{type, select, Server {server} Swarm {swarm} App {app} Build {build} Workflow {workflow} Blueprint {blueprint} NotificationChannel {notification channel} Sandbox {sandbox} System {Core} other {{type}}}",
+  'kind.words': "{type, select, Server {servers} Swarm {swarms} App {apps} Build {builds} Workflow {workflows} Blueprint {blueprints} NotificationChannel {notification channels} Sandbox {sandboxes} System {Core} other {{type}}}",
+};

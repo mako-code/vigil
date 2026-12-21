@@ -1,0 +1,41 @@
+# A private alternative to compose.yaml. See docs/site/start/installation.md#tailscale.
+services:
+  tailscale:
+    image: docker.io/tailscale/tailscale:v1.106.4@sha256:f35eb2bb8142b452a8f3bd04b163406200c3a28cb11437b539efdec9bad23a9c
+    restart: unless-stopped
+    hostname: ${TS_HOSTNAME:-vigil}
+    environment:
+      TS_AUTHKEY: file:/run/secrets/tailscale_authkey
+      TS_AUTH_ONCE: 'true'
+      TS_STATE_DIR: /var/lib/tailscale
+      TS_USERSPACE: 'true'
+      TS_SERVE_CONFIG: /config/serve.json
+    secrets: [tailscale_authkey]
+    volumes:
+      - tailscale-state:/var/lib/tailscale
+      - ./deploy/tailscale:/config:ro
+  vigil:
+    image: ${VIGIL_IMAGE:-ghcr.io/mako-code/vigil-core:latest}
+    container_name: vigil
+    security_opt: ['no-new-privileges:true']
+    restart: unless-stopped
+    network_mode: service:tailscale
+    depends_on:
+      tailscale:
+        condition: service_started
+        restart: true
+    environment:
+      VIGIL_TAILSCALE_SERVE: sidecar
+      VIGIL_PUBLIC_URL: ${VIGIL_PUBLIC_URL:?Set the device HTTPS URL for your tailnet}
+      VIGIL_TRUSTED_PROXIES: loopback
+      VIGIL_DATA_DIR: /var/lib/vigil
+      VIGIL_PROC_DIR: /host/proc
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - /var/lib/vigil:/var/lib/vigil
+      - /proc:/host/proc:ro
+secrets:
+  tailscale_authkey:
+    file: ${TS_AUTHKEY_FILE:?Set the path to the Tailscale auth key file}
+volumes:
+  tailscale-state:

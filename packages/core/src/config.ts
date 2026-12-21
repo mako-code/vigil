@@ -1,0 +1,297 @@
+/**
+ * Core's settings from the environment (VIGIL_*). A setting that is a secret may instead come from a file:
+ * VIGIL_<NAME>_FILE (SECRET_SETTINGS lists them; envOrFile reads them).
+ */
+import { fileURLToPath } from 'node:url';
+import { resolve } from 'node:path';
+import { runningVersion } from '@vigil/shared';
+import { envOrFile, prefixedWithFiles } from '@vigil/shared/node/env';
+import { tailscaleOrigin } from './tailscale.ts';
+import { log } from './log.ts';
+
+const env = (k: string) => process.env[`VIGIL_${k}`];
+/** the settings that are secrets: each also read from the file VIGIL_<NAME>_FILE names */
+const SECRET_SETTINGS = [
+  'INIT_ADMIN_PASSWORD',
+  'WEBHOOK_SECRET',
+  'BACKUP_S3_ACCESS_KEY_ID',
+  'BACKUP_S3_SECRET_ACCESS_KEY',
+  'GIT_PROVIDERS',
+  'IMAGE_REGISTRIES',
+  'VAULT_KEY',
+  'METRICS_TOKEN',
+] as const;
+const secret = (k: (typeof SECRET_SETTINGS)[number]) => envOrFile(`VIGIL_${k}`);
+const bool = (v: string | undefined, d: boolean) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.test(v));
+const num = (v: string | undefined, d: number) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
+const list = (v?: string) =>
+  (v ?? '')
+    .split(/[,\n]/)
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+/** A provider: a domain and its accounts (git providers also say whether they use https). */
+interface ConfigProvider {
+  domain: string;
+  https: boolean;
+  accounts: { username: string; token: string }[];
+}
+
+/**
+ * VIGIL_GIT_PROVIDERS / VIGIL_IMAGE_REGISTRIES: JSON, one provider or a list, in this shape
+ * ([{ "domain": "github.com", "accounts": [{ "username": "bot", "token": "…" }] }]). A value that does not parse is
+ * reported by name only (it holds tokens) and ignored.
+ */
+function providers(key: 'GIT_PROVIDERS' | 'IMAGE_REGISTRIES', defaultDomain: string): ConfigProvider[] {
+  const raw = secret(key);
+  if (!raw?.trim()) return [];
+  let v: unknown;
+  try {
+    v = JSON.parse(raw);
+  } catch {
+    log.error(`VIGIL_${key} is not JSON; no accounts were read from it`);
+    return [];
+  }
+  const out: ConfigProvider[] = [];
+  for (const p of (Array.isArray(v) ? v : [v]) as Record<string, unknown>[]) {
+    if (!p || typeof p !== 'object') continue;
+    const accounts = (Array.isArray(p.accounts) ? p.accounts : Array.isArray(p.account) ? p.account : []) as Record<string, unknown>[];
+    out.push({
+      domain: String(p.domain || defaultDomain),
+      https: p.https !== false,
+      accounts: accounts
+        .filter((a) => a && (a.username || a.account))
+        .map((a) => ({ username: String(a.username ?? a.account), token: String(a.token ?? '') })),
+    });
+  }
+  return out;
+}
+
+/**
+ * The logo is shown by the browser under Core's CSP (csp.ts: img-src names Core itself, data: and the origin of an
+ * https logo): other schemes never load.
+ */
+function logoUrl(v: string): string {
+  const s = v.trim();
+  if (!s) return '';
+  if (/^https:\/\//i.test(s) || /^data:image\/(png|jpeg|gif|webp|svg\+xml|avif)[;,]/i.test(s) || /^\/(?!\/)/.test(s)) return s;
+  log.error('VIGIL_LOGO_URL must be an https: URL, a data:image/ URL or a path on Core; it is ignored');
+  return '';
+}
+
+const LABEL = '[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?';
+const ORIGIN = new RegExp(`^https?://(?:(?:\\*\\.)?${LABEL}(?:\\.${LABEL})+|localhost)(?::(\\d{1,5}))?$`);
+/**
+ * VIGIL_FRAME_ANCESTORS: the origins that may show Vigil in a frame (CSP frame-ancestors), separated by commas, spaces
+ * or new lines. Each is scheme://host[:port], http or https, a host's first label may be `*.` with at least three
+ * labels after it (https://*.apps.example.com; `*.co.uk`, `*.github.io` or `*.example.com` would let a
+ * whole public suffix or every site of one owner frame Vigil); nothing else: no `*`, no bare scheme, no path, no
+ * keyword, no `;`, no IPv6 literal (CSP has no form for one). One that is not is a start-up error (a security header
+ * is never written from a guess). Empty: no frames at all.
+ */
+export function parseFrameAncestors(raw: string | undefined): string[] {
+  const out: string[] = [];
+  for (const item of (raw ?? '').split(/[\s,]+/).filter(Boolean)) {
+    const o = item.toLowerCase().replace(/\/$/, '');
+    const m = ORIGIN.exec(o);
+    const port = m?.[1] !== undefined ? Number(m[1]) : 1;
+    if (!m || port < 1 || port > 65535)
+      throw new Error(
+        `VIGIL_FRAME_ANCESTORS: ${JSON.stringify(item.slice(0, 200))} is not an origin (scheme://host[:port], as https://dash.example.com)`,
+      );
+    const wild = /^https?:\/\/\*\.([^:/]+)/.exec(o);
+    if (wild && wild[1]!.split('.').length < 3)
+      throw new Error(
+        `VIGIL_FRAME_ANCESTORS: ${JSON.stringify(item.slice(0, 200))} is not an origin Vigil takes: a wildcard needs at least three labels after it (https://*.apps.example.com), or name each origin`,
+      );
+    if (!out.includes(o)) out.push(o);
+  }
+  return out;
+}
+
+/** VIGIL_METRICS_TOKEN, when set, is at least this long (a scrape token is guessed otherwise) */
+const METRICS_TOKEN_MIN = 24;
+function metricsToken(v: string | undefined): string {
+  const t = v ?? '';
+  if (t && t.length < METRICS_TOKEN_MIN)
+    throw new Error(`VIGIL_METRICS_TOKEN is ${t.length} characters: give one of at least ${METRICS_TOKEN_MIN} (openssl rand -hex 32)`);
+  return t;
+}
+
+/** VIGIL_PASSWORD_MIN_LENGTH: whole characters, never under 8 nor over 128 */
+export function passwordMinLength(raw: string | undefined): number {
+  const n = Math.floor(num(raw, 8));
+  return Math.min(128, Math.max(8, n));
+}
+
+/**
+ * VIGIL_PUSH_CONTACT: who a Web Push service writes to about this Core (VAPID's `sub`). An email address or a mailto:
+ * one, or an https: address; anything else is a start-up error. Unset: the public address when it is https, else
+ * mailto:admin@localhost (push services that check it want a real one: set it).
+ */
+export function pushContact(v: string | undefined, publicUrl: string): string {
+  const s = (v ?? '').trim();
+  if (!s) return /^https:\/\//i.test(publicUrl) ? publicUrl.replace(/\/+$/, '') : 'mailto:admin@localhost';
+  if (/^mailto:[^\s@]+@[^\s@]+$/i.test(s) || /^https:\/\/[^\s/]+/i.test(s)) return s;
+  if (/^[^\s@:]+@[^\s@]+$/.test(s)) return `mailto:${s}`;
+  throw new Error(`VIGIL_PUSH_CONTACT: ${JSON.stringify(s.slice(0, 200))} is not an email address or an https: address`);
+}
+
+export interface CoreConfig {
+  title: string;
+  port: number;
+  bind: string;
+  tailscale_serve: 'off' | 'sidecar' | number;
+  data_dir: string;
+  /** the public URL people and webhooks reach Core at */
+  public_url: string;
+  /**
+   * The audience a CI job's token must carry: VIGIL_CI_AUDIENCE, else VIGIL_PUBLIC_URL as it was set. Empty
+   * when neither is: the address Core falls back to (http://localhost:<port>) is every install's, so it is no audience.
+   */
+  ci_audience: string;
+  /** serve the built web app from here */
+  web_dir: string;
+  /** serve the built user documentation at /docs from here (docs/site, npm run docs:build) */
+  docs_dir: string;
+  /** run an agent inside Core for its own host */
+  local_agent: boolean;
+  local_server_name: string;
+  jwt_ttl_s: number;
+  /**
+   * no new accounts from the sign-up form or a first sign-in with a provider, whatever the security policy says
+   * (invitations and SCIM still make them: an admin or the identity provider vouches for those)
+   */
+  disable_user_registration: boolean;
+  /** the shortest password Core takes (8 to 128) */
+  password_min_length: number;
+  /** origins that may frame Vigil (CSP frame-ancestors); empty: none */
+  frame_ancestors: string[];
+  /** the contact Web Push services may write to about this Core (VAPID `sub`): a mailto: or an https: address */
+  push_contact: string;
+  /** GET /metrics answers a bearer of this token; empty: off */
+  metrics_token: string;
+  admins_create_only: boolean;
+  everyone_views: boolean;
+  read_only_ui: boolean;
+  /** VIGIL_MCP=false: the MCP server at /mcp is off whatever Settings › AI says (mcp.ts) */
+  mcp_enabled: boolean;
+  no_confirm_dialogs: boolean;
+  init_admin_username: string;
+  init_admin_password: string;
+  locked_logins: string[];
+  webhook_secret: string;
+  /**
+   * Vigil: host:port pairs an app template source may be read from although they are private or plain http (a git
+   * server on the LAN). Everything else is https to a public address only.
+   */
+  template_source_allow: string[];
+  /**
+   * Registry hosts (host[:port], as an image names them) Core may read tags from although they are
+   * private, and over plain http when they do not speak https. Everything else is https to a public address, or to the
+   * host of a registry account.
+   */
+  registry_allow: string[];
+  monitoring_interval_s: number;
+  resource_poll_interval_s: number;
+  keep_stats_for_days: number;
+  keep_alerts_for_days: number;
+  keep_runs_for_days: number;
+  /** how long audit events are kept (VIGIL_KEEP_AUDIT_FOR_DAYS, 365; 0 keeps them for ever); Settings can change it */
+  keep_audit_for_days: number;
+  /** an audit sink this far behind raises AuditForwardingFailing (VIGIL_AUDIT_FORWARD_ALERT_S, 15 minutes) */
+  audit_forward_alert_s: number;
+  /** a session with no request for this long ends (VIGIL_SESSION_IDLE_S, 12 hours; 0 turns the idle limit off) */
+  session_idle_s: number;
+  /** secrets defined in Core's environment: VIGIL_SECRET_NAME=value, usable as ${{ secrets.NAME }} and never shown */
+  secrets: Record<string, string>;
+  /** git provider / registry accounts from the environment, never stored */
+  git_providers: ConfigProvider[];
+  image_registries: ConfigProvider[];
+  /** a logo for the sign-in page and the shell: https:, data:image/ or a path on Core; anything else is ignored */
+  logo_url: string;
+  /** where each database backup is also uploaded (S3 or anything that speaks its API); off when no bucket */
+  backup_s3: {
+    endpoint: string;
+    bucket: string;
+    region: string;
+    prefix: string;
+    access_key_id: string;
+    secret_access_key: string;
+    allow_http?: boolean;
+  };
+  timezone: string;
+  version: string;
+}
+
+export function readCoreConfig(over: Partial<CoreConfig> = {}): CoreConfig {
+  // VIGIL_SECRET_NAME=value, or VIGIL_SECRET_NAME_FILE=/run/secrets/name
+  const secrets = prefixedWithFiles('VIGIL_SECRET_', process.env, { keepEmpty: true });
+  const port = num(env('PORT'), 8460);
+  const serve = env('TAILSCALE_SERVE')?.trim() || 'off';
+  if (!['off', 'sidecar'].includes(serve) && (!/^[1-9]\d{0,4}$/.test(serve) || Number(serve) > 65535))
+    throw new Error('VIGIL_TAILSCALE_SERVE must be off, sidecar or an HTTPS port from 1 to 65535.');
+  const c: CoreConfig = {
+    title: env('TITLE') ?? 'Vigil',
+    port,
+    bind: env('BIND') || (serve === 'off' ? '0.0.0.0' : '127.0.0.1'),
+    tailscale_serve: serve === 'off' || serve === 'sidecar' ? serve : Number(serve),
+    data_dir: resolve(env('DATA_DIR') ?? './data'),
+    // an empty VIGIL_PUBLIC_URL (a compose file's `${VIGIL_PUBLIC_URL:-}`) is one that was not set
+    public_url: env('PUBLIC_URL')?.trim() || `http://localhost:${port}`,
+    ci_audience: (env('CI_AUDIENCE')?.trim() || env('PUBLIC_URL')?.trim() || '').replace(/\/+$/, ''),
+    web_dir: resolve(env('WEB_DIR') ?? fileURLToPath(new URL('../../web/dist', import.meta.url))),
+    docs_dir: resolve(env('DOCS_DIR') ?? fileURLToPath(new URL('../../../docs/site/.vitepress/dist', import.meta.url))),
+    local_agent: bool(env('LOCAL_AGENT'), true),
+    local_server_name: env('LOCAL_SERVER_NAME') ?? 'local',
+    jwt_ttl_s: num(env('JWT_TTL_S'), 60 * 60 * 24 * 7),
+    disable_user_registration: bool(env('DISABLE_USER_REGISTRATION'), false),
+    password_min_length: passwordMinLength(env('PASSWORD_MIN_LENGTH')),
+    frame_ancestors: parseFrameAncestors(env('FRAME_ANCESTORS')),
+    push_contact: pushContact(env('PUSH_CONTACT'), env('PUBLIC_URL') ?? ''),
+    metrics_token: metricsToken(secret('METRICS_TOKEN')),
+    admins_create_only: bool(env('ADMINS_CREATE_ONLY'), false),
+    everyone_views: bool(env('EVERYONE_VIEWS'), false),
+    read_only_ui: bool(env('READ_ONLY_UI'), false),
+    mcp_enabled: bool(env('MCP'), true),
+    no_confirm_dialogs: bool(env('NO_CONFIRM_DIALOGS'), false),
+    init_admin_username: env('INIT_ADMIN_USERNAME') ?? '',
+    init_admin_password: secret('INIT_ADMIN_PASSWORD') ?? '',
+    locked_logins: list(env('LOCKED_LOGINS')),
+    webhook_secret: secret('WEBHOOK_SECRET') ?? '',
+    template_source_allow: list(env('TEMPLATE_SOURCE_ALLOW')).map((x) => x.toLowerCase()),
+    registry_allow: list(env('REGISTRY_ALLOW')).map((x) => x.toLowerCase()),
+    monitoring_interval_s: num(env('MONITORING_INTERVAL_S'), 5),
+    resource_poll_interval_s: num(env('RESOURCE_POLL_INTERVAL_S'), 300),
+    keep_stats_for_days: num(env('KEEP_STATS_FOR_DAYS'), 14),
+    keep_alerts_for_days: num(env('KEEP_ALERTS_FOR_DAYS'), 30),
+    keep_runs_for_days: num(env('KEEP_RUNS_FOR_DAYS'), 0),
+    keep_audit_for_days: Math.max(0, num(env('KEEP_AUDIT_FOR_DAYS'), 365)),
+    audit_forward_alert_s: Math.max(1, num(env('AUDIT_FORWARD_ALERT_S'), 900)),
+    session_idle_s: Math.max(0, num(env('SESSION_IDLE_S'), 12 * 3600)),
+    secrets,
+    git_providers: providers('GIT_PROVIDERS', 'github.com'),
+    image_registries: providers('IMAGE_REGISTRIES', 'docker.io'),
+    logo_url: logoUrl(env('LOGO_URL') ?? ''),
+    backup_s3: {
+      endpoint: (env('BACKUP_S3_ENDPOINT') ?? '').replace(/\/+$/, ''),
+      bucket: env('BACKUP_S3_BUCKET') ?? '',
+      region: env('BACKUP_S3_REGION') || 'us-east-1',
+      prefix: env('BACKUP_S3_PREFIX') ?? 'vigil/',
+      access_key_id: secret('BACKUP_S3_ACCESS_KEY_ID') ?? '',
+      secret_access_key: secret('BACKUP_S3_SECRET_ACCESS_KEY') ?? '',
+      // the whole database goes there; plain http only when someone says so (a MinIO on this host)
+      allow_http: bool(env('BACKUP_S3_ALLOW_HTTP'), false),
+    },
+    timezone: env('TIMEZONE') ?? process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    version: runningVersion(),
+    ...over,
+  };
+  if (c.tailscale_serve !== 'off') {
+    if (!['127.0.0.1', '0.0.0.0'].includes(c.bind))
+      throw new Error('Tailscale Serve needs Core to listen on 127.0.0.1. Leave VIGIL_BIND unset for loopback only.');
+    if (c.tailscale_serve === 'sidecar' && !tailscaleOrigin(c.public_url, 443))
+      throw new Error('The Tailscale sidecar needs VIGIL_PUBLIC_URL=https://device.tailnet.ts.net.');
+  }
+  return c;
+}

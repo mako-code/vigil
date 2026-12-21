@@ -1,0 +1,16 @@
+name: Suggest a feature
+description: Tell us what you want to do and where you get stuck.
+labels: [enhancement]
+body:
+  - type: textarea
+    id: goal
+    attributes:
+      label: What are you trying to do?
+      description: Walk us through a real example. How do you handle it today, and what gets in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could Vigil help?
+      description: Describe what a good outcome looks like. A sketch or an example is welcome.

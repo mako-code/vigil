@@ -1,0 +1,76 @@
+{
+  "name": "vigil",
+  "version": "1.1.0",
+  "private": true,
+  "allowScripts": {
+    "esbuild": false,
+    "fsevents": false
+  },
+  "license": "MIT",
+  "type": "module",
+  "description": "Vigil: the night watch over your Docker fleet. Deploy, build, automate and watch Docker apps, containers and swarms across many servers.",
+  "workspaces": [
+    "packages/shared",
+    "packages/core",
+    "packages/web",
+    "packages/cli",
+    "packages/client",
+    "docs/site"
+  ],
+  "scripts": {
+    "dev:core": "node --watch packages/core/src/main.ts",
+    "dev:web": "npm run dev -w web",
+    "build": "npm run build -w web",
+    "typecheck": "tsc -p packages/shared && tsc -p packages/core && tsc -p packages/cli && tsc -p packages/client && npm run typecheck -w web",
+    "pretest": "node scripts/agent-go.mjs && node packages/core/test/images.ts",
+    "test": "VIGIL_PULL_POLICY=missing node --test packages/*/test/*.test.ts",
+    "test:api": "node scripts/features.mjs --verify",
+    "pretest:docs": "npm run docs:check && npm run docs:build",
+    "test:docs": "node e2e/docs-check.mjs --both",
+    "pretest:pwa": "npm run build",
+    "test:pwa": "node e2e/pwa-local.mjs",
+    "pretest:browser": "npm run pretest && npm run build",
+    "test:browser": "node e2e/release-check.mjs && node e2e/secret-share-check.mjs --both && node e2e/tailscale-check.mjs --both && node e2e/pwa-local.mjs",
+    "pretest:routes": "npm run pretest:browser",
+    "test:routes": "node e2e/route-sweep.mjs --temporary --strict --axe",
+    "i18n:check": "node scripts/i18n-check.mjs",
+    "lint:motion": "node scripts/motion-lint.mjs",
+    "lint:css": "node scripts/css-unused.mjs",
+    "lint:exports": "node scripts/exports-check.mjs",
+    "format": "node scripts/format.mjs",
+    "format:check": "node scripts/format.mjs --check",
+    "release": "node scripts/release.mjs",
+    "docs:gen": "npm run gen -w @vigil/docs",
+    "docs:dev": "npm run dev -w @vigil/docs",
+    "docs:build": "npm run build -w @vigil/docs",
+    "docs:check": "npm run check -w @vigil/docs",
+    "ci": "node scripts/ci-local.mjs",
+    "release:local": "node scripts/release-local.mjs",
+    "registry:local": "node scripts/registry-local.mjs",
+    "agent:go": "node scripts/agent-go.mjs",
+    "agent:vectors": "node scripts/agent-vectors.mts",
+    "api:calls": "node scripts/api-calls.mjs",
+    "etro": "node scripts/etro.mjs"
+  },
+  "overrides": {
+    "@docsearch/react": {
+      "react": "19.3.1",
+      "react-dom": "19.3.1",
+      "@types/react": "19.3.4"
+    },
+    "uuid": "11.1.1",
+    "vitepress": {
+      "vite": "6.4.6"
+    }
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "@typescript/typescript6": "6.0.2",
+    "knip": "6.56.0",
+    "prettier": "3.10.3",
+    "typescript": "7.0.2"
+  },
+  "engines": {
+    "node": ">=26"
+  }
+}

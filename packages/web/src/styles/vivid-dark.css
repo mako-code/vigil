@@ -1,0 +1,175 @@
+/* Written by scripts/etro-dark-chroma.mjs from Etro's token source: do not edit. Vigil's colour pairs in the dark
+ * theme: their choice (--mark) at the lightness from 0.76 up to Etro's where it holds the most chroma, and it and
+ * their activity (--signal) at the most chroma Etro's contrast contract and its status and colour-vision floors
+ * allow: an sRGB value, and a P3 one for a wide-gamut screen. The light theme, high contrast and the charts are
+ * Etro's own. */
+
+:root.dark[data-palette='current'],
+.dark [data-palette='current'] {
+  --mark: oklch(0.76 0.139 298);
+  --ring: oklch(0.76 0.139 298);
+  --sidebar-ring: oklch(0.76 0.139 298);
+  --selected: oklch(0.76 0.139 298 / 0.14);
+  --mark-wash: oklch(0.76 0.139 298 / 0.18);
+  --mark-line: oklch(0.76 0.139 298 / 0.7);
+  --mark-edge: oklch(0.774 0.051 295.5);
+  --signal: oklch(0.8 0.137 195);
+}
+
+:root.dark[data-palette='fuchsia'],
+.dark [data-palette='fuchsia'] {
+  --mark: oklch(0.77 0.181 340);
+  --ring: oklch(0.77 0.181 340);
+  --sidebar-ring: oklch(0.77 0.181 340);
+  --selected: oklch(0.77 0.181 340 / 0.14);
+  --mark-wash: oklch(0.77 0.181 340 / 0.18);
+  --mark-line: oklch(0.77 0.181 340 / 0.7);
+  --mark-edge: oklch(0.777 0.06 332.4);
+  --signal: oklch(0.8 0.103 282);
+}
+
+:root.dark[data-palette='crimson'],
+.dark [data-palette='crimson'] {
+  --mark: oklch(0.82 0.1 10);
+  --ring: oklch(0.82 0.1 10);
+  --sidebar-ring: oklch(0.82 0.1 10);
+  --selected: oklch(0.82 0.1 10 / 0.14);
+  --mark-wash: oklch(0.82 0.1 10 / 0.18);
+  --mark-line: oklch(0.82 0.1 10 / 0.7);
+  --mark-edge: oklch(0.792 0.032 352.4);
+  --signal: oklch(0.82 0.14 195);
+}
+
+:root.dark[data-palette='jade'],
+.dark [data-palette='jade'] {
+  --mark: oklch(0.81 0.157 172);
+  --ring: oklch(0.81 0.157 172);
+  --sidebar-ring: oklch(0.81 0.157 172);
+  --selected: oklch(0.81 0.157 172 / 0.14);
+  --mark-wash: oklch(0.81 0.157 172 / 0.18);
+  --mark-line: oklch(0.81 0.157 172 / 0.7);
+  --mark-edge: oklch(0.789 0.044 183.8);
+  --signal: oklch(0.8 0.126 305);
+}
+
+:root.dark[data-palette='reef'],
+.dark [data-palette='reef'] {
+  --mark: oklch(0.8 0.129 190);
+  --ring: oklch(0.8 0.129 190);
+  --sidebar-ring: oklch(0.8 0.129 190);
+  --selected: oklch(0.8 0.129 190 / 0.14);
+  --mark-wash: oklch(0.8 0.129 190 / 0.18);
+  --mark-line: oklch(0.8 0.129 190 / 0.7);
+  --mark-edge: oklch(0.786 0.039 204.5);
+  --signal: oklch(0.78 0.14 305);
+}
+
+:root.dark[data-palette='azure'],
+.dark [data-palette='azure'] {
+  --mark: oklch(0.8 0.136 225);
+  --ring: oklch(0.8 0.136 225);
+  --sidebar-ring: oklch(0.8 0.136 225);
+  --selected: oklch(0.8 0.136 225 / 0.14);
+  --mark-wash: oklch(0.8 0.136 225 / 0.18);
+  --mark-line: oklch(0.8 0.136 225 / 0.7);
+  --mark-edge: oklch(0.786 0.046 235.5);
+  --signal: oklch(0.74 0.169 305);
+}
+
+:root.dark[data-palette='cobalt'],
+.dark [data-palette='cobalt'] {
+  --mark: oklch(0.815 0.092 268);
+  --ring: oklch(0.815 0.092 268);
+  --sidebar-ring: oklch(0.815 0.092 268);
+  --selected: oklch(0.815 0.092 268 / 0.14);
+  --mark-wash: oklch(0.815 0.092 268 / 0.18);
+  --mark-line: oklch(0.815 0.092 268 / 0.7);
+  --mark-edge: oklch(0.79 0.037 272.4);
+  --signal: oklch(0.8 0.117 195);
+}
+
+@media (color-gamut: p3) {
+  :root.dark[data-palette='current'],
+  .dark [data-palette='current'] {
+    --mark: oklch(0.76 0.139 298);
+    --ring: oklch(0.76 0.139 298);
+    --sidebar-ring: oklch(0.76 0.139 298);
+    --selected: oklch(0.76 0.139 298 / 0.14);
+    --mark-wash: oklch(0.76 0.139 298 / 0.18);
+    --mark-line: oklch(0.76 0.139 298 / 0.7);
+    --mark-edge: oklch(0.774 0.051 295.5);
+    --signal: oklch(0.8 0.183 195);
+  }
+
+  :root.dark[data-palette='fuchsia'],
+  .dark [data-palette='fuchsia'] {
+    --mark: oklch(0.77 0.181 340);
+    --ring: oklch(0.77 0.181 340);
+    --sidebar-ring: oklch(0.77 0.181 340);
+    --selected: oklch(0.77 0.181 340 / 0.14);
+    --mark-wash: oklch(0.77 0.181 340 / 0.18);
+    --mark-line: oklch(0.77 0.181 340 / 0.7);
+    --mark-edge: oklch(0.777 0.06 332.4);
+    --signal: oklch(0.8 0.113 282);
+  }
+
+  :root.dark[data-palette='crimson'],
+  .dark [data-palette='crimson'] {
+    --mark: oklch(0.82 0.135 10);
+    --ring: oklch(0.82 0.135 10);
+    --sidebar-ring: oklch(0.82 0.135 10);
+    --selected: oklch(0.82 0.135 10 / 0.14);
+    --mark-wash: oklch(0.82 0.135 10 / 0.18);
+    --mark-line: oklch(0.82 0.135 10 / 0.7);
+    --mark-edge: oklch(0.792 0.042 356.7);
+    --signal: oklch(0.82 0.188 195);
+  }
+
+  :root.dark[data-palette='jade'],
+  .dark [data-palette='jade'] {
+    --mark: oklch(0.81 0.214 172);
+    --ring: oklch(0.81 0.214 172);
+    --sidebar-ring: oklch(0.81 0.214 172);
+    --selected: oklch(0.81 0.214 172 / 0.14);
+    --mark-wash: oklch(0.81 0.214 172 / 0.18);
+    --mark-line: oklch(0.81 0.214 172 / 0.7);
+    --mark-edge: oklch(0.789 0.061 180.5);
+    --signal: oklch(0.8 0.139 305);
+  }
+
+  :root.dark[data-palette='reef'],
+  .dark [data-palette='reef'] {
+    --mark: oklch(0.8 0.129 190);
+    --ring: oklch(0.8 0.129 190);
+    --sidebar-ring: oklch(0.8 0.129 190);
+    --selected: oklch(0.8 0.129 190 / 0.14);
+    --mark-wash: oklch(0.8 0.129 190 / 0.18);
+    --mark-line: oklch(0.8 0.129 190 / 0.7);
+    --mark-edge: oklch(0.786 0.039 204.5);
+    --signal: oklch(0.78 0.154 305);
+  }
+
+  :root.dark[data-palette='azure'],
+  .dark [data-palette='azure'] {
+    --mark: oklch(0.8 0.147 225);
+    --ring: oklch(0.8 0.147 225);
+    --sidebar-ring: oklch(0.8 0.147 225);
+    --selected: oklch(0.8 0.147 225 / 0.14);
+    --mark-wash: oklch(0.8 0.147 225 / 0.18);
+    --mark-line: oklch(0.8 0.147 225 / 0.7);
+    --mark-edge: oklch(0.786 0.05 234.8);
+    --signal: oklch(0.74 0.184 305);
+  }
+
+  :root.dark[data-palette='cobalt'],
+  .dark [data-palette='cobalt'] {
+    --mark: oklch(0.815 0.101 268);
+    --ring: oklch(0.815 0.101 268);
+    --sidebar-ring: oklch(0.815 0.101 268);
+    --selected: oklch(0.815 0.101 268 / 0.14);
+    --mark-wash: oklch(0.815 0.101 268 / 0.18);
+    --mark-line: oklch(0.815 0.101 268 / 0.7);
+    --mark-edge: oklch(0.79 0.04 272.1);
+    --signal: oklch(0.8 0.127 195);
+  }
+}

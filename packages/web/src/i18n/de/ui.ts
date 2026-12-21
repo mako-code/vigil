@@ -1,0 +1,32 @@
+/** ui: German (docs/i18n/GLOSSARY.de.md); every key of en/ui.ts. */
+import type en from '../en/ui';
+
+export default {
+  'ui.actions': "Aktionen",
+  'ui.kvAdd': "Variable hinzufügen",
+  'ui.kvCantMove': "{label} lässt sich nicht weiter verschieben",
+  'ui.kvDuplicate': "{key} ist in den Zeilen {rows} gesetzt. Benenne eine um oder entferne sie.",
+  'ui.kvFilled': "{n} Zeilen ausgefüllt",
+  'ui.kvHide': "Wert von {label} verbergen",
+  'ui.kvKey': "Schlüssel",
+  'ui.kvMalformed': "Der Schlüssel darf nicht leer sein.",
+  'ui.kvMalformedEnv': "„{key}“ ist kein gültiger Variablenname. Erlaubt sind Buchstaben, Ziffern und _, am Anfang ein Buchstabe oder _.",
+  'ui.kvMalformedHeader': "„{key}“ ist kein gültiger Header-Name. Erlaubt sind Buchstaben, Ziffern und Bindestriche, keine Leerzeichen.",
+  'ui.kvMalformedLabel': "„{key}“ ist kein gültiger Label-Schlüssel. Erlaubt sind Buchstaben, Ziffern, - _ . und /, am Anfang und Ende ein Buchstabe oder eine Ziffer.",
+  'ui.kvMissing': "Dieser Wert hat keinen Schlüssel. Gib einen ein oder entferne die Zeile.",
+  'ui.kvMoved': "{label} an Position {n} von {count} verschoben",
+  'ui.kvRemoved': "{label} entfernt",
+  'ui.kvReorder': "{label} verschieben",
+  'ui.kvReveal': "Wert von {label} anzeigen",
+  'ui.kvRow': "Zeile {n}",
+  'ui.kvUseFix': "{key} verwenden",
+  'ui.kvValue': "Wert",
+  'ui.kvValuePlaceholder': "Wert",
+  'ui.moreColumnsLeft': "Weitere Spalten links",
+  'ui.moreColumnsRight': "Weitere Spalten rechts",
+  'ui.moreLeft': "Weiter links",
+  'ui.moreRight': "Weiter rechts",
+  'ui.nextPage': "Nächste Seite",
+  'ui.pageN': "Seite {n}",
+  'ui.previousPage': "Vorherige Seite",
+} satisfies Partial<Record<keyof typeof en, string>>;

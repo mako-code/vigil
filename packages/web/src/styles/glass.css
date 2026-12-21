@@ -1,0 +1,33 @@
+/*
+ * Translucent surfaces (Your account › Appearance, theme.ts `glass`, `data-vigil-glass` on <html>): the page's cards and
+ * the top bar let the night sky through, frosted. Built on Etro's glass material: --etro-glass-tint (0.72 normally) and
+ * --etro-glass-blur (18px), which Etro itself turns to 1 and 0px when the device asks for less transparency or more
+ * contrast, or forces its colours, so every value here is derived from them and turns solid with them:
+ * - the fill: 1 − (1 − tint) × 0.55 of the card's colour (about 85% at rest, whole when solid). Mostly solid on
+ *   purpose: while a page arrives (an ancestor moving or fading), the browser draws no backdrop blur, and a thinner fill
+ *   would let the chart through sharp for those frames before the blur came back;
+ * - the blur: 0.6 of Etro's, soft enough that the chart's rings and brighter stars still show as shapes;
+ * No sheen and no lit edge: plain frosted glass, its border the card's own hairline.
+ * A card inside a card is not frosted twice: it only lets its parent through. Dialogs, menus and popovers keep their own
+ * material.
+ */
+:root[data-vigil-glass] {
+  --vigil-glass-fill: calc((1 - (1 - var(--etro-glass-tint)) * 0.55) * 100%);
+  --vigil-glass-blur: calc(var(--etro-glass-blur) * 0.6);
+}
+:root[data-vigil-glass] [data-slot='card'] {
+  background-color: color-mix(in oklab, var(--card) var(--vigil-glass-fill), transparent);
+  -webkit-backdrop-filter: blur(var(--vigil-glass-blur)) saturate(1.5);
+  backdrop-filter: blur(var(--vigil-glass-blur)) saturate(1.5);
+  border-color: color-mix(in oklab, var(--foreground) 10%, transparent);
+}
+:root[data-vigil-glass] [data-slot='card'] [data-slot='card'] {
+  background-color: color-mix(in oklab, var(--card) 60%, transparent);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+:root[data-vigil-glass] [data-slot='top-bar'] {
+  background-color: color-mix(in oklab, var(--background) var(--vigil-glass-fill), transparent);
+  -webkit-backdrop-filter: blur(var(--vigil-glass-blur)) saturate(1.5);
+  backdrop-filter: blur(var(--vigil-glass-blur)) saturate(1.5);
+}

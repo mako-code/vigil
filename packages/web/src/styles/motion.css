@@ -1,0 +1,60 @@
+/*
+ * Vigil's own motion, on Etro's tokens (--etro-dur-*, --etro-spring-*, --etro-travel-*: their reduced forms are Etro's
+ * too, under prefers-reduced-motion and data-paradigm="reduced"). Every other motion is an Etro item's own.
+ *
+ *   a page change    no motion: the new page, its header and every card, is there at once (a page never fades or
+ *                    rises in: the cards are never gone for a moment)
+ *   vigil-morph      a row growing into its page's header (lib/router `show`, a view transition named vigil-morph):
+ *                    the group travels on the present spring; the rest of the window changes at once
+ *   [data-tab-body]  a page's tab body slides up a few px when its tab changes (keyed by the tab, so it mounts anew),
+ *                    in sight the whole time (no fade); the first tab a page opens on is "still"
+ */
+
+@keyframes vigil-rise {
+  from {
+    translate: 0 var(--etro-travel-md);
+  }
+}
+
+[data-tab-body]:where(:not([data-tab-body='still'])) {
+  animation: vigil-rise var(--etro-dur-reveal) var(--etro-spring-reveal) both;
+}
+
+::view-transition-group(vigil-morph) {
+  animation-duration: var(--etro-dur-present);
+  animation-timing-function: var(--etro-spring-present);
+}
+::view-transition-old(vigil-morph),
+::view-transition-new(vigil-morph) {
+  animation-duration: var(--etro-dur-present);
+  height: 100%;
+  object-fit: none;
+  object-position: left top;
+}
+/*
+ * the rest of the window is the new page at once: two pages are never on screen together. Only in a morph (lib/router
+ * marks <html> while one plays): Etro's own view transitions (a colour pair or the theme, from the control pressed)
+ * draw the new page over the old one, which must stay in sight around it.
+ */
+:root[data-vigil-morph]::view-transition-old(root) {
+  animation: none;
+  display: none;
+}
+:root[data-vigil-morph]::view-transition-new(root) {
+  animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-tab-body] {
+    animation: none;
+  }
+}
+:root[data-paradigm='reduced'] [data-tab-body] {
+  animation: none;
+}
+
+/* PageShell measures the desktop dock before switching layouts. On a phone or tablet the dock was never
+ * visible, so the first frame should already fill its width. Desktop sidebar toggles keep their glide. */
+[data-slot='page-shell']:is([data-mode='phone'], [data-mode='tablet']) > [data-slot='page-shell-main'] {
+  transform: none !important;
+}

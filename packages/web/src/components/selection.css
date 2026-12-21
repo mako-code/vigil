@@ -1,0 +1,26 @@
+/* Each Etro chip occupies one motion wrapper. Keep the final text input in both modes. */
+[data-slot='selection-field'][data-many] {
+  [data-slot='multi-select-chips'] {
+    max-block-size: calc(30 * var(--spacing));
+    overflow: auto;
+    overscroll-behavior: contain;
+  }
+
+  &:not(:focus-within, :has(input:disabled, input[aria-expanded='true'])) {
+    [data-slot='multi-select-input-group'] {
+      padding-inline-end: calc(13 * var(--spacing));
+    }
+
+    [data-slot='multi-select-chips'] > :has(> input) {
+      min-inline-size: 0;
+    }
+
+    [data-slot='multi-select-chips'] > :nth-child(n + 3):has(> [data-slot='multi-select-chip']) {
+      display: none;
+    }
+
+    [data-slot='selection-count'] {
+      display: inline-flex;
+    }
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "$schema": "https://unpkg.com/knip@6/schema.json",
+  "include": ["files", "exports", "nsExports", "types", "nsTypes", "enumMembers", "duplicates", "unlisted", "unresolved"],
+  "includeEntryExports": true,
+  "ignore": ["scripts/**", "e2e/**", "docs/site/**", "packages/client/**", "packages/web/src/etro/**"],
+  "workspaces": {
+    ".": {
+      "entry": ["scripts/**/*.{mjs,mts,ts}", "e2e/**/*.{mjs,ts}"],
+      "project": []
+    },
+    "packages/shared": {
+      "entry": ["src/node/*.ts", "test/**/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/core": {
+      "entry": ["src/main.ts", "test/**/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/cli": {
+      "entry": ["build.mjs", "test/**/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/client": {
+      "entry": ["test/**/*.ts"],
+      "project": ["src/**/*.ts", "test/**/*.ts"]
+    },
+    "packages/web": {
+      "entry": [
+        "src/main.tsx",
+        "src/own/share/main.tsx",
+        "src/own/github-app/main.tsx",
+        "vite.config.ts",
+        "test/**/*.ts",
+        "pwa/*.{mjs,js}",
+        "public/*.js",
+        "own-public/*.js",
+        "*.mjs"
+      ],
+      "project": ["src/**/*.{ts,tsx}", "!src/etro/**", "test/**/*.ts"],
+      "vite": { "config": ["vite.config.ts", "vite.own.config.ts"] }
+    },
+    "docs/site": {
+      "entry": ["scripts/*.mjs", ".vitepress/config.mts", ".vitepress/theme/**/*.{ts,mts,vue}"],
+      "project": []
+    }
+  }
+}

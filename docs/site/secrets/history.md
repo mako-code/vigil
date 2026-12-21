@@ -1,0 +1,75 @@
+---
+title: History
+---
+
+# History
+
+Every time a value is set or removed, Vigil writes a **version**. Nothing is overwritten. Rolling back, undoing and restoring all write new versions, so the history only grows.
+
+## Versions
+
+```sh
+vigil secrets history DB_PASSWORD --env production
+```
+
+```txt
+ENVIRONMENT  VERSION  WHEN                  BY     DIGEST
+production   3        25/11/2026, 14:02:11  ana    9f3a1c0d22e4  current
+production   2        18/11/2026, 09:40:57  ben    41bb07c9a310
+production   1        02/11/2026, 16:21:30  ana    9f3a1c0d22e4
+```
+
+The **digest** tells two versions apart without opening them. Versions 1 and 3 above hold the same value. A digest says nothing about the value, and the same value under two names has two digests.
+
+`DiffSecretVersions` compares two versions by digest. With `values: true` and Reveal it returns both values, and that is recorded as a read.
+
+In the app, open the secret and its **History** tab, then choose the environment. Each version shows its number, its digest, **Current** for the one in use, and who wrote it when. **Compare** on an older version puts it beside the current one and says **The same value** or **A different value**. **Show both values** reads the two values, and that read is recorded.
+
+## Roll one secret back
+
+```sh
+vigil secrets rollback DB_PASSWORD --to 2 --env production
+```
+
+The value of version 2 becomes version 4. In the app, **Roll back** on that version does the same. It asks first, and in a protected environment the new version waits for approval.
+
+## Changes
+
+One `SetSecrets` call, one import or one blueprint run is a **change**: everything it set and removed, who did it, when, and a comment if you gave one. Each change is also an event in the [audit log](/security/audit-log) with the names it touched: `secret.changed` (`variable.changed` when it touched plain values only), or `secret.rolled_back` and `secret.rotated` for those.
+
+```sh
+vigil read ListSecretChanges '{"env": "production"}'
+vigil write RevertSecretChange '{"id": "…"}'
+```
+
+`RevertSecretChange` undoes one change: every value it wrote goes back to what it was before.
+
+In the app, an environment's **Changes** tab lists every change made there, newest first. Each is named by its comment; a rollback, a revert or a restore you gave no comment says what it did instead ("Back to version 2", "Reverts the change of 1 Dec 2026, 09:00", "Back to the snapshot “before the migration”"), in your language, and any other change by the names it touched. Press a change to see the names it touched, each with its versions and digest. **Revert** undoes it after asking first.
+
+In the API, such a change has an empty `comment` and a `note` that says what it did: `{"code": "rollback", "version": 2}`, `{"code": "revert", "of": <the reverted change's time>}` or `{"code": "restore", "at": <the moment>, "snapshot": "<its label>"}`. A change in an environment that was deleted since has an empty `env_name`.
+
+## An environment at a moment
+
+You can see what an environment held at any past moment and put it back.
+
+```sh
+# label now, before a risky change
+vigil write CreateSecretSnapshot '{"env": "production", "label": "before the migration"}'
+
+# later: what would going back do?
+vigil read PreviewEnvironmentAt '{"env": "production", "snapshot": "…"}'
+vigil write RestoreEnvironment '{"env": "production", "snapshot": "…"}'
+```
+
+A **snapshot** is a label for a moment. You do not need one: `PreviewEnvironmentAt` and `RestoreEnvironment` also take `ts`, a time in milliseconds.
+
+The preview lists each name with what going back would do: set it again because it was removed or changed, or remove it because it was added since. A restore is one change. It needs Manage on every name it touches.
+
+In the app, **Take a snapshot** on the environment's page asks for a label, such as "Before the payment provider switch". On the **Snapshots** tab, **Restore…** first shows the preview: each name, from which version to which, and the two digests, never a value. **Restore** then writes it as one change. In a protected environment the button says **Ask to restore**. The bin beside a snapshot removes only its label, after asking first: every version stays, and you can still restore to that time.
+
+A secret you deleted comes back with its history when you restore to a moment it existed.
+
+## Related
+
+- [Protected environments](./approvals): a rollback or a restore there waits like any change
+- [API: history](/reference/api/security#secret-history-and-waiting-changes)

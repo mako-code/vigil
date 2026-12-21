@@ -1,0 +1,204 @@
+/*
+ * The night sky (StarChart.tsx): a star chart at a whisper under the pages. No colour of its own: every value is a mix
+ * of Etro's tokens (the foreground's ink, the page's ground). Weight, lightest first: the plate's lines, the stars. Its
+ * times are counted in Etro's lap (--etro-dur-lap); its curves are Etro's springs, but for the turn, which is even.
+ */
+
+/* light: printed on paper, in the foreground's graphite ink; dark points on paper read smaller: a touch larger */
+.sky {
+  --sky-line: color-mix(in oklab, var(--foreground) 7%, transparent);
+  --sky-ecl: color-mix(in oklab, var(--foreground) 12%, transparent);
+  --sky-star: color-mix(in oklab, var(--foreground) 68%, transparent);
+  --sky-star-3: color-mix(in oklab, var(--foreground) 54%, transparent);
+  --sky-star-4: color-mix(in oklab, var(--foreground) 44%, transparent);
+  --sky-star-5: color-mix(in oklab, var(--foreground) 34%, transparent);
+  --sky-grow: 1.15;
+}
+/* dark: pale points on the deep ground */
+.dark .sky {
+  --sky-line: color-mix(in oklab, var(--foreground) 5%, transparent);
+  --sky-ecl: color-mix(in oklab, var(--foreground) 9%, transparent);
+  --sky-star: color-mix(in oklab, var(--foreground) 62%, transparent);
+  --sky-star-3: color-mix(in oklab, var(--foreground) 46%, transparent);
+  --sky-star-4: color-mix(in oklab, var(--foreground) 36%, transparent);
+  --sky-star-5: color-mix(in oklab, var(--foreground) 28%, transparent);
+  --sky-grow: 1;
+}
+
+/* the layer: fills the page's pane under the top bar and the page (both come after it, so they draw over it) */
+.sky {
+  --sky-lap: var(--etro-dur-lap);
+  --sky-paper: var(--background);
+  /* how much of the page's ground lies over the chart under the page's content (the header band is clear) */
+  --sky-under: color-mix(in oklab, var(--background) 36%, transparent);
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  user-select: none;
+  contain: strict;
+  opacity: 0;
+  transition: opacity var(--etro-dur-reveal) var(--etro-spring-reveal);
+}
+.sky[data-lit] {
+  opacity: 1;
+}
+.sky-rest {
+  position: absolute;
+  inset: 0;
+}
+
+/* a point at the pole: what is drawn about it is placed from there */
+.sky-pole {
+  position: absolute;
+  left: calc(100% + var(--sky-px));
+  top: var(--sky-py);
+  width: 0;
+  height: 0;
+}
+.sky-svg {
+  position: absolute;
+  overflow: visible;
+  fill: none;
+}
+/* centred (the sign-in page, or the window by choice): the pole in the middle, the plate scaled to cover the layer; the
+   stars' strokes are divided by the scale so they keep their size, and the plate's lines keep their hairline */
+.sky[data-place='center'] .sky-rest {
+  scale: var(--sky-scale, 1);
+  transform-origin: 50% 50%;
+}
+.sky[data-place='center'] .sky-pole {
+  left: 50%;
+  top: 50%;
+}
+/* strokes divided by the scale (not vector-effect: a non-scaling stroke is drawn again on every frame of the turn) */
+.sky[data-place='center'] .sky-m {
+  stroke-width: calc(var(--sky-d) * var(--sky-grow) / var(--sky-scale, 1));
+}
+.sky[data-place='center'] :is(.sky-line, .sky-ecl) {
+  stroke-width: calc(0.75 / var(--sky-scale, 1));
+}
+.sky[data-place='center'] .sky-tw {
+  scale: calc(1 / var(--sky-scale, 1));
+}
+
+/* a depth leans from the pointer by its share of the lean, eased */
+.sky-lean {
+  translate: calc(var(--sky-mx, 0) * var(--sky-lean, 0px)) calc(var(--sky-my, 0) * var(--sky-lean, 0px));
+  transition: translate calc(var(--etro-dur-drift) * 4) var(--etro-spring-drift);
+}
+/* and its stars turn about the pole: the only layers that move for long, so the compositor keeps them */
+.sky-turn {
+  left: 0;
+  top: 0;
+  will-change: transform;
+  animation: sky-turn var(--sky-turn) linear var(--sky-phase) infinite;
+}
+@keyframes sky-turn {
+  from {
+    rotate: 0deg;
+  }
+  to {
+    rotate: 360deg;
+  }
+}
+
+/* the plate, at a whisper */
+.sky-paper {
+  fill: var(--sky-paper);
+}
+.sky-line {
+  stroke: var(--sky-line);
+  stroke-width: 0.75;
+}
+.sky-ecl {
+  stroke: var(--sky-ecl);
+  stroke-width: 0.75;
+  stroke-dasharray: 4 5;
+}
+
+/* the stars: points that shrink and pale with magnitude */
+.sky-m {
+  stroke: var(--sky-star);
+  stroke-width: calc(var(--sky-d) * var(--sky-grow));
+  stroke-linecap: round;
+}
+.sky-m3 {
+  stroke: var(--sky-star-3);
+}
+.sky-m4 {
+  stroke: var(--sky-star-4);
+}
+.sky-m5 {
+  stroke: var(--sky-star-5);
+}
+/* a few stars breathe, out of step, over many seconds */
+.sky-tw {
+  position: absolute;
+  border-radius: 50%;
+  background: var(--sky-star);
+  animation: sky-breathe var(--sky-dur) var(--etro-spring-drift) var(--sky-delay) infinite alternate;
+}
+@keyframes sky-breathe {
+  from {
+    opacity: 0.2;
+  }
+  to {
+    opacity: 1;
+  }
+}
+/* the tab is hidden: the loops sleep */
+.sky[data-asleep] :is(.sky-turn, .sky-tw) {
+  animation-play-state: paused;
+}
+
+/* the veil: clear over the header band, then the page's ground eases in over the chart and holds under content */
+.sky-fade,
+.sky-veil,
+.sky-dim {
+  position: absolute;
+  inset: 0;
+}
+.sky-fade {
+  top: 104px;
+  height: 112px;
+  bottom: auto;
+  background: linear-gradient(to bottom, transparent, var(--sky-under));
+}
+.sky-veil {
+  top: 216px;
+  background: var(--sky-under);
+}
+/* a resource's page or a dense one lays a little more of the ground over the whole chart */
+.sky-dim {
+  background: var(--background);
+  transition: opacity var(--etro-dur-slow) var(--etro-spring-settle);
+}
+
+/* Reduce motion (the system's, or Etro's reduced paradigm): the sky holds still at its hour; nothing leans or breathes;
+   it dims at once */
+@media (prefers-reduced-motion: reduce) {
+  .sky-turn {
+    animation: none;
+    rotate: var(--sky-a0);
+  }
+  :is(.sky-tw, .sky-lean, .sky-dim) {
+    animation: none;
+    transition: none;
+  }
+  .sky-lean {
+    translate: none;
+  }
+}
+:root[data-paradigm='reduced'] .sky-turn {
+  animation: none;
+  rotate: var(--sky-a0);
+}
+:root[data-paradigm='reduced'] :is(.sky-tw, .sky-lean, .sky-dim) {
+  animation: none;
+  transition: none;
+}
+:root[data-paradigm='reduced'] .sky-lean {
+  translate: none;
+}

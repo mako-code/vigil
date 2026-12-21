@@ -1,0 +1,86 @@
+---
+title: Verify and roll back
+---
+
+# Verify and roll back
+
+`docker compose up` finishing is not the same as your app running. A container can start and crash a second later, sit in a restart loop, or come up unhealthy. So a Vigil deploy does not count until what it started has stayed up, and when it has not, Vigil can put the last good release back in the same run.
+
+## Verify
+
+After compose up (or `docker stack deploy` on a swarm), the agent watches what the deploy started, for **Watch for** seconds under **After deploy** (`verify_s`: 20 by default, at most 900):
+
+| It sees | Then |
+|---|---|
+| a container restarting, or restarted since the watch began | the deploy fails at once |
+| a container that exited with an error | the deploy fails at once |
+| a container whose health check says unhealthy | the deploy fails at once |
+| a container still starting, or its health check pending | it waits |
+| a one-shot container that exited 0 (a migration) | it passes |
+| a container running for 5 seconds without a restart (healthy, where it has a health check) | it passes |
+
+The watch ends early once everything has settled. The run's log has a **Verify** stage that says what it saw:
+
+```txt
+▸ Verify
+app: running, healthy (6 s)
+worker: running (5 s)
+migrate: exited 0
+Up after 7 s.
+```
+
+Set **Watch for** to 0 to skip the watch. Services you list in **Ignore services** are left out of it.
+
+### A health address
+
+Give the app a **Health URL** (`health_url`) and, once the containers have settled, the agent asks it from the server itself until it answers with a status in **Answers that pass** (`health_expect`: `200-399` by default; `200,204` and `2xx` work too) or the window ends. Because the server asks, `http://localhost:8080/health` reaches a port published only on the server.
+
+```yaml
+kind: App
+name: web
+config:
+  verify_s: 60
+  health_url: http://localhost:8080/health
+  health_expect: "200"
+```
+
+## Rolling back on failure
+
+With **Roll back when it fails** (`rollback_on_failure`) on, a deploy that fails Verify puts the previous release back in the same run:
+
+- **An app** deploys its last good release again: the files, images and environment of the last deploy that passed. An image app goes back to the image it ran then.
+- **A swarm** service rolls back by itself (`failure_action: rollback`).
+
+The run stays failed (what you asked for did not happen) and says it rolled back. An [AppDeployFailed alert](/observability/alerts#alert-types) opens until the next good deploy.
+
+It is on by default.
+
+## Rolling back by hand
+
+Every deploy is kept. An app's **Runs** tab lists its earlier deploys with the commit, files or image each used. **Roll back** on one deploys it again. `vigil app rollback` goes back to the last successful deploy before the current one that ran something else, or to the one you name, and waits for the result:
+
+::: code-group
+
+```sh [CLI]
+vigil app rollback web
+vigil app rollback web --to 7c1e0a5b2d9f4e8a1b3c6d0e   # an id from ListAppDeployHistory
+```
+
+```sh [API]
+curl -X POST https://vigil.example.com/api/v1/RollbackApp \
+  -H "X-Api-Key: $VIGIL_API_KEY" -H "X-Api-Secret: $VIGIL_API_SECRET" \
+  -H 'content-type: application/json' \
+  -d '{"app": "web", "history_id": "…"}'
+```
+
+:::
+
+::: info Who may roll back to what
+A release carries who saved the config it ran. Vigil rolls back to it, by hand or by itself, only when that person is an admin, Vigil itself, or you still hold **Attach** on the server. Someone whose access was taken away cannot have their old config come back through a rollback.
+:::
+
+## Related
+
+- [Uptime and certificate checks](/observability/checks): keep asking after the deploy.
+- [When to deploy](./webhooks#when-to-deploy)
+- [Rollback and promote from CI](/cicd/rollback-promote)
