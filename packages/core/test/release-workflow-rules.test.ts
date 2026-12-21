@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { parse } from 'yaml';
 import { checkRelease } from '../../../scripts/release-guard.mts';
 import { workflowProblems } from '../../../scripts/supply-chain.mjs';
 
@@ -84,6 +85,22 @@ test('the workflows of this checkout pass every rule', () => {
   assert.match(release, /gh release create[^\n]*\.mjs\.sigstore\.json[^\n]* vigil-agent-"\$VERSION"-\* /);
   assert.ok(release.includes('for platform in linux-amd64 linux-arm64 darwin-arm64; do'));
   assert.ok(release.includes('test -s "vigil-agent-$VERSION-$platform.sigstore.json"'));
+});
+
+test('native Compose verification blocks image publication and the GitHub release', () => {
+  const jobs = parse(readFileSync(join(ROOT, '.github/workflows/release.yml'), 'utf8')).jobs;
+  const gate = jobs.install;
+  assert.equal(gate['runs-on'], 'ubuntu-24.04');
+  assert.equal(gate.needs, 'verify');
+  assert.equal(gate.environment, undefined);
+  assert.equal(gate['continue-on-error'], undefined);
+  const check = gate.steps.find((step: { run?: string }) => step.run?.startsWith('bash scripts/verify-install.sh '));
+  assert.ok(check);
+  assert.equal(check.if, undefined);
+  assert.equal(check['continue-on-error'], undefined);
+  assert.ok(jobs.images.needs.includes('install'));
+  assert.ok(jobs.release.needs.includes('images'));
+  for (const job of [gate, jobs.images, jobs.release]) assert.equal(job.if, undefined);
 });
 
 test('the public release requires reviewers and permits only version tags', async () => {

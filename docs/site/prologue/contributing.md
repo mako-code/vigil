@@ -128,22 +128,23 @@ inside Core or through a separate browser test are outside this report.
 
 ## Running CI locally
 
-CI runs on GitHub for every push and pull request (`.github/workflows/ci.yml`). `npm run ci` runs the same workflow on your own machine, before you push: every job's steps, in the same order, with the same commands. It needs Node 26 and the sandboxed Docker from [Running it](#running-it) answering on `tcp://127.0.0.1:23750`; it never starts, stops or restarts that Docker.
+CI runs on GitHub for every push and pull request (`.github/workflows/ci.yml`). `npm run ci` runs the workflow locally before you push. It marks the Cosign installer and native AMD64 install and upgrade check as skipped. These require a disposable GitHub runner because the shipped Compose file uses the host Docker socket and `/var/lib/vigil`. It needs Node 26 and the sandboxed Docker from [Running it](#running-it) answering on `tcp://127.0.0.1:23750`; it never starts, stops or restarts that Docker.
 
 ```sh
 npm run ci                          # every job on the commit you have checked out (HEAD)
-npm run ci -- --job checks          # one job: checks, suite or images (repeat the flag for two)
+npm run ci -- --job checks          # one job: checks, suite, go or images (repeat the flag for two)
 npm run ci -- --ref origin/main     # another commit: a branch, a tag or a hash
 npm run ci -- --check               # only check that the runner knows every step of ci.yml
 npm run ci -- --keep                # leave the checkout in place afterwards
 ```
 
-The commit is checked out into a fresh temporary git worktree, so edits you have not committed never change the result. `npm ci` runs there once, and the worktree is removed at the end. The three jobs:
+The commit is checked out into a fresh temporary git worktree, so edits you have not committed never change the result. `npm ci` runs there once, and the worktree is removed at the end. The four jobs:
 
 | Job | What runs |
 |---|---|
 | `checks` | type checks of every package, `scripts/features.mjs`, the deploy Action's CLI against `packages/cli`, the runner's own check, `scripts/supply-chain.mjs`, `npm audit`, the motion lint, the unused CSS and export checks, `scripts/i18n-check.mjs`, the web build and its download budget, `docs:check` and `docs:build` |
 | `suite` | the sandboxed Docker's networks counted (`scripts/dind-networks.mjs`), the suite's images put in it, then `npm test` against it (its log is shown when the suite fails) |
+| `go` | Go module verification, vet, tests, static analysis, vulnerability checks and cross-platform agent builds |
 | `images` | Core's, the agent's and the CLI's images built in the sandboxed Docker, then Core and the agent started there until healthy, Core's app and docs fetched; the containers (`lci-core-<sha>`, `lci-agent-<sha>`, Core on the Docker's port 9380, or `VIGIL_CI_PORT`) and images are removed afterwards |
 
 Each finished step prints one line. The report goes to `.reports/ci/<short sha>.md` (not committed): every step with its command, result and duration, and the end of its output when it failed; the full output of every step stays in the log directory the report names. The command exits with 1 when a step failed, and with 2 when `ci.yml` has a step the runner does not know (or the other way round): change the step table in `scripts/ci-local.mjs` together with `ci.yml`.
@@ -165,6 +166,10 @@ Run `npm run release -- --check-files` to check the Git index before you prepare
 Run `npm run release -- 1.0.1 --dry-run` to preview a version change. An unknown option or a second version stops the command before it changes files.
 
 `npm run release -- 1.0.1` sets the version everywhere, commits and tags it; pushing the tag runs the Release workflow (`.github/workflows/release.yml`), which publishes the images to GHCR and makes the GitHub release. It signs the images, the CLI file and the agent's files with the project's key (`cosign.pub` is its public half).
+
+Before anything is published, a native Linux AMD64 runner builds Core from the tag and starts it with the shipped `compose.yaml`. It checks a clean install, then creates accounts on the latest stable GitHub release and upgrades that installation to the candidate. The runner verifies the previous image’s signature and runs it by digest. Both paths check sign-in, the embedded agent through terminal commands, the web app and the docs. The upgrade must preserve the rotated admin password and both account IDs.
+
+If the baseline cannot be verified or either path fails, the image and GitHub release jobs stay blocked. Check **Native AMD64 install and upgrade** in the release run. The **Images build and start** CI job runs the same script before merge. The publication job builds the multi-platform images separately, so still verify the published digests after release.
 
 A release is protected three ways. The publishing workflow refuses a private repository and checks the release environment before signing.
 
