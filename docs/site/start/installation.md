@@ -69,7 +69,7 @@ Open `http://localhost:8460`. The sign-in page says where that file is; sign in 
 
 ### Pin a version
 
-`latest` follows every release. To upgrade only when you choose, pin a version with `VIGIL_IMAGE`: `1.1` follows that line's fixes, `1.1.1` stays put.
+`latest` follows every release. To upgrade only when you choose, pin a version with `VIGIL_IMAGE`: `1.1` follows that line's fixes, `1.1.2` stays put.
 
 ```sh
 VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1 docker compose up -d
@@ -80,8 +80,8 @@ A tag is what the registry says it is on the day you pull. A digest names the im
 Each release is signed with cosign and the project's key by the release workflow. Its public key is `cosign.pub` at the root of the repository. To check an image before you run it, with that file beside you:
 
 ```sh
-cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.1
-docker buildx imagetools inspect ghcr.io/mako-code/vigil-core:1.1.1 --format '{{ json .SBOM }}'        # its SBOM
+cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.2
+docker buildx imagetools inspect ghcr.io/mako-code/vigil-core:1.1.2 --format '{{ json .SBOM }}'        # its SBOM
 ```
 
 The signatures are not in a public transparency log, so the check skips it (`--insecure-ignore-tlog=true`); the key is what proves the image came from the release workflow. Each image also carries an SBOM and a provenance attestation.

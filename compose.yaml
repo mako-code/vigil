@@ -6,8 +6,8 @@
 #                            at once and the file is deleted. Nobody can claim a fresh install by opening it first.
 #
 # The published image, linux/amd64 and linux/arm64. Pin a version for upgrades you choose (VIGIL_IMAGE=
-# ghcr.io/mako-code/vigil-core:1.1 follows 1.1's fixes; :1.1.1 stays put). Built from this checkout instead:
-#   docker build --build-arg VERSION=1.1.1 -t vigil-core . && VIGIL_IMAGE=vigil-core docker compose up -d
+# ghcr.io/mako-code/vigil-core:1.1 follows 1.1's fixes; :1.1.2 stays put). Built from this checkout instead:
+#   docker build --build-arg VERSION=1.1.2 -t vigil-core . && VIGIL_IMAGE=vigil-core docker compose up -d
 services:
   vigil:
     image: ${VIGIL_IMAGE:-ghcr.io/mako-code/vigil-core:latest}
