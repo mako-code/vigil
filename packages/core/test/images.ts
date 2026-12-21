@@ -39,6 +39,9 @@ export const IMAGES: readonly string[] = [
  * IMAGES.
  */
 export const NAMED_ONLY: Readonly<Record<string, string>> = {
+  'nginx:1.30': "a release's image in a page's logic (web app-release), never run",
+  'redis:8': "a release's image in a page's logic (web app-release), never run",
+  'acme/api:main': "a release's image in a page's logic (web app-release), never run",
   v9: 'an image a person without Write may not choose (ci-bodies-templates-channels), refused before any pull',
   'app:0': "a compose file's images planned for an app deploy (cicd-unit), never run",
   'app:1': "a compose file's images planned for an app deploy (cicd-unit), never run",

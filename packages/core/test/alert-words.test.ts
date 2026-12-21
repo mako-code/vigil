@@ -116,3 +116,20 @@ test("the same words in German: Vigil's sentence translated, Docker's own text k
     'compose.yaml Zeile 4: did not find expected key',
   );
 });
+
+test('a failed step of Vigil’s own is said whole in German, its error as it was; Docker without compose in both', () => {
+  const de = (t: string) => whatWentWrong(t, {}, 'de').words;
+  assert.equal(
+    de('Verify failed: web exited with code 3, 0 s after the deploy'),
+    '„Verify“ fehlgeschlagen: web hat sich mit Code 3 beendet, 0 s nach dem Deploy',
+  );
+  assert.equal(
+    de('Verify failed: web is restarting (exit code 1, restarted 2 times), 4 s after the deploy'),
+    '„Verify“ fehlgeschlagen: web startet immer wieder neu (Exit-Code 1), 4 s nach dem Deploy',
+  );
+  assert.equal(de('Pre deploy failed: no such migration'), '„Pre deploy“ fehlgeschlagen: no such migration');
+  assert.equal(de('Pre deploy failed'), '„Pre deploy“ fehlgeschlagen');
+  const missing = "Pull images failed: unknown shorthand flag: 'p' in -p\n\nUsage:  docker [OPTIONS] COMMAND";
+  assert.match(whatWentWrong(missing, { server: 'edge' }).words, /Compose plugin is not installed on edge/);
+  assert.match(de(missing), /Docker-Compose-Plugin/);
+});
