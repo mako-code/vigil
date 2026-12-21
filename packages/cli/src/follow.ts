@@ -35,8 +35,15 @@ function transcript(output: Output) {
     snapshot(run: Run) {
       for (const [index, log] of run.logs.entries()) {
         const stage = at(index, log.stage, log.command);
-        append(stage, 'out', log.stdout, 0);
-        append(stage, 'err', log.stderr, 0);
+        for (const [stream, text] of [
+          ['out', log.stdout],
+          ['err', log.stderr],
+        ] as const) {
+          const from = log.cut?.[stream] ?? 0;
+          // Core kept only the end, and what is missing was never seen here: go on from what there is
+          if (from > stage[stream]) stage[stream] = from;
+          append(stage, stream, text, from);
+        }
       }
     },
     event(event: RunLogEvent) {

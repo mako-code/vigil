@@ -30,6 +30,8 @@ async function follow(t: TestContext, read: (n: number, res: ServerResponse, soc
   const server = createServer((req, res) => {
     res.setHeader('content-type', 'application/json');
     if (req.url === '/api/v1/Sleep') return res.end(JSON.stringify({ id: 'one' }));
+    // a Core that does not describe its calls: the params go to it as they are
+    if (req.url === '/openapi.json') return res.writeHead(404).end('{}');
     assert.equal(req.url, '/api/v1/GetRun');
     read(++calls, res, socket);
   });
