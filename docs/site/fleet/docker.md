@@ -14,8 +14,10 @@ Check the server count before treating an empty inventory as complete. For examp
 
 Point at a row for **Start** or **Restart** and a shell in it; its **⋮** holds the rest: **Stop…** (it asks first), **Logs**, **Shell** and **Inspect**. **New container** makes one from an image on a server you manage. A server's **Containers** tab shows the same list for that server alone. What you see in a row follows your permission on the container's server: without Operate there is no Start or Stop, without **Terminal** no shell.
 
-![Containers waiting for edge-west, with a link to its connection settings](/shots/containers-light.jpg){.shot-light}
-![Containers waiting for edge-west, with a link to its connection settings](/shots/containers-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/containers-dark.jpg">
+  <img src="../public/shots/containers-light.jpg" alt="Containers waiting for edge-west, with a link to its connection settings">
+</picture>
 
 A container's page has its **Overview** (its latest log lines and mounts beside its load, the container's details, such as its image, ports and **Restart policy**, and what it belongs to), its **Logs** (followed live, searchable, and **Download** as a `.log` file), **Inspect** (its `docker inspect` with secrets hidden), its **Processes** and a **Shell**. The header says how long it has been up and how often it restarted, with **Stop** or **Start**, **Restart** and its **⋮**: **Pause**, the shell on a page of its own, **Attach to its main process**, **Adopt as an app…** (for one no app owns), **Save as an image…**, and **Destroy container** last. Stop and Destroy ask first. A link to a container by its id (`/containers/<server>/<id>`) opens it under its name.
 

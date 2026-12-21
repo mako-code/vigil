@@ -16,8 +16,10 @@ Open Vigil in a browser. On a fresh Core the sign-in page asks you to sign in as
 docker compose exec vigil cat /var/lib/vigil/initial-admin-password
 ```
 
-![Sign in with a password or passkey, with Can’t sign in? below the sign-in methods](/shots/sign-in-light.jpg){.shot-light}
-![Sign in with a password or passkey, with Can’t sign in? below the sign-in methods](/shots/sign-in-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/sign-in-dark.jpg">
+  <img src="../public/shots/sign-in-light.jpg" alt="Sign in with a password or passkey, with Can’t sign in? below the sign-in methods">
+</picture>
 
 If you forget your password, open **Can’t sign in?** to see your sign-in options and how to [recover access](/security/users#locked-out).
 
@@ -25,8 +27,10 @@ Above the form is your Core's name, or your own logo and name when you set [`VIG
 
 `admin` is a **super admin**, the only kind of account that can make other admins. Nobody can sign themselves up: the sign-in page has no sign-up form until an admin turns on **Sign-ups** in **Settings › Security policy**. People come in by an invitation, a [sign-in provider](/security/sso) or [provisioning](/security/scim); see [Users, groups and roles](/security/users).
 
-![The Dashboard on a fresh install with two milestones and optional setup](/shots/dashboard-light.jpg){.shot-light}
-![The Dashboard on a fresh install with two milestones and optional setup](/shots/dashboard-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/dashboard-dark.jpg">
+  <img src="../public/shots/dashboard-light.jpg" alt="The Dashboard on a fresh install with two milestones and optional setup">
+</picture>
 
 The Dashboard shows the **Getting started** steps you can complete with your permissions.
 

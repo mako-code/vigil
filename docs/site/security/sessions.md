@@ -16,8 +16,10 @@ Each time you sign in, Vigil starts a **session**: this browser, signed in as yo
 - when you signed in and when the session was last used;
 - **This one** marks the session you are looking at; it comes first.
 
-![Your sessions](/shots/sessions-light.jpg){.shot-light}
-![Your sessions](/shots/sessions-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/sessions-dark.jpg">
+  <img src="../public/shots/sessions-light.jpg" alt="Your sessions">
+</picture>
 
 **Sign out** ends one session. **Sign out everywhere else** ends all but this one, and **Sign out everywhere** ends this one too; both ask first.
 

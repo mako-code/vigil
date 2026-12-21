@@ -6,8 +6,10 @@ title: Security policy
 
 The security policy is one page of rules for every account on your Vigil: who must use two-step sign-in, what a password must be, when an account waits after wrong sign-ins, how long sessions and API keys last, and where admin calls may come from. Admins set it under **Settings › Security policy**. A change applies at once, also to sessions that are open.
 
-![The security policy](/shots/security-policy-light.jpg){.shot-light}
-![The security policy](/shots/security-policy-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/security-policy-dark.jpg">
+  <img src="../public/shots/security-policy-light.jpg" alt="The security policy">
+</picture>
 
 Nothing is saved blind. **Save** first shows what the change does: who must set two-step sign-in up and by when, which API keys are over the limit, how many sessions end, and whether your own address is inside the admin networks. A change that would shut you out is refused there, with the reason.
 

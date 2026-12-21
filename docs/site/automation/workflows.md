@@ -32,8 +32,10 @@ The run plays out on the **Steps** tab (**Last run**), step by step; on **Runs**
 
 The workflow's header has **Run**, and, for one on a schedule, the time to its next run, by the minute ("next run in 11 h 25 min"). Its steps are a press away on the **Steps** tab, or with **Change** on the Overview's **How it runs**. In the YAML, the summary of **New workflow** and a run, a step that ended well says **succeeded**.
 
-![A workflow's page: its steps as a flow, what starts it and its last runs](/shots/workflow-light.jpg){.shot-light}
-![A workflow's page: its steps as a flow, what starts it and its last runs](/shots/workflow-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/workflow-dark.jpg">
+  <img src="../public/shots/workflow-light.jpg" alt="A workflow's page: its steps as a flow, what starts it and its last runs">
+</picture>
 
 ## Steps
 
@@ -191,8 +193,10 @@ A workflow runs on as many schedules as it needs, each written in plain English 
 
 **New schedule** opens **New workflow** with a schedule already chosen: a schedule is a workflow's trigger.
 
-![Workflows › Schedules: every workflow's schedules, and the next 24 hours under them](/shots/schedules-light.jpg){.shot-light}
-![Workflows › Schedules: every workflow's schedules, and the next 24 hours under them](/shots/schedules-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/schedules-dark.jpg">
+  <img src="../public/shots/schedules-light.jpg" alt="Workflows › Schedules: every workflow's schedules, and the next 24 hours under them">
+</picture>
 
 ### In English
 

@@ -277,9 +277,10 @@ func (t *Terminals) Create(spec Spec) (Info, error) {
 			command = "sh"
 		}
 	}
+	// Keep the name bound to the old session until its replacement starts.
 	t.mu.Lock()
+	defer t.mu.Unlock()
 	existing := t.sessions[spec.Name]
-	t.mu.Unlock()
 	if existing != nil {
 		recreate := spec.Recreate
 		if recreate == "" {
@@ -293,12 +294,6 @@ func (t *Terminals) Create(spec Spec) (Info, error) {
 		if alive && (recreate == "Never" || (recreate == "DifferentCommand" && same)) {
 			return info, nil
 		}
-		go func() { _ = t.Delete(spec.Name) }()
-		t.mu.Lock()
-		if t.sessions[spec.Name] == existing {
-			delete(t.sessions, spec.Name)
-		}
-		t.mu.Unlock()
 	}
 	var file, cwd, mark string
 	var args []string
@@ -345,9 +340,13 @@ func (t *Terminals) Create(spec Spec) (Info, error) {
 	if err != nil {
 		return Info{}, fmt.Errorf("Terminals are unavailable on this agent: %w", err)
 	}
-	t.mu.Lock()
 	t.sessions[spec.Name] = s
-	t.mu.Unlock()
+	if existing != nil {
+		// Reaping can take seconds. Never look up the reused name from this goroutine.
+		go existing.stop()
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	return s.info, nil
 }
 
@@ -376,9 +375,13 @@ func (t *Terminals) Delete(name string) error {
 	s := t.sessions[name]
 	delete(t.sessions, name)
 	t.mu.Unlock()
-	if s == nil {
-		return nil
+	if s != nil {
+		s.stop()
 	}
+	return nil
+}
+
+func (s *session) stop() {
 	if s.cmd != nil && s.cmd.Process != nil {
 		_ = s.cmd.Process.Signal(syscall.SIGHUP)
 	}
@@ -392,24 +395,21 @@ func (t *Terminals) Delete(name string) error {
 	if s.mark != "" && s.info.Container != "" {
 		Reap(s.info.Container, s.mark)
 	}
-	return nil
 }
 
-// DeleteAll ends every session.
+// DeleteAll detaches the current sessions before stopping them, so a new session
+// with a reused name cannot be deleted by an outstanding cleanup.
 func (t *Terminals) DeleteAll() int {
 	t.mu.Lock()
-	names := make([]string, 0, len(t.sessions))
-	for n := range t.sessions {
-		names = append(names, n)
-	}
+	sessions := t.sessions
+	t.sessions = make(map[string]*session)
 	t.mu.Unlock()
 	var wg sync.WaitGroup
-	for _, n := range names {
-		wg.Add(1)
-		go func() { defer wg.Done(); _ = t.Delete(n) }()
+	for _, s := range sessions {
+		wg.Go(s.stop)
 	}
 	wg.Wait()
-	return len(names)
+	return len(sessions)
 }
 
 // Data is a terminal's output event.
@@ -565,6 +565,9 @@ func (t *Terminals) Execute(c *rpc.Call, name, command string, init *Spec) (map[
 		t.mu.Lock()
 		s = t.sessions[name]
 		t.mu.Unlock()
+		if s == nil {
+			return nil, fmt.Errorf("No terminal named %s", name)
+		}
 	}
 	id := randHex(4)
 	start := "__VIGIL_START_" + id + "__"
