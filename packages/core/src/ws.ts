@@ -20,6 +20,13 @@ import { containersOf, containerSecrets, guardAppContainers, appSecrets, appServ
 import { core } from './core.ts';
 import { authorizeSandboxStream } from './modules/sandboxes.ts';
 
+/** A stream's end in error: the English words, and Core's code and params when it gave them, so the web says them in
+ * the person's language (as the API's refusals do). */
+function endError(e: unknown): { error: string; code?: string; params?: Record<string, unknown> } {
+  const err = e as { message: string; code?: string; params?: Record<string, unknown> };
+  return { error: err.message, ...(err.code ? { code: err.code } : {}), ...(err.params ? { params: err.params } : {}) };
+}
+
 type StreamKind =
   | 'container_logs'
   | 'service_logs'
@@ -268,7 +275,7 @@ export function handleBrowserSocket(ws: WebSocket, initial: User, session?: stri
       h.result
         .then(
           (r) => send({ t: 'end', id: req.id, r }),
-          (e) => send({ t: 'end', id: req.id, error: (e as Error).message === 'Cancelled' ? undefined : (e as Error).message }),
+          (e) => send({ t: 'end', id: req.id, ...((e as Error).message === 'Cancelled' ? {} : endError(e)) }),
         )
         .finally(() => {
           streams.delete(req.id);
@@ -276,7 +283,7 @@ export function handleBrowserSocket(ws: WebSocket, initial: User, session?: stri
           openedWith.delete(req.id);
         });
     } catch (e) {
-      send({ t: 'end', id: req.id, error: (e as Error).message });
+      send({ t: 'end', id: req.id, ...endError(e) });
     }
   };
   // an open stream (logs, a shell) ends as soon as the permission that opened it is taken away
@@ -296,7 +303,7 @@ export function handleBrowserSocket(ws: WebSocket, initial: User, session?: stri
         streams.delete(id);
         asked.delete(id);
         openedWith.delete(id);
-        send({ t: 'end', id, error: (e as Error).message });
+        send({ t: 'end', id, ...endError(e) });
       }
     }
   }, 5000);

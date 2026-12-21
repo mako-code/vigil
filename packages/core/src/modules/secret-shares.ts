@@ -21,7 +21,7 @@ import { read, write } from '../api.ts';
 import { audit } from '../secret-audit.ts';
 import { core } from '../core.ts';
 import { answerOwnPage, ownPageHeaders } from '../own-pages.ts';
-import { isAdmin, requireSecret, secretsPermission } from '../permissions.ts';
+import { isAdmin, requireSecret } from '../permissions.ts';
 import {
   SECRET_VALUE_MAX,
   currentVersion,
@@ -34,7 +34,8 @@ import {
   versionOf,
   type ValueEnded,
 } from '../secret-store.ts';
-import { neverReveals, revealUnlocked } from '../secrets-lock.ts';
+import { neverReveals } from '../secrets-lock.ts';
+import { requireReveal } from './secrets-api.ts';
 import { audit as auditEvent, auditRequest } from '../audit.ts';
 import { onDeactivated } from '../lifecycle.ts';
 import { authenticate, clientIp, requestFacts } from '../server.ts';
@@ -321,12 +322,8 @@ export function registerSecretShares() {
         const env = envOf(p.from.env);
         const k = secretKey(s.path, s.name);
         if (neverReveals(ctx.user)) throw new HttpError(403, { code: 'err.secrets.neverHere' });
-        if (s.is_secret) {
-          if (!secretsPermission(ctx.user, env, k).reveal)
-            throw new HttpError(403, { code: 'err.secrets.youNeedReveal', params: { key: k, env: env.name } });
-          if (!ctx.user.key_scope?.reveal_paths?.length && !revealUnlocked(ctx.user))
-            throw new HttpError(403, { code: 'err.secrets.unlockFirst' });
-        } else requireSecret(ctx.user, env, k, 'View');
+        if (s.is_secret) requireReveal(ctx.user, env, k);
+        else requireSecret(ctx.user, env, k, 'View');
         const v =
           p.ciphertext === undefined && p.from.version !== undefined
             ? versionOf(s.id, env.id, Number(p.from.version))

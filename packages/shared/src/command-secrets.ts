@@ -22,7 +22,12 @@ export const SECRET_ENV_PREFIX = 'VIGIL_SECRET_';
 /** A variable name Vigil sets for a command (the agent takes no other in `own_env`). */
 export const SECRET_ENV_NAME = /^VIGIL_SECRET_[A-Za-z0-9_]+$/;
 
-/** The variable for a reference: `DB_PASSWORD` → `VIGIL_SECRET_DB_PASSWORD`, `/shop/pay/KEY` → `VIGIL_SECRET_SHOP_PAY_KEY`. */
+/**
+ * The variable for a reference: the prefix, then the reference without its leading `/`, each character other than a
+ * letter, digit or `_` made a `_`, letters kept as they are (`DB_PASSWORD` → `VIGIL_SECRET_DB_PASSWORD`,
+ * `/shop/pay/KEY` → `VIGIL_SECRET_shop_pay_KEY`, `/a.b/C-D` → `VIGIL_SECRET_a_b_C_D`). Two references may give the same
+ * name: `commandSecrets` numbers the later ones.
+ */
 export function secretEnvName(ref: string): string {
   return SECRET_ENV_PREFIX + ref.replace(/^\/+/, '').replace(/[^A-Za-z0-9_]/g, '_');
 }

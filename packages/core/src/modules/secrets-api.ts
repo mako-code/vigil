@@ -26,6 +26,7 @@ import {
   BASE_ENV,
   parseSecretPattern,
   PERMISSION_LEVELS,
+  secretPatternMatches,
   secretKey,
   secretSearchPaths,
   SECRETS_TYPE,
@@ -103,7 +104,7 @@ import {
   type VersionRow,
 } from '../secret-store.ts';
 import { changedSecrets, Interpolator, secretContext, type SecretsOf } from '../secrets.ts';
-import { neverReveals, revealUnlocked, secretsPasswordSet } from '../secrets-lock.ts';
+import { neverReveals, readsOnlyInRevealPaths, revealUnlocked, secretsPasswordSet } from '../secrets-lock.ts';
 import { recordWrite } from '../updates.ts';
 import { noteEndedShares } from './secret-shares.ts';
 import { getUser, HttpError, SYSTEM_USER } from '../users.ts';
@@ -198,7 +199,7 @@ function mostIn(user: User, env: SecretEnv, grants: SecretGrant[]): { level: Per
   // a key does no more than it was made for
   const ks = user.key_scope;
   if (ks && ks.access === 'View' && rank(level) > rank('View')) level = 'View';
-  if (neverReveals(user) || (ks && !ks.reveal_paths?.length && ks.access !== 'Manage')) reveal = false;
+  if (neverReveals(user) || (ks && !ks.reveal_paths?.length && readsOnlyInRevealPaths(user))) reveal = false;
   return { level, reveal };
 }
 
@@ -222,6 +223,13 @@ const targetName = (type: string, id: string) =>
 /** May this session read a value it holds Reveal on: a key inside its own reveal paths, anyone else once unlocked. */
 export function requireReveal(user: User, env: SecretEnv, key: string) {
   if (neverReveals(user)) throw new HttpError(403, { code: 'err.secrets.neverHere' });
+  // a key that reads only inside its reveal paths is told so, not to enter a secrets password that cannot help it
+  const ks = user.key_scope;
+  if (ks && !ks.ci && (ks.reveal_paths?.length || readsOnlyInRevealPaths(user))) {
+    if (!ks.reveal_paths?.length) throw new HttpError(403, { code: 'err.secrets.keyHasNoRevealPaths', params: { key, env: env.name } });
+    if (!ks.reveal_paths.some((p) => secretPatternMatches(p, env, key)))
+      throw new HttpError(403, { code: 'err.secrets.outsideKeyRevealPaths', params: { key, env: env.name } });
+  }
   if (!secretsPermission(user, env, key).reveal)
     throw new HttpError(403, { code: 'err.secrets.youNeedReveal', params: { key, env: env.name } });
   // a key's reveal paths were given by someone who had unlocked: the key itself needs no secrets password
@@ -712,7 +720,8 @@ function registerEnvironments() {
       return { id: e.id, slug: e.slug, name: e.name, protected: e.protected, position: e.position };
     },
     {
-      summary: 'Make a secret environment with its own data key. Admins only.',
+      summary:
+        'Make a secret environment with its own data key. Admins, or a role that manages secret environments (`secrets.environments.manage`).',
       params: { name: 'string', slug: 'string?', protected: 'boolean?' },
     },
   );
@@ -764,7 +773,7 @@ function registerEnvironments() {
     },
     {
       summary:
-        'Rename, reorder, protect or unprotect a secret environment. Unprotecting one answers 202 with `approval_request`: someone else decides it under its approval policy (the admins when it has none), or an admin does it inside a break-glass window. Admins only.',
+        'Rename, reorder, protect or unprotect a secret environment. Unprotecting one answers 202 with `approval_request`: someone else decides it under its approval policy (the admins when it has none), or an admin does it inside a break-glass window. Admins, or a role that manages secret environments (`secrets.environments.manage`).',
       params: { env: 'string', name: 'string?', protected: 'boolean?', position: 'number?' },
     },
   );
@@ -808,7 +817,7 @@ function registerEnvironments() {
     },
     {
       summary:
-        'Delete a secret environment and destroy its data key: every value it held is unreadable from then on. `confirm` is its slug. A protected one answers 202 with `approval_request`: someone else decides it, as for unprotecting it. Admins only.',
+        'Delete a secret environment and destroy its data key: every value it held is unreadable from then on. `confirm` is its slug. A protected one answers 202 with `approval_request`: someone else decides it, as for unprotecting it. Admins, or a role that manages secret environments (`secrets.environments.manage`).',
       params: { env: 'string', confirm: 'string' },
     },
   );

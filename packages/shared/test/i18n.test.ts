@@ -109,13 +109,21 @@ test('formatters: relative times', () => {
   assert.match(de.ago(now - 30 * 86400_000, now), /^24\. Okt\.?$/);
 });
 
-test('formatters: dates (24 h in German), lists, plural categories', () => {
+test('formatters: dates (24 h in every language), lists, plural categories', () => {
   const en = formatters('en');
   const de = formatters('de');
   const t = new Date(2026, 10, 23, 18, 40).getTime();
   assert.equal(de.dateTimeFull(t), '23.11.2026, 18:40');
-  assert.match(en.dateTimeFull(t), /^11\/23\/2026, 0?6:40\sPM$/);
+  assert.equal(en.dateTimeFull(t), '11/23/2026, 18:40');
   assert.equal(de.dateTime(t), '23. Nov., 18:40');
+  assert.equal(en.dateTime(t), 'Nov 23, 18:40');
+  // a time in a zone, 24 h; a zone the browser does not know falls back to its own
+  const u = Date.UTC(2026, 10, 23, 18, 40);
+  assert.equal(en.zoned(u, { zone: 'UTC' }), '18:40');
+  assert.equal(en.zoned(u, { zone: 'Europe/Berlin' }), '19:40');
+  assert.equal(en.zoned(u, { zone: 'UTC', weekday: true }), 'Mon 18:40');
+  assert.equal(de.zoned(u, { zone: 'UTC', day: true }), 'Mo., 23. Nov., 18:40');
+  assert.equal(en.zoned(t, { zone: 'Nowhere/Never' }), '18:40');
   assert.equal(de.clock(t), '18:40:00');
   assert.equal(en.clock(t), '18:40:00');
   assert.equal(de.list(['A', 'B', 'C']), 'A, B und C');

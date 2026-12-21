@@ -526,7 +526,8 @@ function cleanRule(r: Partial<VolumeBackupRule>): VolumeBackupRule {
   if (why) throw new HttpError(400, why);
   try {
     toCron(rule.schedule_format, rule.schedule);
-    const unread = nextRuns(rule.schedule_format, rule.schedule, '', 1).error;
+    // read in Core's zone, as the rule runs (scheduleRules): a date that exists there is never refused for the host's
+    const unread = nextRuns(rule.schedule_format, rule.schedule, core.config.timezone, 1).error;
     if (unread) throw new Error(unread);
   } catch (e) {
     throw new HttpError(400, {
