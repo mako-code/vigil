@@ -21,7 +21,7 @@ import { FaultNotice } from '../../components/FaultNotice';
 import { RowTile } from '../../components/SidePanels';
 import { useAsk } from '../../components/AskFirst';
 import { BoolRow, CodeRow, FormSection, SaveBar, SelectRow, useDraft } from '../../components/ConfigForm';
-import { BLOCK_AT_OPTIONS, IGNORE_LINE } from '../../components/ScanPolicyRows';
+import { BLOCK_AT_OPTIONS, IgnoreLine } from '../../components/ScanPolicyRows';
 import { policyWords } from '../../components/ScanHold';
 import { refreshFacts } from '../../shell/settings-pages';
 import { LatestChanges, SettingsPage, useAdmin } from './kit';
@@ -30,6 +30,8 @@ import { toast } from '@/etro/ui/toast';
 import { t } from '../../i18n';
 
 const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
+
+/** The ignore list's help line, its expiry token (exp:2026-12-31) a code token kept whole on its line. */
 
 export function ScanPolicyPage() {
   const admin = useAdmin();
@@ -134,7 +136,7 @@ export function ScanPolicyPage() {
               lang="text"
               minHeight={96}
               placeholder={t('settings.waitingOnUpstreamCve2026')}
-              line={IGNORE_LINE()}
+              line={<IgnoreLine />}
             />
           </FormSection>
           {!admin ? <p className="text-ui text-muted-foreground">{t('settings.onlyAdminsChangeCoreS')}</p> : null}

@@ -8,6 +8,7 @@
  *          which CI jobs may deploy it, its last runs (all of them on the Runs tab)
  * Above both: what waits for approval on it, and an update a vulnerability scan held up.
  */
+import { cn } from '@/etro/lib/utils';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { AlertCircleIcon, AlertIcon, CloseIcon, ExternalIcon } from '@/etro/ui/icons';
 import { buttonVariants } from '@/etro/ui/button';
@@ -84,7 +85,7 @@ const statusPhrase = (status: string) => {
   return [t('apps.exitCode', { code: m[1] }), why, dockerAgo(m[2]!) ?? m[2]].filter(Boolean).join(', ');
 };
 
-const textXs = buttonVariants({ variant: 'ghost', size: 'xs' });
+const textXs = cn(buttonVariants({ variant: 'ghost', size: 'xs' }));
 
 /** an outside link: its address without the scheme, and the mark that says it opens elsewhere */
 function OutLink({ href, children }: { href: string; children: ReactNode }) {

@@ -5,6 +5,7 @@
  * then the last three changes to who may do what (people, roles, permissions, the security policy, API keys), each
  * with who and when. Each row opens the audit log narrowed to what it says.
  */
+import { cn } from '@/etro/lib/utils';
 import { buttonVariants } from '@/etro/ui/button';
 import { BanIcon, LockIcon, LogInIcon, ShieldAlertIcon, ShieldCheckIcon } from '@/etro/ui/icons';
 import { FaultNotice } from '../../components/FaultNotice';
@@ -27,7 +28,7 @@ export function Security() {
       title={t('dashboard.security')}
       description={t('dashboard.last24Hours')}
       actions={
-        <A href="/audit" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+        <A href="/audit" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
           {t('dashboard.auditLog')}
         </A>
       }

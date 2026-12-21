@@ -178,17 +178,24 @@ export function FactList(p: { rows: [ReactNode, ReactNode][]; className?: string
   );
 }
 
-/** A quiet line as a row of its own: what an empty list says, a note under a list. */
+/**
+ * A quiet line as a row of its own: what an empty list says, a note under a list. It starts at the card's text edge,
+ * and its icon stays on the first line when the words wrap.
+ */
 export function ListNote(p: { children: ReactNode; tone?: 'warn' | 'fail'; icon?: Icon }) {
   const I = p.icon;
   return (
     <p
       className={cn(
-        'flex items-center gap-2 px-4 py-3 text-ui',
+        'flex items-start gap-2 px-5 py-3 text-ui',
         p.tone === 'warn' ? 'text-warning-text' : p.tone === 'fail' ? 'text-destructive-text' : 'text-muted-foreground',
       )}
     >
-      {I ? <I aria-hidden="true" className="size-4 shrink-0" /> : null}
+      {I ? (
+        <span aria-hidden="true" className="flex h-lh shrink-0 items-center">
+          <I aria-hidden="true" className="size-4" />
+        </span>
+      ) : null}
       <span className="min-w-0">{p.children}</span>
     </p>
   );
@@ -349,10 +356,7 @@ export function TableNote(p: { children: ReactNode; icon?: Icon }) {
 /** A mono cell (an image ref, a port, a path): clipped with an ellipsis, all of it on hover. */
 export function MonoCell(p: { children: ReactNode; title?: string }) {
   return (
-    <span
-      className="block min-w-0 truncate font-mono text-[0.95em]"
-      title={p.title ?? (typeof p.children === 'string' ? p.children : undefined)}
-    >
+    <span className="block min-w-0 truncate font-mono" title={p.title ?? (typeof p.children === 'string' ? p.children : undefined)}>
       {p.children}
     </span>
   );

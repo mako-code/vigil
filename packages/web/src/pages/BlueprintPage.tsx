@@ -165,13 +165,14 @@ export function BlueprintPage({ id }: { id: string }) {
     bp && c ? (
       <>
         {r.canExecute ? (
-          <Button variant="outline" size="sm" working={check.working} seal={check.seal} onClick={checkNow}>
+          <Button variant="outline" working={check.working} seal={check.seal} onClick={checkNow}>
             <RefreshIcon aria-hidden="true" />
             {check.working ? t('work.checking') : check.status === 'done' ? t('blueprint.checked') : t('blueprint.checkNow')}
           </Button>
         ) : null}
         {c.managed ? (
           <ExecButton
+            size="default"
             name="SaveToBlueprint"
             params={{ blueprint: bp.id }}
             label={t('blueprint.commit')}
@@ -179,6 +180,7 @@ export function BlueprintPage({ id }: { id: string }) {
           />
         ) : null}
         <ExecButton
+          size="default"
           name="ApplyBlueprint"
           params={{ blueprint: bp.id }}
           label={t('blueprint.runSync')}

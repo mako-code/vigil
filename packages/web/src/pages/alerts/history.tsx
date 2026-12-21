@@ -169,7 +169,7 @@ export function HistorySection({
       ) : null}
       {h.items.length ? (
         <>
-          <Table caption={t('alerts.alertHistory')}>
+          <Table caption={t('alerts.alertHistory')} containerClassName="rounded-none border-0 bg-transparent">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">

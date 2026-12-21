@@ -45,7 +45,7 @@ const health = (svc: AppService) =>
     : t('apps.noHealthCheck');
 const may = (perm: Perm, specific: string) => (perm?.specific ?? []).includes(specific);
 const quiet = (s: ReactNode) => <span className="text-muted-foreground">{s}</span>;
-const ghostXs = buttonVariants({ variant: 'ghost', size: 'xs' });
+const ghostXs = cn(buttonVariants({ variant: 'ghost', size: 'xs' }));
 
 /** a shell in a service's container: its page's Shell tab */
 function ShellLink(p: { app: string; service: string }) {
@@ -102,13 +102,16 @@ function useStats(server: string | null | undefined, names: string) {
   );
 }
 
-/** Repeat the column heading visually when the table fits only one field per line. */
+/**
+ * Repeat the column heading visually when the table fits only one field per line. A cell that carries one is `LABELLED`:
+ * on a phone it is two columns, the heading in the first and the value in the second, so every label and every value
+ * of a card start at the same edge and share a baseline.
+ */
+const LABELLED =
+  '@max-[42rem]/services:grid @max-[42rem]/services:grid-cols-[minmax(5rem,8rem)_minmax(0,1fr)] @max-[42rem]/services:items-baseline @max-[42rem]/services:gap-x-3';
 function ServiceLabel({ children }: { children: string }) {
   return (
-    <span
-      aria-hidden="true"
-      className="hidden text-meta text-muted-foreground @max-[42rem]/services:float-left @max-[42rem]/services:me-3 @max-[42rem]/services:block"
-    >
+    <span aria-hidden="true" className="hidden text-meta text-muted-foreground @max-[42rem]/services:block">
       {children}
     </span>
   );
@@ -247,7 +250,7 @@ function Services(p: { r: Read<AppServices>; app: any; perm: Perm; canExec: bool
               return (
                 // the row grows into the service's page
                 <TableRow
-                  className="@max-[42rem]/services:grid @max-[42rem]/services:grid-cols-1 @max-[42rem]/services:gap-2 @max-[42rem]/services:border-b @max-[42rem]/services:p-4 @max-[42rem]/services:last:border-0 @max-[42rem]/services:[&>td]:border-0 @max-[42rem]/services:[&>td]:p-0"
+                  className="@max-[42rem]/services:grid @max-[42rem]/services:grid-cols-1 @max-[42rem]/services:gap-2 @max-[42rem]/services:border-b @max-[42rem]/services:px-5 @max-[42rem]/services:py-4 @max-[42rem]/services:last:border-0 @max-[42rem]/services:[&>td]:border-0 @max-[42rem]/services:[&>td]:p-0"
                   key={svc.service}
                   data-morph-key={serviceKey(p.app.id, svc.service)}
                 >
@@ -262,53 +265,59 @@ function Services(p: { r: Read<AppServices>; app: any; perm: Perm; canExec: bool
                       {svc.service}
                     </A>
                     <span className="block wrap-anywhere text-meta text-muted-foreground">
-                      {String(svc.image).split('@')[0]}
+                      <span className="font-mono">{String(svc.image).split('@')[0]}</span>
                       {svc.container && !p.short ? ` · ${svc.container.name}` : ''}
                     </span>
                   </TableCell>
-                  <TableCell>
+                  <TableCell className={LABELLED}>
                     <ServiceLabel>{t('apps.state')}</ServiceLabel>
                     <span className="inline-flex flex-wrap items-center gap-2">
                       <StateMark state={svcState(svc)} type="Container" />
                       {svc.update_available ? <Badge variant="warning">{t('apps.newerImage')}</Badge> : null}
                     </span>
                   </TableCell>
-                  <TableCell className="whitespace-nowrap @max-[42rem]/services:whitespace-normal">
+                  <TableCell className={cn('whitespace-nowrap @max-[42rem]/services:whitespace-normal', LABELLED)}>
                     <ServiceLabel>{t('apps.ports')}</ServiceLabel>
-                    <PortLinks svc={svc} host={host} none={p.short ? dash : quiet(t('apps.noPorts'))} />
-                    {p.short ? null : (
-                      <span className="block text-meta text-muted-foreground">
-                        {svc.container ? (
-                          <>
-                            <ContainerStatus container={svc.container} /> · {health(svc)}
-                          </>
-                        ) : (
-                          t('apps.noContainerYet')
-                        )}
-                      </span>
-                    )}
+                    <span className="min-w-0">
+                      <PortLinks svc={svc} host={host} none={p.short ? dash : quiet(t('apps.noPorts'))} />
+                      {p.short ? null : (
+                        <span className="block text-meta text-muted-foreground">
+                          {svc.container ? (
+                            <>
+                              <ContainerStatus container={svc.container} /> · {health(svc)}
+                            </>
+                          ) : (
+                            t('apps.noContainerYet')
+                          )}
+                        </span>
+                      )}
+                    </span>
                   </TableCell>
                   {p.short ? (
                     <>
-                      <TableCell className="tabular-nums">
+                      <TableCell className={cn('tabular-nums', LABELLED)}>
                         <ServiceLabel>{t('apps.upFor')}</ServiceLabel>
-                        <ContainerUptime container={svc.container ?? undefined} fallback={dash} />
+                        <span className="min-w-0">
+                          <ContainerUptime container={svc.container ?? undefined} fallback={dash} />
+                        </span>
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className={cn('text-right tabular-nums @max-[42rem]/services:text-left', LABELLED)}>
                         <ServiceLabel>CPU</ServiceLabel>
-                        {s ? pct(s.cpu_perc, 1) : dash}
+                        <span className="min-w-0">{s ? pct(s.cpu_perc, 1) : dash}</span>
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">
+                      <TableCell className={cn('text-right tabular-nums @max-[42rem]/services:text-left', LABELLED)}>
                         <ServiceLabel>{t('apps.memory')}</ServiceLabel>
-                        {s ? bytes(s.mem_used_mb * 1048576) : dash}
+                        <span className="min-w-0">{s ? bytes(s.mem_used_mb * 1048576) : dash}</span>
                       </TableCell>
                     </>
                   ) : (
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell className={cn('text-right tabular-nums @max-[42rem]/services:text-left', LABELLED)}>
                       <ServiceLabel>{t('apps.cpuMemory')}</ServiceLabel>
-                      <span className="block">{s ? pct(s.cpu_perc, 1) : '—'}</span>
-                      <span className="block text-meta text-muted-foreground">
-                        {s ? t('apps.roundMb', { round: Math.round(s.mem_used_mb) }) : ''}
+                      <span className="min-w-0">
+                        <span className="block">{s ? pct(s.cpu_perc, 1) : '—'}</span>
+                        <span className="block text-meta text-muted-foreground">
+                          {s ? t('apps.roundMb', { round: Math.round(s.mem_used_mb) }) : ''}
+                        </span>
                       </span>
                     </TableCell>
                   )}
@@ -588,13 +597,13 @@ export function ServiceBoard(p: { app: any; info: any; canExec: boolean; service
                       {svc.update_available ? <Badge variant="warning">{t('apps.newerImage')}</Badge> : null}
                     </span>
                     <span className="truncate text-meta text-muted-foreground">
-                      {String(svc.image).split('@')[0]}
+                      <span className="font-mono">{String(svc.image).split('@')[0]}</span>
                       {svc.container ? ` · ${svc.container.name}` : ''}
                     </span>
                   </div>
-                  {/* its ways in, together at the head's end */}
+                  {/* its ways in, together at the head's end (on a phone a row of their own, so the name, state and image keep the width) */}
                   {p.canExec || (svc.container && shell) ? (
-                    <span className="flex items-center gap-1">
+                    <span className="flex items-center gap-1 max-sm:basis-full max-sm:ps-9">
                       {p.canExec ? (
                         <>
                           <ExecButton

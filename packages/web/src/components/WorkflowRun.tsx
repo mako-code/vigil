@@ -55,7 +55,7 @@ const STEP_MARK: Record<RunStep['status'], MarkStatus> = {
   notrun: 'skipped',
 };
 
-/** a step's status in words ("succeeded", "failed, continued") */
+/** a step's status in words ("Succeeded", "Failed, continued") */
 export function stepStatusWord(s: Pick<RunStep, 'status' | 'continued'>): string {
   if (s.status === 'failed' && s.continued) return t('workflow.failedWentOn');
   return {

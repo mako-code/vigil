@@ -8,6 +8,7 @@
 import { useEffect } from 'react';
 import { Switch } from '@/etro/ui/switch';
 import { buttonVariants } from '@/etro/ui/button';
+import { cn } from '@/etro/lib/utils';
 import { ChevronRightIcon, CloudOffIcon, KeyRoundIcon, RefreshIcon, ShieldAlertIcon } from '@/etro/ui/icons';
 import { read, write } from '../../lib/api';
 import { ago, uptime } from '../../lib/format';
@@ -151,7 +152,7 @@ export function SettingsHome() {
                 <A
                   href={x.href}
                   morph={false}
-                  className="flex min-w-0 items-center gap-3 px-4 py-3 text-ui hover:bg-accent focus-visible:focus-ring"
+                  className="flex min-w-0 items-center gap-3 px-5 py-3 text-ui hover:bg-accent focus-visible:focus-ring"
                 >
                   <RowTile icon={x.icon} tone="warn" />
                   <span className="grid min-w-0 flex-1 gap-0.5">
@@ -190,7 +191,7 @@ function Waiting({ people, onChanged }: { people: Person[]; onChanged: () => voi
       description={t('count.person', { n: people.length })}
       flush
       actions={
-        <A href="/settings/users?show=waiting" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+        <A href="/settings/users?show=waiting" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
           {t('settings.allUsers')}
         </A>
       }
@@ -240,7 +241,7 @@ function SettingsIndex() {
                   <A
                     href={p.href}
                     morph={false}
-                    className="flex min-w-0 items-center gap-3 px-4 py-3 text-ui hover:bg-accent focus-visible:focus-ring"
+                    className="flex min-w-0 items-center gap-3 px-5 py-3 text-ui hover:bg-accent focus-visible:focus-ring"
                   >
                     <I aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
                     <span className="min-w-0 flex-1 truncate text-foreground">{p.label()}</span>

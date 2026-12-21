@@ -615,7 +615,7 @@ function imageStep(d: BuildDraft): FlowStep {
         <Toggle
           control={<Switch checked={d.buildNow} onCheckedChange={d.setBuildNow} />}
           label={t('build.buildNow')}
-          line={t('build.buildNowLine')}
+          line={t('build.buildNowLine', { button: t('build.build') })}
         />
       </div>
     ),

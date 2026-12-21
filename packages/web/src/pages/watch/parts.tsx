@@ -67,7 +67,8 @@ export function Bars({
       valueLabels="none"
       legend={false}
       locale={locale()}
-      footer={footer ? <p className="px-5 text-meta text-muted-foreground">{footer}</p> : undefined}
+      // Etro's footer already sits at the card's text edge; `text-pretty` keeps a caption's last word off a line of its own
+      footer={footer ? <p className="text-meta text-pretty text-muted-foreground">{footer}</p> : undefined}
     />
   );
 }

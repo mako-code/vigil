@@ -217,7 +217,8 @@ export function RunsTab({ counts }: { counts: ReturnType<typeof useDayCounts> })
           <SearchInput
             size="sm"
             shortcut={null}
-            className="w-full max-w-72"
+            // on a phone the card's width, the chips' edge under it; from sm, a field of its own size
+            className="min-w-0 grow basis-48 sm:max-w-72"
             aria-label={t('activity.searchActivity')}
             placeholder={`${t('activity.searchActivity')}…`}
             value={q}
@@ -229,7 +230,12 @@ export function RunsTab({ counts }: { counts: ReturnType<typeof useDayCounts> })
             </span>
           ) : null}
         </div>
-        <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label={t('activity.showWithTodaySCounts')}>
+        {/* on a phone the chips are one row that scrolls sideways, the next chip cut at the card's edge */}
+        <div
+          className="flex flex-wrap items-center gap-1.5 max-sm:-mx-4 max-sm:-my-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[&>*]:shrink-0"
+          role="group"
+          aria-label={t('activity.showWithTodaySCounts')}
+        >
           <CountChip pressed={outcome === 'running'} onPress={() => setOutcome('running')} count={running}>
             {t('activity.running')}
           </CountChip>
@@ -257,7 +263,7 @@ export function RunsTab({ counts }: { counts: ReturnType<typeof useDayCounts> })
         </div>
       ) : (
         <div {...held.rows}>
-          <Table caption={t('activity.activity')}>
+          <Table caption={t('activity.activity')} containerClassName="rounded-none border-0 bg-transparent">
             <TableHeader>
               <TableRow>
                 <TableHead className="w-10">
@@ -337,8 +343,16 @@ function RunLine({ u, now }: { u: UpdateItem; now: number }) {
             <span className="truncate">{onWord(u)}</span>
           </span>
         </span>
-        {/* a narrow pane has no By and Took columns: they are this line */}
-        <span className="block text-meta text-muted-foreground md:hidden">{[who, tookSaid].filter(Boolean).join(' · ')}</span>
+        {/* a narrow pane has no By and Took columns: they are this line (a phone's, with no When column, ends in when) */}
+        <span className="block text-meta text-muted-foreground md:hidden">
+          {[who, tookSaid].filter(Boolean).join(' · ')}
+          {u.status === 'Complete' ? (
+            <span className="sm:hidden">
+              {who || tookSaid ? ' · ' : ''}
+              {ago(u.start_ts, Math.max(now, u.start_ts))}
+            </span>
+          ) : null}
+        </span>
       </TableCell>
       <TableCell className="max-md:hidden">{who}</TableCell>
       <TableCell className="text-right whitespace-nowrap text-muted-foreground tabular-nums max-md:hidden">{tookSaid}</TableCell>

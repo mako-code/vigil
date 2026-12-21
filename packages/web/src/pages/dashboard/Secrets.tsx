@@ -6,6 +6,7 @@
  * (ListStoredSecrets, ListSecretEnvironments, ListResourcesWithChangedSecrets, ListSecretUses) as one read, again a
  * moment after a secret, an environment, a deploy, a rollback or a restore ends; a failed read says so, with Try again.
  */
+import { cn } from '@/etro/lib/utils';
 import { useEffect, useState } from 'react';
 import { buttonVariants } from '@/etro/ui/button';
 import { CheckIcon, HourglassIcon, KeyRoundIcon } from '@/etro/ui/icons';
@@ -63,7 +64,7 @@ export function Secrets() {
         ) : undefined
       }
       actions={
-        <A href="/secrets" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+        <A href="/secrets" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
           {t('dashboard.allSecrets')}
         </A>
       }

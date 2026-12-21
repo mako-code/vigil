@@ -249,8 +249,9 @@ function User({ id }: { id: string }) {
         chips={u ? <UserChips u={u} /> : undefined}
         facts={
           u ? (
-            <span className="text-ui text-muted-foreground">
-              {dots([
+            // the facts stand apart by their gap, as every header's do: no separator to hang at a line's end or start the next
+            <span className="flex min-w-0 flex-wrap gap-x-4 gap-y-1 text-ui text-muted-foreground">
+              {[
                 u.service_user
                   ? u.service_description || t('settings.serviceUser2')
                   : (u.logins ?? []).map(loginLabel).join(', ') || t('settings.noSignInYet'),
@@ -261,7 +262,13 @@ function User({ id }: { id: string }) {
                 u.deactivated_at ? t('security.deactivatedAgo', { ago: ago(u.deactivated_at) }) : undefined,
                 !u.service_user && (u.last_seen ? t('settings.lastSeenAgo', { ago: ago(u.last_seen) }) : t('settings.notSeenYet')),
                 u.created_at ? t('settings.sinceDatetime', { dateTime: dateTime(u.created_at) }) : undefined,
-              ])}
+              ]
+                .filter(Boolean)
+                .map((fact, i) => (
+                  <span key={i} className="min-w-0 break-words">
+                    {fact}
+                  </span>
+                ))}
             </span>
           ) : undefined
         }
@@ -279,7 +286,7 @@ function User({ id }: { id: string }) {
                 {t('security.unlock')}
               </Button>
             ) : null}
-            <MoreButton items={menu} />
+            <MoreButton size="icon" items={menu} />
           </>
         }
         tabs={tabs.map((it) => ({ id: it, label: tabWords[it], count: counts[it] }))}
@@ -391,7 +398,7 @@ function Access({ user, canChange, onChanged }: { user: Person; canChange: boole
     <Section
       title={t('settings.everyResourceOfAType')}
       actions={
-        <A href="/settings/groups" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+        <A href="/settings/groups" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
           {t('settings.groupsAndRoles')}
         </A>
       }
@@ -522,7 +529,7 @@ function Groups({ user, onChanged }: { user: Person; onChanged: () => void }) {
   const gs = groups.value ?? [];
   const rs = roles.value ?? [];
   const allLink = (words: string) => (
-    <A href="/settings/groups" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+    <A href="/settings/groups" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
       {words}
     </A>
   );

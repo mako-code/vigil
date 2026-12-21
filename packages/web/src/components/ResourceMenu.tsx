@@ -8,7 +8,7 @@
  * its row. The More button is not drawn when nothing is left (who may act hides, never disables).
  *
  *   <ResourceMoreButton type="App" resource={r.full} items={own} deleteBody={t('…')} />   in a header's actions
- *   <MoreButton items={items} />                       a More of a page without a resource record (a container, a user)
+ *   <MoreButton size="icon" items={items} />           a More of a page without a resource record (a container, a user)
  *   resourceMenuItems(type, record, own, { omit })     the same items as data (a list row's menu): draw them with
  *                                                      <MenuEntries items={…} /> inside Etro's DropdownMenuContent
  *   <ResourceTitle type="App" resource={r.full} fallback={r.item?.name} />   the title renames in place (Manage)
@@ -244,13 +244,18 @@ export function MenuEntries({ items }: { items: MenuItem[] }) {
  * A header's More button (⋮) for a page without a resource record of its own (a container, a user): its items, only
  * those the person may do (the page leaves the rest out), separators tidied; not drawn when none is left.
  */
-export function MoreButton(p: { items: MenuItem[]; label?: string }) {
+export function MoreButton(p: {
+  items: MenuItem[];
+  label?: string;
+  /** `icon` in a page header, the height of its other buttons (Etro's default, the split button's); `icon-sm` in a row */
+  size?: 'icon' | 'icon-sm';
+}) {
   const items = tidy(p.items);
   if (!items.length) return null;
   const label = p.label ?? t('parts.more2');
   return (
     <DropdownMenu>
-      <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={label} title={label} />}>
+      <DropdownMenuTrigger render={<Button variant="ghost" size={p.size ?? 'icon-sm'} aria-label={label} title={label} />}>
         <MoreVerticalIcon aria-hidden="true" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end" className="min-w-56">
@@ -278,7 +283,8 @@ export function ResourceMoreButton(p: {
   if (!p.resource) return null;
   return (
     <>
-      <MoreButton items={resourceMenuItems(p.type, p.resource, p.items ?? [], { omit: p.omit, deleteBody: p.deleteBody })} />
+      {/* a header's More: as tall as the header's buttons */}
+      <MoreButton size="icon" items={resourceMenuItems(p.type, p.resource, p.items ?? [], { omit: p.omit, deleteBody: p.deleteBody })} />
       <ResourceMenuHost />
     </>
   );
@@ -369,12 +375,13 @@ export function ResourceTitle(p: { type: ResourceType; resource: MenuResource | 
       type="button"
       title={t('parts.renameOne', { type: p.type })}
       onClick={() => setEditing(name)}
-      className="group/title inline-flex max-w-full min-w-0 cursor-text items-center gap-1.5 rounded-md text-left outline-none hover:bg-accent focus-visible:focus-ring"
+      className="group/title relative inline-flex max-w-full min-w-0 cursor-text items-center rounded-md text-left outline-none hover:bg-accent focus-visible:focus-ring"
     >
       <span className="min-w-0 wrap-anywhere hyphens-none">{name}</span>
+      {/* out of the flow, as Etro's inline edit draws its pencil: hidden, it takes no room from the state beside the name */}
       <PencilIcon
         aria-hidden="true"
-        className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity duration-(--etro-dur-fade) group-hover/title:opacity-100 group-focus-visible/title:opacity-100"
+        className="pointer-events-none absolute start-full top-1/2 ms-1 size-3.5 -translate-y-1/2 text-muted-foreground opacity-0 transition-opacity duration-(--etro-dur-fade) group-hover/title:opacity-100 group-focus-visible/title:opacity-100"
       />
     </button>
   );

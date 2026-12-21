@@ -74,9 +74,9 @@ export function Servers({ servers, scope, dependencies }: { servers: ListItem[];
   return (
     <Section
       title={title}
-      description={servers.length ? <span className="tabular-nums">{servers.length}</span> : undefined}
+      description={servers.length ? <span className="tabular-nums">{t('count.server', { n: servers.length })}</span> : undefined}
       actions={
-        <A href="/servers" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+        <A href="/servers" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
           {!scope && servers.length > MANY ? t('dashboard.allServerscount', { serversCount: servers.length }) : t('dashboard.allServers')}
         </A>
       }

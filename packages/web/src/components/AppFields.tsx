@@ -130,7 +130,7 @@ export function EnvFilesRow({ d }: { d: Draft }) {
               placeholder="secrets.env"
               mono
               disabled={!canChange}
-              className="max-w-[420px] min-w-40 flex-1"
+              className="max-w-md min-w-40 flex-1"
             />
             <label className="inline-flex items-center gap-2 text-ui">
               <Switch
@@ -210,9 +210,9 @@ export function ConfigFilesRow({ d, services }: { d: Draft; services: string[] }
               placeholder="nginx.conf"
               mono
               disabled={!canChange}
-              className="max-w-[320px] min-w-36 flex-1"
+              className="max-w-xs min-w-36 flex-1"
             />
-            <div className="max-w-[320px] min-w-44 flex-1">
+            <div className="max-w-xs min-w-44 flex-1">
               <MultiSelect<string>
                 items={options(r)}
                 value={r.services}
@@ -395,7 +395,7 @@ function PlainSelect(p: {
 }) {
   return (
     <Select<string> items={p.options} value={p.value} onValueChange={(v) => v !== null && p.onChange(v)} disabled={p.disabled}>
-      <SelectTrigger aria-label={p.ariaLabel} className="w-full max-w-[560px] min-w-48">
+      <SelectTrigger aria-label={p.ariaLabel} className="w-full min-w-48">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>

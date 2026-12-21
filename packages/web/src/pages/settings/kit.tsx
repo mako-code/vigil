@@ -71,7 +71,9 @@ export function SettingsPage({
           chips ? (
             <span className="inline-flex flex-wrap items-center gap-2">
               {title}
-              <span className="inline-flex flex-wrap items-center gap-1.5 text-ui font-normal">{chips}</span>
+              <span className="inline-flex flex-wrap items-center gap-1.5 font-sans text-ui font-normal tracking-normal font-stretch-normal">
+                {chips}
+              </span>
             </span>
           ) : (
             title
@@ -367,7 +369,7 @@ export function ItemTable<T>({
         </div>
       ) : !rows.length ? (
         empty ? (
-          <div className="px-4 py-4 text-ui text-muted-foreground">{empty}</div>
+          <div className="px-5 py-4 text-ui text-muted-foreground">{empty}</div>
         ) : null
       ) : (
         <Table caption={label} containerClassName="rounded-none border-0 bg-transparent">
@@ -391,7 +393,7 @@ export function ItemTable<T>({
           </TableBody>
         </Table>
       )}
-      {foot ? <div className="border-t border-border px-4 py-3 text-ui text-muted-foreground">{foot}</div> : null}
+      {foot ? <div className="border-t border-border px-5 py-3 text-ui text-muted-foreground">{foot}</div> : null}
     </Section>
   );
 }
@@ -411,6 +413,8 @@ function ItemRow({
   cells: ReactNode[];
   opened?: Opened;
 }) {
+  // On a phone the first cell takes the row only when it is the row's one visible column.
+  const alone = columns.every((c, i) => i === 0 || c.wide);
   return (
     <>
       <TableRow data-key={k} data-state={open ? 'selected' : undefined} className={cn(pickable && 'cursor-pointer')}>
@@ -421,7 +425,7 @@ function ItemRow({
               'h-12',
               columns[i]?.wide && 'max-sm:hidden',
               columns[i]?.num && 'text-right tabular-nums',
-              i === 0 ? 'max-w-0 w-[45%] min-w-48' : 'text-muted-foreground',
+              i === 0 ? cn('max-w-0 w-[45%] min-w-48', alone && 'max-sm:w-full') : 'text-muted-foreground',
             )}
           >
             {c}
@@ -528,7 +532,7 @@ export function LatestChanges({ title, match, n, empty }: { title: string; match
       title={title}
       description={none && !r.fault ? (empty ?? t('settings.noChangesYet')) : undefined}
       actions={
-        <A href="/activity" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+        <A href="/activity" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
           {t('settings.allActivity')}
         </A>
       }
@@ -539,7 +543,7 @@ export function LatestChanges({ title, match, n, empty }: { title: string; match
           <FaultNotice of={r} />
         </div>
       ) : !runs ? (
-        <p role="status" className="px-4 py-3 text-ui text-muted-foreground">
+        <p role="status" className="px-5 py-3 text-ui text-muted-foreground">
           {t('settings.reading')}
         </p>
       ) : runs.length ? (

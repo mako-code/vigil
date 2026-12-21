@@ -93,12 +93,15 @@ function Count({
   return (
     <NumberField locale={locale()} value={value} onValueChange={(v) => onChange(v ?? min)} min={min} max={max} step={1}>
       <NumberFieldScrubLabel>{label}</NumberFieldScrubLabel>
-      <NumberFieldGroup className="w-36">
-        <NumberFieldDecrement />
-        <NumberFieldInput />
-        {suffix ? <span className="pe-1 text-meta text-muted-foreground">{suffix}</span> : null}
-        <NumberFieldIncrement />
-      </NumberFieldGroup>
+      {/* the unit after the field, as every number field with one has it */}
+      <span className="flex items-center gap-2">
+        <NumberFieldGroup className="w-36">
+          <NumberFieldDecrement />
+          <NumberFieldInput />
+          <NumberFieldIncrement />
+        </NumberFieldGroup>
+        {suffix ? <span className="text-ui text-muted-foreground">{suffix}</span> : null}
+      </span>
     </NumberField>
   );
 }
@@ -192,7 +195,13 @@ export function Protection({ type, id, name }: { type: ApprovalTargetType; id: s
     : (isApp && !pol) || (!isApp && !got.value.protected)
       ? t('approvals.notProtected')
       : t('approvals.nOfWhoApprove', { n: pol?.required ?? 1, who: approversWord(pol ?? undefined, type) });
-  const groupList = allGroups.value ?? [];
+  // an admin reads every group; someone else (a role that manages secret environments) only their own, so the
+  // policy's groups they are not in are shown too, and kept unless they untick them
+  const listed = allGroups.value ?? [];
+  const groupList = [
+    ...listed,
+    ...(pol?.approver_groups ?? []).filter((g) => !listed.some((x) => x.id === g.id)).map((g) => ({ id: g.id, name: g.name })),
+  ];
 
   return (
     <Section title={t('approvals.protection')} description={facts}>
@@ -238,7 +247,7 @@ export function Protection({ type, id, name }: { type: ApprovalTargetType; id: s
                   {groupList.map((g) => (
                     <label key={g.id} className="flex cursor-pointer items-center gap-2 text-ui">
                       <Checkbox checked={groups.includes(g.id)} onCheckedChange={(v) => toggle(setGroups, g.id, !!v)} />
-                      {g.name}
+                      {g.name || t('approvals.aDeletedGroup')}
                     </label>
                   ))}
                 </div>

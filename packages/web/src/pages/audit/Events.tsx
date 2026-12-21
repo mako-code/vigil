@@ -20,19 +20,9 @@ import { SearchInput } from '@/etro/ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/etro/ui/select';
 import { Sheet, SheetBody, SheetContent, SheetDescription, SheetHeader, SheetTitle } from '@/etro/ui/sheet';
 import { toast } from '@/etro/ui/toast';
+import { StatusMark, type MarkStatus } from '@/etro/ui/status-mark';
 import { useDebouncedValue } from '@/etro/hooks/use-debounced-value';
-import {
-  AlertCircleIcon,
-  ArrowUpIcon,
-  BanIcon,
-  CheckCircleIcon,
-  ChevronDownIcon,
-  DownloadIcon,
-  ExternalIcon,
-  HistoryIcon,
-  ShieldIcon,
-  UserIcon,
-} from '@/etro/ui/icons';
+import { ArrowUpIcon, ChevronDownIcon, DownloadIcon, ExternalIcon, HistoryIcon, ShieldIcon, UserIcon } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
 import { ApiError, execute, read, type ReadResult } from '../../lib/api';
 import { pollVisible } from '../../lib/poll';
@@ -238,19 +228,15 @@ function useEventLog(f: EventFilter, again: number, hold: boolean) {
   return { rows, waiting, more, busy, fault, load, release };
 }
 
-/** How an event ended: its mark and its word (a refusal amber, a failure red, success quiet). */
+/** each outcome as the mark Etro draws for it: a failure failed, a refusal wants the person, a success done */
+const OUTCOME_MARK: Record<string, MarkStatus> = { failure: 'failed', denied: 'unhealthy', success: 'success' };
+
+/** How an event ended: its state's mark and its word, as every state is shown (a refusal amber, a failure red). */
 function Outcome({ outcome }: { outcome: string }) {
-  const Glyph = outcome === 'failure' ? AlertCircleIcon : outcome === 'denied' ? BanIcon : CheckCircleIcon;
+  const status = OUTCOME_MARK[outcome] ?? 'idle';
+  const word = outcomeWords(outcome);
   return (
-    <span
-      className={cn(
-        'inline-flex items-center gap-1.5 whitespace-nowrap',
-        outcome === 'failure' ? 'text-destructive-text' : outcome === 'denied' ? 'text-warning-text' : 'text-muted-foreground',
-      )}
-    >
-      <Glyph aria-hidden="true" className="size-3.5 shrink-0" />
-      <span className={outcome === 'success' ? 'text-foreground' : undefined}>{outcomeWords(outcome)}</span>
-    </span>
+    <StatusMark status={status} labels={{ [status]: word }} showLabel size="sm" data-outcome={outcome} className="whitespace-nowrap" />
   );
 }
 
@@ -350,7 +336,8 @@ export function EventsTab({
         <SearchInput
           size="sm"
           shortcut={null}
-          className="w-full max-w-80"
+          // on a phone the line's width, the cards' edge under it (the filters wrap below); from sm, its own size
+          className="min-w-0 grow basis-60 sm:max-w-80"
           aria-label={t('audit.findAnEvent')}
           placeholder={t('audit.findAnEvent')}
           value={filter.q}

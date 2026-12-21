@@ -63,6 +63,7 @@ export function RemoveUnused(p: {
   title: string;
   body: string;
   onDone: () => void;
+  className?: string;
 }) {
   const { ask, Asking } = useAsk();
   return (
@@ -73,6 +74,7 @@ export function RemoveUnused(p: {
         label={t('server.removeUnused')}
         icon={<TrashIcon aria-hidden="true" />}
         variant="ghost"
+        className={p.className}
         confirm={() => ask({ title: p.title, body: p.body, confirm: t('server.remove'), danger: true })}
         onStarted={(u) => void waitForRun(u.id).then(p.onDone, p.onDone)}
       />

@@ -36,7 +36,7 @@ function HandOver() {
       <form ref={form} method="post" action={action} className="grid grid-cols-1 gap-6">
         <input type="hidden" name="manifest" value={manifest} />
         <Heading title={t('handoff.title')} line={t('handoff.line')} />
-        <Button type="submit" size="lg" className="w-full" working data-continue="">
+        <Button type="submit" className="w-full" working data-continue="">
           {t('handoff.continue')}
         </Button>
       </form>

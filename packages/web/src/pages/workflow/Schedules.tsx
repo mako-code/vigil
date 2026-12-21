@@ -32,7 +32,7 @@ import { FaultNotice } from '../../components/FaultNotice';
 import { MovingRows, RunMark } from '../../components/AutomateKit';
 import { runState } from '../../lib/runs';
 import { Countdown } from '../../components/RunParts';
-import { locale, t } from '../../i18n';
+import { fmt, t } from '../../i18n';
 
 type Sort = 'next' | 'name' | 'last';
 type Kind = 'all' | 'on' | 'off';
@@ -153,7 +153,7 @@ export function SchedulesTab() {
           <SearchInput
             size="sm"
             shortcut={null}
-            className="w-full max-w-64"
+            className="min-w-0 grow basis-48 sm:max-w-64"
             aria-label={t('schedules.searchSchedules')}
             placeholder={`${t('schedules.searchSchedules')}…`}
             value={q}
@@ -341,7 +341,7 @@ function Summary({ all }: { all: Schedule[] }) {
     d.setDate(start.getDate() + i);
     return {
       start: d.getTime(),
-      label: i === 0 ? t('schedules.today') : i === 1 ? t('schedules.tomorrow') : d.toLocaleDateString(locale(), { weekday: 'long' }),
+      label: i === 0 ? t('schedules.today') : i === 1 ? t('schedules.tomorrow') : fmt().weekday(d.getTime()),
       n: 0,
       names: new Map<string, number>(),
     };
@@ -361,12 +361,7 @@ function Summary({ all }: { all: Schedule[] }) {
   const sig = (d: { n: number; names: Map<string, number> }) => `${d.n}|${[...d.names.entries()].sort().join(',')}`;
   const rest = days.slice(1);
   const sameEveryDay = rest.length > 0 && rest.every((d) => sig(d) === sig(rest[0]!));
-  const hm = (ts: number) =>
-    new Date(ts).toLocaleString(locale(), {
-      weekday: new Date(ts).getDate() !== new Date().getDate() ? 'short' : undefined,
-      hour: '2-digit',
-      minute: '2-digit',
-    });
+  const hm = (ts: number) => fmt().zoned(ts, { weekday: new Date(ts).getDate() !== new Date().getDate() });
   const next24 = (
     <Section
       title={

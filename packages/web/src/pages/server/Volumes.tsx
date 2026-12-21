@@ -9,6 +9,7 @@
 import { useMemo, useState } from 'react';
 import type { VolumeListItem } from '@vigil/shared';
 import { AnimatedNumber } from '@/etro/ui/animated-number';
+import { Button } from '@/etro/ui/button';
 import { SearchInput } from '@/etro/ui/search-input';
 import { SegmentedControl, SegmentedControlItem } from '@/etro/ui/segmented-control';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/Table';
@@ -37,6 +38,8 @@ const rank = (v: VolumeListItem) => (v.in_use ? 0 : anon(v) ? 2 : 1);
 const order = (a: VolumeListItem, b: VolumeListItem) => rank(a) - rank(b) || (b.size ?? 0) - (a.size ?? 0) || a.name.localeCompare(b.name);
 /** a table that runs to its section's edges (the section is its card) */
 const FLUSH = cn('rounded-none border-0 bg-transparent');
+/** rows shown at once, as the Containers tab pages them; Show more brings the next as many */
+const PAGE = 50;
 /** the morph key a volume's row and its page's header share */
 const volumeKey = (server: string, name: string) => `vol:${server}:${name}`;
 
@@ -60,6 +63,10 @@ export function ServerVolumes({ server }: { server: ServerRecord; can: ServerCan
     .sort(order);
   const biggest = Math.max(1, ...all.map((v) => v.size ?? 0));
   const reread = () => list.refetch();
+  // how many rows are drawn: the first page again whenever the filter or the search changes
+  const [more, setMore] = useState({ of: '', n: PAGE });
+  const asNow = `${filter}\n${it}`;
+  const upTo = more.of === asNow ? more.n : PAGE;
   const facts = volumes
     ? [
         t('count.volume', { n: all.length }),
@@ -110,6 +117,7 @@ export function ServerVolumes({ server }: { server: ServerRecord; can: ServerCan
                 title={t('server.removeUnusedcountOtherUnusedVolumes', { unusedCount: unused.length, name: server.name })}
                 body={t('server.tNoContainerMountsGo', { n: unused.length, bytes: unusedBytes })}
                 onDone={reread}
+                className="-me-2"
               />
             ) : null}
           </span>
@@ -117,83 +125,92 @@ export function ServerVolumes({ server }: { server: ServerRecord; can: ServerCan
         <FaultNotice of={list} />
         {volumes ? (
           shown.length ? (
-            <Table caption={t('server.volumes')} containerClassName={FLUSH}>
-              <TableHeader>
-                <TableRow>
-                  <TableHead className="ps-4">{t('server.name')}</TableHead>
-                  <TableHead>{t('server.driver')}</TableHead>
-                  <TableHead className="text-right">{t('server.size')}</TableHead>
-                  <TableHead>{t('parts.state')}</TableHead>
-                  <TableHead className="pe-4">
-                    <span className="sr-only">{t('volume.volumeActions')}</span>
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {shown.map((v) => (
-                  <TableRow key={v.name} className="relative" data-morph-key={volumeKey(server.id, v.name)}>
-                    <TableCell className="max-w-[28rem] ps-4">
-                      <NameCell
-                        href={`/volumes/${server.id}/${encodeURIComponent(v.name)}`}
-                        morph
-                        title={anon(v) ? v.name : undefined}
-                        lead={
-                          <span
-                            className={cn(
-                              'grid size-7 place-items-center rounded-md',
-                              v.in_use ? 'bg-muted text-foreground' : 'bg-muted/50 text-muted-foreground',
-                            )}
-                          >
-                            <HardDriveIcon aria-hidden="true" className="size-3.5" />
-                          </span>
-                        }
-                        name={anon(v) ? t('server.anonymousSlice', { slice: v.name.slice(0, 12) }) : v.name}
-                        sub={anon(v) ? t('server.noNameMadeForOne') : undefined}
-                      />
-                    </TableCell>
-                    <TableCell className="max-w-[8rem]">
-                      <MonoCell>{v.driver}</MonoCell>
-                    </TableCell>
-                    <TableCell className="text-right">
-                      <span className="inline-flex items-center justify-end gap-3">
-                        <span aria-hidden="true" className="hidden h-1 w-24 overflow-hidden rounded-full bg-muted md:block">
-                          <span
-                            className="block h-full rounded-full bg-mark/70"
-                            style={{ width: `${Math.max(2, ((v.size ?? 0) / biggest) * 100)}%` }}
-                          />
-                        </span>
-                        <span className="min-w-16 tabular-nums">{v.size !== undefined && v.size >= 0 ? bytes(v.size) : '—'}</span>
-                      </span>
-                    </TableCell>
-                    <TableCell className={cn('whitespace-nowrap', !v.in_use && 'text-muted-foreground')}>
-                      {v.in_use ? t('server.inUse') : t('server.unused')}
-                    </TableCell>
-                    <TableCell className="pe-4">
-                      <RowActs>
-                        <ActIcon
-                          name="DeleteVolume"
-                          params={{ server: server.id, volume: v.name }}
-                          label={t('server.deleteName', { name: v.name })}
-                          icon={TrashIcon}
-                          size="xs"
-                          disabled={v.in_use}
-                          why={t('server.nameIsMountedStopWhat', { name: v.name })}
-                          confirm={() =>
-                            ask({
-                              title: t('server.deleteTheVolumeName', { name: v.name }),
-                              body: t('server.itsDataGoesWithIt'),
-                              confirm: t('server.deleteVolume'),
-                              danger: true,
-                            })
-                          }
-                          onStarted={(u) => void waitForRun(u.id).then(reread, reread)}
-                        />
-                      </RowActs>
-                    </TableCell>
+            <>
+              <Table caption={t('server.volumes')} containerClassName={FLUSH}>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead className="ps-4">{t('server.name')}</TableHead>
+                    <TableHead>{t('server.driver')}</TableHead>
+                    <TableHead className="text-right">{t('server.size')}</TableHead>
+                    <TableHead>{t('parts.state')}</TableHead>
+                    <TableHead className="pe-4">
+                      <span className="sr-only">{t('volume.volumeActions')}</span>
+                    </TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {shown.slice(0, upTo).map((v) => (
+                    <TableRow key={v.name} className="relative" data-morph-key={volumeKey(server.id, v.name)}>
+                      <TableCell className="max-w-[28rem] ps-4">
+                        <NameCell
+                          href={`/volumes/${server.id}/${encodeURIComponent(v.name)}`}
+                          morph
+                          title={anon(v) ? v.name : undefined}
+                          lead={
+                            <span
+                              className={cn(
+                                'grid size-7 place-items-center rounded-md',
+                                v.in_use ? 'bg-muted text-foreground' : 'bg-muted/50 text-muted-foreground',
+                              )}
+                            >
+                              <HardDriveIcon aria-hidden="true" className="size-3.5" />
+                            </span>
+                          }
+                          name={anon(v) ? t('server.anonymousSlice', { slice: v.name.slice(0, 12) }) : v.name}
+                          sub={anon(v) ? t('server.noNameMadeForOne') : undefined}
+                        />
+                      </TableCell>
+                      <TableCell className="max-w-[8rem]">
+                        <MonoCell>{v.driver}</MonoCell>
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <span className="inline-flex items-center justify-end gap-3">
+                          <span aria-hidden="true" className="hidden h-1 w-24 overflow-hidden rounded-full bg-muted md:block">
+                            <span
+                              className="block h-full rounded-full bg-mark/70"
+                              style={{ width: `${Math.max(2, ((v.size ?? 0) / biggest) * 100)}%` }}
+                            />
+                          </span>
+                          <span className="min-w-16 tabular-nums">{v.size !== undefined && v.size >= 0 ? bytes(v.size) : '—'}</span>
+                        </span>
+                      </TableCell>
+                      <TableCell className={cn('whitespace-nowrap', !v.in_use && 'text-muted-foreground')}>
+                        {v.in_use ? t('server.inUse') : t('server.unused')}
+                      </TableCell>
+                      <TableCell className="pe-4">
+                        <RowActs>
+                          <ActIcon
+                            name="DeleteVolume"
+                            params={{ server: server.id, volume: v.name }}
+                            label={t('server.deleteName', { name: v.name })}
+                            icon={TrashIcon}
+                            size="xs"
+                            disabled={v.in_use}
+                            why={t('server.nameIsMountedStopWhat', { name: v.name })}
+                            confirm={() =>
+                              ask({
+                                title: t('server.deleteTheVolumeName', { name: v.name }),
+                                body: t('server.itsDataGoesWithIt'),
+                                confirm: t('server.deleteVolume'),
+                                danger: true,
+                              })
+                            }
+                            onStarted={(u) => void waitForRun(u.id).then(reread, reread)}
+                          />
+                        </RowActs>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              {shown.length > upTo ? (
+                <div className="flex justify-center border-t border-border p-2">
+                  <Button variant="ghost" size="sm" onClick={() => setMore({ of: asNow, n: upTo + PAGE })}>
+                    {t('server.showNMore', { n: Math.min(PAGE, shown.length - upTo) })}
+                  </Button>
+                </div>
+              ) : null}
+            </>
           ) : (
             <TableNote icon={HardDriveIcon}>{all.length ? t('volume.noVolumeMatches') : t('server.noVolumesOnThisServer')}</TableNote>
           )

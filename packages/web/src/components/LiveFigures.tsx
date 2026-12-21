@@ -1,8 +1,9 @@
 /**
  * A container's load as it moves, as the key figures of its page: a row of figure cards, each figure large in tabular
  * type that rolls to its new value over a sparkline of its last readings (CPU in chart-1, memory chart-2, network
- * chart-3). A `lead` figure, given by the page, says where it stands: running plain, a failed exit in the failure's
- * ink, stopped quiet.
+ * chart-3; the icons stay quiet, the series' colour is its chart's). Two across in a narrow column, an odd last one
+ * the row's whole width; all in one row once there is room for four. A `lead` figure, given by the page, says where it
+ * stands: running plain, a failed exit in the failure's ink, stopped quiet.
  *
  *   <LiveFigures label="pa-ticker" active={running} read={() => …} lead={{ label: 'Up', figure: '4 min', line: '2 processes' }} />
  *
@@ -19,7 +20,7 @@ import type { ChartColor } from '@/etro/ui/chart';
 import { AlertCircleIcon, GaugeIcon, HardDriveIcon, HeartPulseIcon, MemoryChipIcon, SwapVerticalIcon } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
 import type { Icon } from '../lib/icons';
-import { bytes, pct } from '../lib/format';
+import { bytes, pct, rate } from '../lib/format';
 import { flatSeries, IDLE_CPU, spanWords } from './SidePanels';
 import { t, locale } from '../i18n';
 
@@ -114,89 +115,100 @@ export function LiveFigures(p: {
   const spark = (xs: Point[], color: ChartColor, label: string) => (
     <Sparkline variant="area" color={color} label={label} data={vals(xs)} height={h} locale={locale()} />
   );
+  // the inbound rate is the figure ("0 B/s in"), the outbound its line: one sentence, never split across the two
+  const netIn = last ? /^([\d.,]+)\s*(.*)$/.exec(rate(last.rx)) : null;
+  // the same for the disk: the read rate is the figure ("0 B/s read"), the written rate its line
+  const diskRead = last?.block_read !== undefined ? /^([\d.,]+)\s*(.*)$/.exec(rate(last.block_read)) : null;
   return (
-    <div
-      role="group"
-      aria-label={t('parts.labelItsLoadNow', { label: p.label })}
-      className="grid grid-cols-[repeat(auto-fit,minmax(11rem,1fr))] gap-3"
-    >
-      {p.lead ? (
-        <Figure
-          tone={p.lead.state === 'fail' ? 'fail' : p.lead.state === 'quiet' ? 'quiet' : 'plain'}
-          icon={p.lead.icon ?? HeartPulseIcon}
-          label={p.lead.label}
-          value={p.lead.figure}
-          sub={p.lead.line}
-        />
-      ) : null}
-      {!p.active ? (
-        <div className="col-span-full grid gap-1 rounded-xl border border-dashed border-border bg-card/60 p-4 text-card-foreground">
-          <span className="inline-flex items-center gap-1.5 text-ui font-medium text-muted-foreground">
-            <HeartPulseIcon aria-hidden="true" className="size-4" />
-            {t('parts.cpuMemoryAndNetwork')}
-          </span>
-          <span className="text-ui text-muted-foreground">{t('parts.idleLoadShowsHere', { idle: p.idle ?? t('parts.notRunning') })}</span>
-        </div>
-      ) : (
-        <>
+    <div className="@container min-w-0">
+      <div
+        role="group"
+        aria-label={t('parts.labelItsLoadNow', { label: p.label })}
+        className="grid grid-cols-2 gap-3 @max-3xl:[&>:last-child:nth-child(odd)]:col-span-full @3xl:grid-cols-[repeat(auto-fit,minmax(11rem,1fr))]"
+      >
+        {p.lead ? (
           <Figure
-            icon={GaugeIcon}
-            series="text-chart-1"
-            label="CPU"
-            value={last ? cpuWords(last.cpu) : '—'}
-            sub={
-              r.cpu.length > 1
-                ? t('parts.ofOneCorePeakCpuwords', { cpuWords: cpuWords(peak(r.cpu)), over: flatCpu ? over(r.cpu) : '' })
-                : t('parts.ofOneCore')
-            }
-            chart={flatCpu ? undefined : spark(r.cpu, 'chart-1', t('parts.labelCpuOverTheLast', { label: p.label, round: minutes }))}
+            tone={p.lead.state === 'fail' ? 'fail' : p.lead.state === 'quiet' ? 'quiet' : 'plain'}
+            icon={p.lead.icon ?? HeartPulseIcon}
+            label={p.lead.label}
+            value={p.lead.figure}
+            sub={p.lead.line}
           />
-          <Figure
-            icon={MemoryChipIcon}
-            series="text-chart-2"
-            label={t('parts.memory')}
-            value={last ? mb(last.mem_mb) : '—'}
-            sub={
-              last?.mem_limit_mb
-                ? t('parts.ofMbV', {
-                    mb: mb(last.mem_limit_mb),
-                    v: memShare !== undefined ? `, ${pct(memShare * 100, memShare < 0.1 ? 1 : 0)}` : '',
-                  })
-                : (p.memLine ?? t('parts.noLimitSet'))
-            }
-            meter={memShare}
-            meterTone={memShare === undefined ? undefined : memShare >= 0.95 ? 'fail' : memShare >= 0.85 ? 'warn' : undefined}
-            chart={flatMem ? undefined : spark(r.mem, 'chart-2', t('parts.labelMemoryOverTheLast', { label: p.label, round: minutes }))}
-          />
-          <Figure
-            icon={SwapVerticalIcon}
-            series="text-chart-3"
-            label={t('parts.network')}
-            value={last ? `${bytes(last.rx)}/s` : '—'}
-            sub={
-              last
-                ? t('parts.inBytesSOutV', {
-                    bytes: bytes(last.tx),
-                    v: last.pids !== undefined ? ` · ${t('count.process', { n: last.pids })}` : '',
-                  })
-                : t('parts.fromTheNextReading')
-            }
-            chart={flatNet ? undefined : spark(r.net, 'chart-3', t('parts.labelNetworkOverTheLast', { label: p.label, round: minutes }))}
-          />
-          {p.disk ? (
+        ) : null}
+        {!p.active ? (
+          <div className="col-span-full grid gap-1 rounded-xl border border-dashed border-border bg-card/60 p-4 text-card-foreground">
+            <span className="inline-flex items-center gap-1.5 text-ui font-medium text-muted-foreground">
+              <HeartPulseIcon aria-hidden="true" className="size-4" />
+              {t('parts.cpuMemoryAndNetwork')}
+            </span>
+            <span className="text-ui text-muted-foreground">{t('parts.idleLoadShowsHere', { idle: p.idle ?? t('parts.notRunning') })}</span>
+          </div>
+        ) : (
+          <>
             <Figure
-              icon={HardDriveIcon}
-              label={t('parts.disk')}
-              value={last?.block_read !== undefined ? `${bytes(last.block_read)}/s` : '—'}
+              icon={GaugeIcon}
+              label="CPU"
+              value={last ? cpuWords(last.cpu) : '—'}
               sub={
-                last?.block_write !== undefined
-                  ? t('parts.readBytesSWritten', { bytes: bytes(last.block_write) })
-                  : t('parts.fromTheNextReading')
+                r.cpu.length > 1
+                  ? t('parts.ofOneCorePeakCpuwords', { cpuWords: cpuWords(peak(r.cpu)), over: flatCpu ? over(r.cpu) : '' })
+                  : t('parts.ofOneCore')
               }
+              chart={flatCpu ? undefined : spark(r.cpu, 'chart-1', t('parts.labelCpuOverTheLast', { label: p.label, round: minutes }))}
             />
-          ) : null}
-        </>
-      )}
+            <Figure
+              icon={MemoryChipIcon}
+              label={t('parts.memory')}
+              value={last ? mb(last.mem_mb) : '—'}
+              sub={
+                last?.mem_limit_mb
+                  ? t('parts.ofMbV', {
+                      mb: mb(last.mem_limit_mb),
+                      v: memShare !== undefined ? `, ${pct(memShare * 100, memShare < 0.1 ? 1 : 0)}` : '',
+                    })
+                  : (p.memLine ?? t('parts.noLimitSet'))
+              }
+              meter={memShare}
+              meterTone={memShare === undefined ? undefined : memShare >= 0.95 ? 'fail' : memShare >= 0.85 ? 'warn' : undefined}
+              chart={flatMem ? undefined : spark(r.mem, 'chart-2', t('parts.labelMemoryOverTheLast', { label: p.label, round: minutes }))}
+            />
+            <Figure
+              icon={SwapVerticalIcon}
+              label={t('parts.network')}
+              value={netIn ? netIn[1]! : last ? rate(last.rx) : '—'}
+              unit={netIn ? t('sandbox.splitunitIn', { splitUnit: netIn[2]! }) : undefined}
+              sub={
+                last ? (
+                  // each part whole on a line: a count never leaves its noun ("2 Prozesse"), the line breaks between them
+                  <>
+                    <span className="whitespace-nowrap">{t('sandbox.rateOut', { rate: rate(last.tx) })}</span>
+                    {last.pids !== undefined ? (
+                      <>
+                        {' '}
+                        <span className="whitespace-nowrap">· {t('count.process', { n: last.pids })}</span>
+                      </>
+                    ) : null}
+                  </>
+                ) : (
+                  t('parts.fromTheNextReading')
+                )
+              }
+              chart={flatNet ? undefined : spark(r.net, 'chart-3', t('parts.labelNetworkOverTheLast', { label: p.label, round: minutes }))}
+            />
+            {p.disk ? (
+              <Figure
+                icon={HardDriveIcon}
+                label={t('parts.disk')}
+                value={diskRead ? diskRead[1]! : last?.block_read !== undefined ? rate(last.block_read) : '—'}
+                unit={diskRead ? t('parts.splitunitRead', { splitUnit: diskRead[2]! }) : undefined}
+                sub={
+                  last?.block_write !== undefined ? t('parts.rateWritten', { rate: rate(last.block_write) }) : t('parts.fromTheNextReading')
+                }
+              />
+            ) : null}
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -209,10 +221,10 @@ function Figure(p: {
   label: ReactNode;
   value: string | ReactElement;
   sub?: ReactNode;
+  /** a quiet word after the number ("B/s in") */
+  unit?: ReactNode;
   icon?: Icon;
   tone?: 'plain' | 'fail' | 'quiet';
-  /** its chart series' colour, for its icon */
-  series?: string;
   meter?: number;
   meterTone?: 'warn' | 'fail';
   chart?: ReactNode;
@@ -225,14 +237,12 @@ function Figure(p: {
       className="grid min-w-0 content-start gap-1 rounded-xl border border-border bg-card p-4 text-card-foreground"
     >
       <span className="inline-flex min-w-0 items-center gap-1.5 text-ui font-medium text-muted-foreground">
-        {Glyph ? (
-          <Glyph aria-hidden="true" className={cn('size-4 shrink-0', p.tone === 'fail' ? 'text-destructive-text' : p.series)} />
-        ) : null}
+        {Glyph ? <Glyph aria-hidden="true" className={cn('size-4 shrink-0', p.tone === 'fail' && 'text-destructive-text')} /> : null}
         <span className="truncate">{p.label}</span>
       </span>
       <span
         className={cn(
-          'text-display text-2xl tabular-nums',
+          'flex min-w-0 items-baseline text-display text-2xl tabular-nums',
           p.tone === 'fail' ? 'text-destructive-text' : p.tone === 'quiet' ? 'text-muted-foreground' : 'text-foreground',
         )}
       >
@@ -243,6 +253,7 @@ function Figure(p: {
         ) : (
           p.value
         )}
+        {p.unit ? <small className="ms-1 text-ui font-normal text-muted-foreground">{p.unit}</small> : null}
       </span>
       {p.sub ? <span className="min-w-0 text-meta text-muted-foreground">{p.sub}</span> : null}
       {p.meter !== undefined ? (

@@ -332,7 +332,9 @@ function Users() {
                         </span>
                       </span>
                     </TableCell>
-                    <TableCell className="text-muted-foreground">{i.admin ? t('settings.admin') : t('settings.member')}</TableCell>
+                    <TableCell className="whitespace-nowrap text-muted-foreground">
+                      {i.admin ? t('settings.admin') : t('settings.member')}
+                    </TableCell>
                     <TableCell className="text-muted-foreground max-md:hidden">
                       {t('security.linkEnds', { in: ago(i.expires_at) })}
                     </TableCell>
@@ -419,7 +421,8 @@ function UserRow({ u }: { u: Person }) {
           : undefined);
   return (
     <TableRow data-row-id={u.id} data-morph-key={u.id} className="cursor-pointer">
-      <TableCell className="h-12 max-w-0 w-[40%] min-w-52">
+      {/* narrower on a phone, so the role beside it stays on one line without the table scrolling */}
+      <TableCell className="h-12 max-w-0 w-[40%] min-w-40 sm:min-w-52">
         <span className="flex min-w-0 items-center gap-3">
           <UserAvatar user={u} />
           <span className="grid min-w-0">
@@ -445,7 +448,7 @@ function UserRow({ u }: { u: Person }) {
           </span>
         </span>
       </TableCell>
-      <TableCell className="text-muted-foreground">{roleWord(u)}</TableCell>
+      <TableCell className="whitespace-nowrap text-muted-foreground">{roleWord(u)}</TableCell>
       <TableCell className="text-muted-foreground max-md:hidden">
         {u.service_user ? t('settings.apiKeysOnly') : (u.logins ?? []).map(loginLabel).join(', ') || t('settings.noSignInYet2')}
       </TableCell>
@@ -482,7 +485,7 @@ function NextSteps({ enrolled, onNew }: { enrolled: boolean; onNew: (kind: 'pers
         </span>
       </>
     );
-    const cls = 'flex w-full min-w-0 items-center gap-3 px-4 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring';
+    const cls = 'flex w-full min-w-0 items-center gap-3 px-5 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring';
     return (
       <li>
         {href ? (

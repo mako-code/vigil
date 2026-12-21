@@ -59,7 +59,7 @@ export function RunRow({ u, on, line, morph }: { u: UpdateItem; on?: string; lin
       data-out={runOutcome(u)}
       data-morph-key={morph ? u.id : undefined}
       morph={morph ? undefined : false}
-      className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring"
+      className="flex min-w-0 items-center gap-3 px-5 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring"
     >
       <RunMark u={u} />
       <span className="grid min-w-0 flex-1">
@@ -128,7 +128,7 @@ export function Problems(p: { ids: string[]; last?: UpdateItem; alert?: string; 
           <A
             href={`/activity/${failed.id}`}
             morph={false}
-            className="flex min-w-0 items-start gap-3 px-4 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring"
+            className="flex min-w-0 items-start gap-3 px-5 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring"
           >
             <RunMark u={failed} />
             <span className="grid min-w-0 flex-1 gap-0.5">
@@ -185,19 +185,13 @@ const took = (u: UpdateItem) => (u.end_ts ? duration(u.end_ts - u.start_ts) : t(
 function Ways({ ways }: { ways: RunWay[] }) {
   return (
     <Section
-      title={
-        <span className="inline-flex items-baseline gap-2">
-          {t('parts.whatStartsARun')}
-          <span className="text-ui font-normal text-muted-foreground">
-            {t('parts.nOfMOn', { n: ways.filter((w) => w.on !== false).length, m: ways.length })}
-          </span>
-        </span>
-      }
+      title={t('parts.whatStartsARun')}
+      description={t('parts.nOfMOn', { n: ways.filter((w) => w.on !== false).length, m: ways.length })}
       flush
     >
       <MovingRows className="py-1">
         {ways.map((w) => (
-          <div key={w.what} data-off={w.on === false ? '' : undefined} className="flex min-w-0 items-start gap-3 px-4 py-2.5 text-ui">
+          <div key={w.what} data-off={w.on === false ? '' : undefined} className="flex min-w-0 items-start gap-3 px-5 py-2.5 text-ui">
             <RowTile icon={w.icon} />
             <span className="grid min-w-0 flex-1 gap-0.5">
               <span className={w.on === false ? 'text-muted-foreground' : 'text-foreground'}>{w.what}</span>

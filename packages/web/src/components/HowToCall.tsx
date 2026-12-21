@@ -32,11 +32,11 @@ export function HowToCall({ who, here }: { who: string; here?: boolean }) {
             </>
           )}
         </p>
-        {/* the copy button beside the call, never over it: the call scrolls sideways on a narrow screen */}
+        {/* the copy button beside the call, never over it: on a narrow screen a long line wraps, never cut off */}
         <div className="flex min-w-0 items-start gap-1 rounded-lg border border-border bg-muted/40 py-1 ps-4 pe-1">
           <pre
             ref={focusWhenScrollable}
-            className="focus-visible:focus-ring-inset min-w-0 flex-1 overflow-x-auto py-2 font-mono text-meta leading-relaxed"
+            className="focus-visible:focus-ring-inset min-w-0 flex-1 py-2 font-mono text-meta leading-relaxed wrap-anywhere whitespace-pre-wrap"
           >
             {call}
           </pre>

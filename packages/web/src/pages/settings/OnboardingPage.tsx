@@ -7,6 +7,7 @@
  * made, with the docker run that starts such an agent (the same command Connect a server gives); after that only its
  * name and use remain.
  */
+import { Token } from '../../components/app-parts';
 import { useState } from 'react';
 import { Button } from '@/etro/ui/button';
 import { CopyButton } from '@/etro/ui/copy-button';
@@ -198,7 +199,7 @@ function Onboarding() {
       <ItemTable<OnboardingKey>
         label={t('settings.onboardingKeys')}
         title={t('settings.onboardingKeys')}
-        facts={keys.value && !keys.fault ? (all.length ? t('count.onboardingKey', { n: all.length }) : t('settings.noneYet2')) : undefined}
+        facts={keys.value && !keys.fault && all.length ? t('count.onboardingKey', { n: all.length }) : undefined}
         columns={[{ label: t('settings.colKey') }, { label: t('settings.colEnds') }, { label: t('settings.colServersAdded'), wide: true }]}
         rows={all}
         keyOf={(k) => k.id}
@@ -211,7 +212,7 @@ function Onboarding() {
           ) : (
             <span className="grid gap-0.5">
               <span className="font-medium text-foreground">{t('settings.obEmptyTitle')}</span>
-              <span>{t('settings.obEmptyLine')}</span>
+              <span>{t('settings.obEmptyLine', { button: t('server.connectAServer') })}</span>
             </span>
           )
         }
@@ -288,7 +289,7 @@ function HowAServerJoins() {
     <Section title={t('settings.howAServerJoins')} flush>
       <ol className="divide-y divide-border">
         {steps.map((s, i) => (
-          <li key={i} className="flex items-start gap-3 px-4 py-3">
+          <li key={i} className="flex items-start gap-3 px-5 py-3">
             <Tile icon={s.icon} tone={i === 0 ? 'mark' : undefined} />
             <span className="grid min-w-0 gap-0.5">
               <span className="text-meta text-muted-foreground">{t('settings.stepN', { n: i + 1 })}</span>
@@ -308,7 +309,7 @@ function AddedByKeys({ added }: { added: Added[] }) {
     <Section title={t('settings.addedByKeys')} description={t('count.server', { n: added.length })} flush>
       <ul className="divide-y divide-border">
         {added.slice(0, 10).map((o) => (
-          <li key={`${o.key}:${o.id || o.name}`} className="flex min-w-0 items-center gap-3 px-4 py-2.5">
+          <li key={`${o.key}:${o.id || o.name}`} className="flex min-w-0 items-center gap-3 px-5 py-2.5">
             <Tile icon={ServerIcon} size="sm" />
             <span className="grid min-w-0 gap-0.5">
               {o.href ? (
@@ -492,7 +493,7 @@ function Made({
             </Field>
             <CodeBlock label={t('settings.dockerRunCommand')}>{command}</CodeBlock>
             <p className="text-meta text-muted-foreground">
-              <Msg k="settings.buildTheImageOnceFrom" values={{ code: (inner) => <code className="font-mono">{inner}</code> }} />
+              <Msg k="settings.buildTheImageOnceFrom" values={{ code: (inner) => <Token>{inner}</Token> }} />
             </p>
           </div>
         ) : null}

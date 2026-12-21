@@ -42,7 +42,8 @@ import {
   UnlinkIcon,
 } from '@/etro/ui/icons';
 import { read, write, ApiError } from '../lib/api';
-import { PageAccessContext } from '../lib/access';
+import { PageAccessContext, useLacksExecute } from '../lib/access';
+import { useMediaQuery } from '../lib/media';
 import { store, useList, useUser } from '../lib/store';
 import { useRead } from '../lib/reads';
 import { useValue } from '../lib/signal';
@@ -171,40 +172,85 @@ export function ContainerPage(p: { server: string; container: string }) {
     ...(canExec ? [{ label: t('container.destroyContainer'), icon: TrashIcon, danger: true, onSelect: () => void destroy() }] : []),
   ];
 
+  const askStop = () =>
+    ask({
+      title: t('container.stopName', { name }),
+      body: t('container.dockerStopsNameOnNameof', { name, nameOf: server?.name ?? 'none' }),
+      confirm: t('container.stop'),
+      cancel: t('apppage.keepItRunning'),
+      danger: true,
+    });
+  // on a phone Stop or Start and Restart fold into More, with their words, as an app's, a sandbox's and a service's
+  const fold = useMediaQuery('(max-width: 39.99rem)');
+  const lacks = useLacksExecute();
+  const folded: MenuItem[] = fold
+    ? [
+        ...(running
+          ? lacks('StopContainer', params)
+            ? []
+            : [
+                {
+                  label: t('container.stop'),
+                  icon: StopIcon,
+                  onSelect: () =>
+                    void askStop().then((ok) => {
+                      if (ok) void runExecution('StopContainer', params, name);
+                    }),
+                },
+              ]
+          : lacks('StartContainer', params)
+            ? []
+            : [{ label: t('container.start'), icon: PlayIcon, onSelect: () => void runExecution('StartContainer', params, name) }]),
+        ...(lacks('RestartContainer', params)
+          ? []
+          : [
+              {
+                label: t('container.restart'),
+                icon: RefreshIcon,
+                disabled: !running,
+                why: t('container.itIsNotRunning'),
+                onSelect: () => void runExecution('RestartContainer', params, name),
+              },
+            ]),
+        { label: '', separator: true },
+      ]
+    : [];
+
   const actions = item ? (
     <div role="group" aria-label={t('container.containerActions')} className="flex flex-wrap items-center gap-2">
-      {running ? (
+      {fold ? null : running ? (
         <ExecButton
           name="StopContainer"
           params={params}
+          size="default"
           label={t('container.stop')}
           icon={<StopIcon aria-hidden="true" />}
-          confirm={() =>
-            ask({
-              title: t('container.stopName', { name }),
-              body: t('container.dockerStopsNameOnNameof', { name, nameOf: server?.name ?? 'none' }),
-              confirm: t('container.stop'),
-              cancel: t('apppage.keepItRunning'),
-              danger: true,
-            })
-          }
+          confirm={askStop}
         />
       ) : (
-        <ExecButton name="StartContainer" params={params} label={t('container.start')} icon={<PlayIcon aria-hidden="true" />} />
+        <ExecButton
+          name="StartContainer"
+          params={params}
+          size="default"
+          label={t('container.start')}
+          icon={<PlayIcon aria-hidden="true" />}
+        />
       )}
-      <ExecButton
-        name="RestartContainer"
-        params={params}
-        label={t('container.restart')}
-        icon={<RefreshIcon aria-hidden="true" />}
-        disabled={!running}
-        why={t('container.itIsNotRunning')}
-      />
-      <MoreButton items={menu} />
+      {fold ? null : (
+        <ExecButton
+          name="RestartContainer"
+          params={params}
+          size="default"
+          label={t('container.restart')}
+          icon={<RefreshIcon aria-hidden="true" />}
+          disabled={!running}
+          why={t('container.itIsNotRunning')}
+        />
+      )}
+      <MoreButton size="icon" items={[...folded, ...menu]} />
     </div>
   ) : undefined;
 
-  const link = 'text-foreground underline-offset-4 hover:text-mark hover:underline';
   const serviceOwner = item?.owner;
   const where =
     serviceOwner && item.service ? (
@@ -215,7 +261,11 @@ export function ContainerPage(p: { server: string; container: string }) {
           owner: serviceOwner.name,
           server: server?.name ?? 'none',
           link: (inner: ReactNode) => (
-            <A href={hrefOf(serviceOwner.type, serviceOwner.id)} morph={false} className={link}>
+            <A
+              href={hrefOf(serviceOwner.type, serviceOwner.id)}
+              morph={false}
+              className="text-foreground underline underline-offset-4 hover:text-mark"
+            >
               {inner}
             </A>
           ),
@@ -228,7 +278,7 @@ export function ContainerPage(p: { server: string; container: string }) {
           server: server?.name ?? 'none',
           link: (inner: ReactNode) =>
             server ? (
-              <A href={hrefOf('Server', server.id)} morph={false} className={link}>
+              <A href={hrefOf('Server', server.id)} morph={false} className="text-foreground underline underline-offset-4 hover:text-mark">
                 {inner}
               </A>
             ) : (
@@ -237,27 +287,22 @@ export function ContainerPage(p: { server: string; container: string }) {
         }}
       />
     );
+  // the facts stand apart by their gap, as every header's do: no separator to hang at a line's end or start the next
   const facts = (
-    <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-ui text-muted-foreground">
+    <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 text-ui text-muted-foreground">
       <span>{where}</span>
       {item ? (
         <>
-          <span aria-hidden="true">·</span>
           <span>
             <ContainerStatus container={item} startedAt={inspect.value?.State?.StartedAt} />
           </span>
-          {inspect.value?.Created ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{t('container.madeAgo', { ago: ago(Date.parse(inspect.value.Created)) })}</span>
-            </>
-          ) : null}
-          <span aria-hidden="true">·</span>
-          {serviceOwner ? (
+          {inspect.value?.Created ? <span>{t('container.madeAgo', { ago: ago(Date.parse(inspect.value.Created)) })}</span> : null}
+          {/* the owner once: the where sentence links it when the container is one of its services */}
+          {serviceOwner && item.service ? null : serviceOwner ? (
             <A
               href={hrefOf(serviceOwner.type, serviceOwner.id)}
               data-morph-key={serviceOwner.id}
-              className="inline-flex items-center gap-1 text-foreground hover:text-mark"
+              className="inline-flex items-center gap-1 text-foreground underline underline-offset-4 hover:text-mark"
             >
               <OwnerIcon type={serviceOwner.type} />
               {serviceOwner.name}
@@ -267,12 +312,7 @@ export function ContainerPage(p: { server: string; container: string }) {
               {item.project ? t('container.projectComposeNotManaged', { project: item.project }) : t('container.notManagedByVigil')}
             </span>
           )}
-          {inspect.value ? (
-            <>
-              <span aria-hidden="true">·</span>
-              <span>{t('count.restart', { n: inspect.value.RestartCount ?? 0 })}</span>
-            </>
-          ) : null}
+          {inspect.value ? <span>{t('count.restart', { n: inspect.value.RestartCount ?? 0 })}</span> : null}
         </>
       ) : null}
     </span>

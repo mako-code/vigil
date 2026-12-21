@@ -276,7 +276,12 @@ await checkInBrowsers({ admin: ['admin', password], env: { VIGIL_LOCAL_AGENT: 'f
   await call('SetSecretsPolicy', { sharing: { require_sign_in: true, max_hours: 2 } });
   const stored = await call('CreateSecret', { path: '/', name: 'SHARED_TEST', env: 'base', is_secret: true, value: 'a saved value' });
   await page.goto(base + '/secrets/s/' + stored.id);
-  await page.locator('[data-share-secret]').click();
+  // at 390 px the secret page's Share is an item of its More actions menu (a button of its own from 40rem up)
+  const shareSaved = async () => {
+    await page.getByRole('group', { name: 'Secret actions' }).getByRole('button', { name: 'More actions' }).click();
+    await page.getByRole('menuitem', { name: 'Share', exact: true }).click();
+  };
+  await shareSaved();
   const saved = await make();
   assert.deepEqual(saved.request.from, { id: stored.id, env: 'base', version: 1 });
   assert.equal(saved.request.require_sign_in, true);
@@ -310,7 +315,7 @@ await checkInBrowsers({ admin: ['admin', password], env: { VIGIL_LOCAL_AGENT: 'f
   console.log('ok  saved value, version and source, policy cap, signed-out refusal, signed-in view past the installed app');
 
   // ---- taken back: the saved secret a link was made from changes, and the page says so (410)
-  await page.locator('[data-share-secret]').click();
+  await shareSaved();
   const ended = await make();
   await call('SetSecrets', { env: 'base', changes: [{ path: '/', name: 'SHARED_TEST', value: 'a new value' }] });
   const insider = await admin.newPage();

@@ -160,16 +160,24 @@ export function BuildPage({ id }: { id: string }) {
   const actions = b ? (
     <>
       {building ? (
-        <ExecButton name="CancelBuild" params={{ build: b.id }} label={t('build.cancel')} icon={<CloseIcon aria-hidden="true" />} />
+        <ExecButton
+          size="default"
+          name="CancelBuild"
+          params={{ build: b.id }}
+          label={t('build.cancel')}
+          icon={<CloseIcon aria-hidden="true" />}
+        />
       ) : null}
       {info.last_built_at ? (
         <DeployMenu
+          size="default"
           build={b.id}
           version={b.config.version}
           title={t('build.deployVertextTheLatestVersion', { verText: verText(b.config.version) })}
         />
       ) : null}
       <ExecButton
+        size="default"
         name="RunBuild"
         params={{ build: b.id }}
         label={t('build.build')}
@@ -204,10 +212,10 @@ export function BuildPage({ id }: { id: string }) {
         title={t('build.everyBuild')}
         bars={t('build.howItsBuildsGo')}
         words={(u) => (u.version ? t('build.buildVertext', { verText: verText(u.version) }) : t('build.build'))}
-        empty={t('build.thisBuildHasNotRun')}
+        empty={t('build.thisBuildHasNotRun', { button: t('build.build') })}
         start={<ExecButton name="RunBuild" params={{ build: b.id }} label={t('build.build')} icon={<HammerIcon aria-hidden="true" />} />}
         ways={[
-          { icon: CursorClickIcon, what: t('build.byHand'), line: t('build.buildOnThisPageOr') },
+          { icon: CursorClickIcon, what: t('build.byHand'), line: t('build.buildOnThisPageOr', { button: t('build.build') }) },
           {
             icon: WebhookIcon,
             what: t('build.onAPush'),

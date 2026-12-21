@@ -196,7 +196,12 @@ export function FlowPage(p: FlowPageProps): ReactNode {
       />
       <div data-page-part="1" data-flow-state={phase} className="min-w-0 px-5 pt-5">
         <Columns
-          main={<div className="grid min-w-0 content-start gap-5">{p.children}</div>}
+          main={
+            // beside the summary, the steps start under a line as tall as its heading line (a text-ui line, 1.25rem,
+            // and the gap-2 under it: pt-7), so the step card and the summary card start level and both keep the
+            // body's space under the header's rule
+            <div className={cn('grid min-w-0 content-start gap-5', p.side && 'min-[1080px]:pt-7')}>{p.children}</div>
+          }
           side={
             p.side ? (
               <aside aria-labelledby={sideId} className="grid min-w-0 content-start gap-2 min-[1080px]:sticky min-[1080px]:top-4">
@@ -546,6 +551,8 @@ export function Choice(p: {
           </span>
         ) : null)}
       <span className="grid min-w-0 flex-1 content-start gap-0.5">
+        {/* the aside (a step count, a schedule) stays on its name's line while both fit; when they do not, it drops under
+            the name whole, never squeezing the name onto two lines */}
         <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
           <span
             id={`${id}-t`}
@@ -553,7 +560,7 @@ export function Choice(p: {
           >
             {p.title}
           </span>
-          {p.aside ? <span className="text-meta text-muted-foreground">{p.aside}</span> : null}
+          {p.aside ? <span className="shrink-0 text-meta whitespace-nowrap text-muted-foreground">{p.aside}</span> : null}
         </span>
         {p.line ? (
           <span id={`${id}-l`} className="min-w-0 text-pretty text-muted-foreground [overflow-wrap:anywhere]">

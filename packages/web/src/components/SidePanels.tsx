@@ -64,7 +64,7 @@ export function RecentRuns(p: { type: TargetType; id: string; rows?: number; tit
           <FaultNotice of={older} />
         </div>
       ) : !known ? (
-        <p role="status" className="px-4 py-3 text-ui text-muted-foreground">
+        <p role="status" className="px-5 py-3 text-ui text-muted-foreground">
           {t('parts.readingItsRuns')}
         </p>
       ) : list.length ? (
@@ -115,7 +115,7 @@ export function SideRow({
   line?: ReactNode;
 }) {
   return (
-    <A href={href} morph={false} className="flex min-w-0 items-start gap-3 px-4 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring">
+    <A href={href} morph={false} className="flex min-w-0 items-start gap-3 px-5 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring">
       {lead}
       <span className="grid min-w-0 flex-1 gap-0.5">
         {over ? <span className="text-meta text-muted-foreground">{over}</span> : null}
@@ -181,7 +181,7 @@ export function OpenAlerts(p: { ids: string[]; title?: string; also?: { ids: str
           ))}
         </div>
       ) : (
-        <p className="px-4 py-3 text-ui text-muted-foreground">{t('parts.noneOpen')}</p>
+        <p className="px-5 py-3 text-ui text-muted-foreground">{t('parts.noneOpen')}</p>
       )}
     </Section>
   );
@@ -211,8 +211,9 @@ export function runFacts(runs: UpdateItem[]): string {
 }
 
 /**
- * The last runs, oldest on the left: each bar's height is how long it took, ink when it went well, red when it failed,
- * the working colour while it runs. Each bar opens its run.
+ * The last runs, oldest on the left: each bar's height is how long it took, in the chosen colour (`--mark`, the first
+ * series) when it went well, red when it failed, the working colour (`--signal`) while it runs. On a wide card the bars
+ * keep a slim width (each at most 1.5rem, spread across the row), never slabs. Each bar opens its run.
  */
 export function RunBars(p: { runs: UpdateItem[]; label: string; count?: number; words?: (u: UpdateItem) => string }) {
   useValue(tick);
@@ -226,10 +227,10 @@ export function RunBars(p: { runs: UpdateItem[]; label: string; count?: number; 
     return `${what}: ${how}, ${dateTime(u.start_ts)}`;
   };
   return (
-    <div className="grid gap-1.5">
-      <div role="list" aria-label={p.label} className="flex h-16 items-end gap-[3px]">
+    <div className="grid w-full gap-1.5">
+      <div role="list" aria-label={p.label} className="flex h-16 items-end justify-between gap-[3px]">
         {Array.from({ length: empty }, (_, i) => (
-          <span key={`e${i}`} aria-hidden="true" className="h-1 min-w-0 flex-1 rounded-xs bg-muted" />
+          <span key={`e${i}`} aria-hidden="true" className="h-1 min-w-0 max-w-6 flex-1 rounded-xs bg-muted" />
         ))}
         {shown.map((u) => {
           const o = runOutcome(u);
@@ -244,14 +245,14 @@ export function RunBars(p: { runs: UpdateItem[]; label: string; count?: number; 
               aria-label={say(u)}
               style={{ height: `${Math.max(6, Math.round((runMs(u) / longest) * 100))}%` }}
               className={cn(
-                'min-w-0 flex-1 rounded-xs hover:opacity-80 focus-visible:focus-ring',
+                'min-w-0 max-w-6 flex-1 rounded-xs hover:opacity-80 focus-visible:focus-ring',
                 o === 'failed'
                   ? 'bg-destructive'
                   : o === 'running'
-                    ? 'bg-info'
+                    ? 'bg-signal'
                     : o === 'cancelled'
                       ? 'bg-muted-foreground/40'
-                      : 'bg-foreground/70',
+                      : 'bg-mark',
               )}
             />
           );
@@ -329,19 +330,19 @@ export function LogTail(p: {
           : undefined
       }
       actions={
-        <A href={p.href} onClick={p.onOpen} morph={false} className="text-ui text-muted-foreground hover:text-foreground">
+        <A href={p.href} onClick={p.onOpen} morph={false} className={textXs}>
           {t('parts.allLogs')}
         </A>
       }
       flush
     >
       {!p.sources.length ? (
-        <p className="px-4 py-3 text-ui text-muted-foreground">{p.empty ?? t('parts.nothingRunsNowSoNothing')}</p>
+        <p className="px-5 py-3 text-ui text-muted-foreground">{p.empty ?? t('parts.nothingRunsNowSoNothing')}</p>
       ) : error && !lines.length ? (
-        <p className="px-4 py-3 text-ui text-muted-foreground">{t('parts.itsLogsCouldNotBe', { error })}</p>
+        <p className="px-5 py-3 text-ui text-muted-foreground">{t('parts.itsLogsCouldNotBe', { error })}</p>
       ) : (
         // a log is a stream: a new line is at the foot and the oldest goes at the top, at once (nothing slides)
-        <div role="log" aria-label={p.label} data-stream="" className="grid gap-0.5 overflow-x-auto px-4 py-3 font-mono text-meta">
+        <div role="log" aria-label={p.label} data-stream="" className="grid gap-0.5 overflow-x-auto px-5 py-3 font-mono text-meta">
           {lines.length ? (
             lines.map((l) => (
               <div key={l.id} data-level={l.level} className="flex min-w-0 gap-3 whitespace-pre">

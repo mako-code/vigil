@@ -5,6 +5,7 @@
  *
  *   <ScanPolicyRows d={d} />   (the page's own useDraft; the fields are the config's scan_*)
  */
+import { Token } from './app-parts';
 import type { SCAN_BLOCK_SEVERITIES } from '@vigil/shared';
 import { read } from '../lib/api';
 import { useRead } from '../lib/reads';
@@ -43,7 +44,16 @@ export const BLOCK_AT_OPTIONS: { value: Severity; label: string }[] = [
     },
   },
 ];
-export const IGNORE_LINE = (): string => t('parts.ignoreLine');
+/** The ignore list's help, its exp: date drawn as a token that stays whole. */
+export function IgnoreLine() {
+  return (
+    <>
+      {t('parts.ignoreLine')
+        .split(/(exp:\d{4}-\d{2}-\d{2})/)
+        .map((part, i) => (i % 2 ? <Token key={i}>{part}</Token> : part))}
+    </>
+  );
+}
 
 export function ScanPolicyRows({ d }: { d: Draft }) {
   const core = useRead(() => read('GetScanPolicy', {}).then((r) => r.global), []);
@@ -99,7 +109,7 @@ export function ScanPolicyRows({ d }: { d: Draft }) {
                 lang="text"
                 minHeight={96}
                 placeholder={t('parts.waitingOnUpstreamCve2026')}
-                line={IGNORE_LINE()}
+                line={<IgnoreLine />}
               />
             </>
           ) : null}

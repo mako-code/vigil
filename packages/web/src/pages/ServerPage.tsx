@@ -162,9 +162,7 @@ export function ServerPage({ id }: { id: string }) {
     !s || noDocker || (!unusedItems.length && !cacheItem && !systemItem) ? null : (
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={
-            <Button variant="outline" size="sm" disabled={!up} focusableWhenDisabled title={up ? undefined : t('server.unreachableNow')} />
-          }
+          render={<Button variant="outline" disabled={!up} focusableWhenDisabled title={up ? undefined : t('server.unreachableNow')} />}
         >
           <WandIcon aria-hidden="true" />
           {t('server.cleanUp')}
@@ -242,7 +240,7 @@ export function ServerPage({ id }: { id: string }) {
       {cleanUp}
       {/* a shell only where one can open: the server answers, and the person may use its terminal */}
       {up && can.terminal ? (
-        <Button variant="default" size="sm" nativeButton={false} render={<A href={terminalHref} morph={false} />}>
+        <Button variant="default" nativeButton={false} render={<A href={terminalHref} morph={false} />}>
           <TerminalIcon aria-hidden="true" />
           {t('server.terminal')}
         </Button>

@@ -201,7 +201,6 @@ export function AfterDeployRows({ d, kind }: { d: Draft; kind: 'app' | 'deployme
             placeholder="http://localhost:8080/health"
             type="url"
             mono
-            wide
             dependent
           />
           {d.draft.health_url ? (

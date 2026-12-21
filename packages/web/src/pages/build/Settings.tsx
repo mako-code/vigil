@@ -6,14 +6,18 @@
  * counts up; its arguments, labels, extra flags, buildx and secret interpolation; when a push builds it and its webhook
  * (git only); its links.
  */
+import { Token } from '../../components/app-parts';
 import { stableText } from '../../lib/drafts';
 import { Badge } from '@/etro/ui/badge';
 import { Button } from '@/etro/ui/button';
+import { NumberField, NumberFieldDecrement, NumberFieldGroup, NumberFieldIncrement, NumberFieldInput } from '@/etro/ui/number-field';
 import { SegmentedControl, SegmentedControlItem } from '@/etro/ui/segmented-control';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/etro/ui/select';
 import { PlusIcon, TrashIcon } from '@/etro/ui/icons';
 import { read } from '../../lib/api';
 import { useRead } from '../../lib/reads';
 import { useCanChange } from '../../lib/access';
+import { useMediaQuery } from '../../lib/media';
 import { BoolRow, CodeRow, FormRow, FormSection, ListRow, SaveBar, TextField, TextRow, useDraft } from '../../components/ConfigForm';
 import { GitFields } from '../../components/GitFields';
 import { RunsOnRow } from '../../components/RunsOn';
@@ -22,7 +26,7 @@ import { HookAddresses } from '../../components/WebhookUrls';
 import { SecretTextRow } from '../../components/SecretsLock';
 import { FaultNotice } from '../../components/FaultNotice';
 import { sourceOf, type Build, type Registry, type Source, type Ver } from './model';
-import { t } from '../../i18n';
+import { locale, Msg, t } from '../../i18n';
 
 const SOURCE_WORDS: Record<Source, () => string> = {
   ui: () => t('build.writtenHere2'),
@@ -34,12 +38,15 @@ export function SettingsTab({ b, save }: { b: Build; save: (c: Record<string, un
   const d = useDraft<Record<string, any>>(b.config);
   const canChange = useCanChange();
   const source = sourceOf(d.draft);
+  // where the Dockerfile is: three choices in a row, a select on a phone (the row does not fit there)
+  const wide = useMediaQuery('(min-width: 640px)');
+  const sourceChoices = (['ui', 'git', 'host'] as const).map((value) => ({ value, label: SOURCE_WORDS[value]() }));
   const flags = useRead(() => read('ListCommonBuildFlags'), [], { fallback: [] });
   const accounts = useRead(() => read('ListRegistryAccountsFromConfig'), [], { fallback: [] });
   const hooks = useRead(() => read('GetWebhookUrls', { target: { type: 'Build', id: b.id } }), [b.id]);
   const images = useRead(() => read('GetBuildImages', { build: b.id }), [b.id, stableText(b.config)]);
   const ver: Ver = d.draft.version ?? { major: 0, minor: 0, patch: 0 };
-  const setVer = (k: keyof Ver, v: string) => d.set('version', { ...ver, [k]: Math.max(0, Math.round(Number(v) || 0)) });
+  const setVer = (k: keyof Ver, v: number | null) => d.set('version', { ...ver, [k]: Math.max(0, Math.round(v ?? 0)) });
   const regs: Registry[] = d.draft.registries ?? [];
   const setReg = (i: number, k: keyof Registry, v: string) =>
     d.set(
@@ -62,18 +69,27 @@ export function SettingsTab({ b, save }: { b: Build; save: (c: Record<string, un
 
       <FormSection title={t('build.source')}>
         <FormRow label={t('build.dockerfileComesFrom')} description={t('build.writtenHereAGitRepo')}>
-          {canChange ? (
-            <SegmentedControl<Source>
-              aria-label={t('build.dockerfileComesFrom')}
-              size="sm"
-              value={source}
-              onValueChange={pick}
-              className="max-w-full overflow-x-auto"
-            >
-              <SegmentedControlItem value="ui">{SOURCE_WORDS.ui()}</SegmentedControlItem>
-              <SegmentedControlItem value="git">{SOURCE_WORDS.git()}</SegmentedControlItem>
-              <SegmentedControlItem value="host">{SOURCE_WORDS.host()}</SegmentedControlItem>
+          {canChange && wide ? (
+            <SegmentedControl<Source> aria-label={t('build.dockerfileComesFrom')} size="sm" value={source} onValueChange={pick}>
+              {sourceChoices.map((c) => (
+                <SegmentedControlItem key={c.value} value={c.value}>
+                  {c.label}
+                </SegmentedControlItem>
+              ))}
             </SegmentedControl>
+          ) : canChange ? (
+            <Select<Source> items={sourceChoices} value={source} onValueChange={(v) => v !== null && pick(v)}>
+              <SelectTrigger size="sm" aria-label={t('build.dockerfileComesFrom')} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {sourceChoices.map((c) => (
+                  <SelectItem key={c.value} value={c.value}>
+                    {c.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           ) : (
             <span className="py-1.5 text-ui text-foreground">{SOURCE_WORDS[source]()}</span>
           )}
@@ -199,11 +215,34 @@ export function SettingsTab({ b, save }: { b: Build; save: (c: Record<string, un
 
       <FormSection title={t('build.version')}>
         <FormRow label={t('build.version')} description={t('build.theNextBuildAddsOne')}>
-          <span className="grid w-full max-w-[18rem] grid-cols-3 gap-2">
-            <TextField ariaLabel={t('build.major')} value={String(ver.major)} onInput={(v) => setVer('major', v)} mono />
-            <TextField ariaLabel={t('build.minor')} value={String(ver.minor)} onInput={(v) => setVer('minor', v)} mono />
-            <TextField ariaLabel={t('build.patch')} value={String(ver.patch)} onInput={(v) => setVer('patch', v)} mono />
-          </span>
+          {canChange ? (
+            <span className="flex flex-wrap items-center gap-1.5">
+              {(
+                [
+                  ['major', t('build.major')],
+                  ['minor', t('build.minor')],
+                  ['patch', t('build.patch')],
+                ] as const
+              ).map(([k, label], i) => (
+                <span key={k} className="inline-flex items-center gap-1.5">
+                  {i ? (
+                    <span aria-hidden="true" className="text-ui text-muted-foreground">
+                      .
+                    </span>
+                  ) : null}
+                  <NumberField locale={locale()} value={ver[k]} onValueChange={(v) => setVer(k, v)} min={0} step={1} className="w-28">
+                    <NumberFieldGroup>
+                      <NumberFieldDecrement />
+                      <NumberFieldInput aria-label={label} />
+                      <NumberFieldIncrement />
+                    </NumberFieldGroup>
+                  </NumberField>
+                </span>
+              ))}
+            </span>
+          ) : (
+            <span className="py-1.5 font-mono text-ui tabular-nums">{[ver.major, ver.minor, ver.patch].join('.')}</span>
+          )}
         </FormRow>
         <BoolRow d={d} k="bump_version" label={t('build.countUpEachBuild')} />
       </FormSection>
@@ -215,7 +254,7 @@ export function SettingsTab({ b, save }: { b: Build; save: (c: Record<string, un
           label={t('build.buildArgs')}
           lang="env"
           placeholder={t('build.nodeEnvProduction')}
-          line={t('build.buildArgKeyValueA')}
+          line={<Msg k="build.buildArgKeyValueA" values={{ code: (inner) => <Token>{inner}</Token> }} />}
         />
         <CodeRow
           d={d}
@@ -223,7 +262,7 @@ export function SettingsTab({ b, save }: { b: Build; save: (c: Record<string, un
           label={t('build.secretArgs')}
           lang="env"
           placeholder={t('build.npmTokenNpmToken')}
-          line={t('build.buildkitSecretsRunMountType')}
+          line={<Msg k="build.buildkitSecretsRunMountType" values={{ code: (inner) => <Token>{inner}</Token> }} />}
         />
         <CodeRow d={d} k="labels" label={t('build.labels')} lang="env" placeholder={t('build.orgOpencontainersImageSourceHttps')} />
         <ListRow d={d} k="extra_args" label={t('build.extraBuildArguments')} placeholder="--no-cache" suggestions={flags.value ?? []} />

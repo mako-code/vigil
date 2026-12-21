@@ -415,7 +415,7 @@ function Asks({ status }: { status: Status }) {
 
 function AskRow({ icon, name, level, why }: { icon: Icon; name: string; level?: string; why: ReactNode }) {
   return (
-    <li className="flex items-start gap-3 px-4 py-3">
+    <li className="flex items-start gap-3 px-5 py-3">
       <Tile icon={icon} tone="mark" size="sm" />
       <span className="grid min-w-0 gap-0.5">
         <span className="flex flex-wrap items-center gap-1.5 text-ui font-medium text-foreground">
@@ -667,7 +667,7 @@ function Installations({ installs, repos, onRefreshed }: { installs: Read<Instal
           href={i.manage_url}
           {...away}
           title={t('settings.configureOnGithub')}
-          className={buttonVariants({ variant: 'ghost', size: 'xs' })}
+          className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}
         >
           <ExternalIcon aria-hidden="true" />
           {/* on a phone the icon alone, named for a screen reader */}

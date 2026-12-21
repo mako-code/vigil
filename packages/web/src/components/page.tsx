@@ -14,7 +14,7 @@
  * lands on it. Both headers wear the page's scene at their end (components/Scene.tsx: its place's, or `scene`), in a
  * box of its own size that the title wraps before, so nothing moves when the picture arrives.
  */
-import { createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { Children, createContext, useContext, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { PageHeader, type PageHeaderTab } from '@/etro/ui/page-header';
 import { Card, CardAction, CardContent, CardDescription, CardHeader, CardTitle } from '@/etro/ui/card';
 import { cn } from '@/etro/lib/utils';
@@ -171,8 +171,13 @@ export function ResourceHeader({
         // the heading holds the name alone (the state and the chips sit beside it): a screen reader's heading list,
         // and anything that names the page, read the name
         title={
-          <span className="inline-flex max-w-full min-w-0 items-center gap-2.5">
-            {Icon ? <Icon aria-hidden="true" className="size-6 shrink-0 text-muted-foreground" /> : null}
+          // the icon sits on the name's first line when a long name wraps (a phone, a German word)
+          <span className="inline-flex max-w-full min-w-0 items-start gap-2.5">
+            {Icon ? (
+              <span aria-hidden="true" className="flex h-lh shrink-0 items-center">
+                <Icon className="size-6 text-muted-foreground" />
+              </span>
+            ) : null}
             {/* a long name wraps (and a long German word hyphenates) rather than being cut on a phone */}
             <span className="min-w-0 wrap-anywhere hyphens-auto">{title}</span>
           </span>
@@ -180,10 +185,19 @@ export function ResourceHeader({
         status={state ? { status: markOf(state), label: stateWord(state, type) } : undefined}
         meta={
           chips || facts ? (
-            <>
+            // a part that draws nothing (a page's chips with none to show) takes no place in the line, and no gap;
+            // one line, wrapping where it must, in two groups that each stay whole: the chips, then the facts beside
+            // them when all the facts fit there, else on a line of their own (never one fact left alone under the
+            // chips). A facts group wider than its own line wraps between its facts (a facts group that is a row of
+            // facts lends them to it)
+            <span className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1 [&>:empty]:hidden">
               {chips}
-              {facts}
-            </>
+              {facts ? (
+                <span className="flex max-w-full min-w-0 flex-wrap items-center gap-x-4 gap-y-1 [&>:is(.flex,.inline-flex)]:contents">
+                  {facts}
+                </span>
+              ) : null}
+            </span>
           ) : undefined
         }
         actions={actions}
@@ -280,6 +294,70 @@ export function Columns({ main, side }: { main: ReactNode; side?: ReactNode }) {
   );
 }
 
+/** whether a card has a body: a child that draws something (a list of nulls, or a closed part, is none) */
+export const hasBody = (children: ReactNode) => Children.toArray(children).some((c) => c !== '');
+
+/**
+ * A card's head, as a Section and a form section (ConfigForm's FormSection) draw it: Etro's card header, its title and
+ * line, its actions, and, over a body, a rule under it that runs edge to edge, as every rule inside a card does (a
+ * table's rows, a form section's rows): one card never mixes an inset rule with full-width ones. The heading and its actions
+ * share a row while the heading keeps half the header (at least 11rem); past that the actions take a row of their own
+ * under it (a phone, German words, wide buttons), so a title is never squeezed to a word a line or run under them. A
+ * quiet (ghost) action's own padding hangs outside the header's text edges (styles/app.css, `data-card-actions`): its
+ * words start where the title starts when it wraps under it, and end at the header's edge when it sits beside it.
+ */
+export function CardHead({
+  title,
+  description,
+  actions,
+  ruled,
+  heading,
+}: {
+  title?: ReactNode;
+  description?: ReactNode;
+  actions?: ReactNode;
+  /** a body follows: the rule under the head */
+  ruled?: boolean;
+  /** the title is a heading (h3) for the page's outline */
+  heading?: boolean;
+}) {
+  return (
+    // the heading keeps Etro's two rows (title, line), so a header without a line is as tall as Etro draws it
+    // `border-b-1`, not `border-b`: Etro's header insets a `border-b` rule to the text margin, and a card's rules run
+    // edge to edge here; the space under the words is the one Etro gives a ruled head (pb-4)
+    <CardHeader className={cn('flex flex-wrap gap-x-4 gap-y-3 py-3', ruled && 'border-b-1 border-border pb-4')}>
+      {title || description ? (
+        <div className="grid min-w-0 flex-[1_1_max(11rem,50%)] grid-rows-[auto_auto] gap-y-0.5">
+          {title ? (
+            heading ? (
+              <h3 data-slot="card-title" className="min-w-0 text-title">
+                {title}
+              </h3>
+            ) : (
+              <CardTitle className="text-title">{title}</CardTitle>
+            )
+          ) : null}
+          {description ? <CardDescription className="max-w-[80ch] text-pretty">{description}</CardDescription> : null}
+        </div>
+      ) : null}
+      {/* the actions wrap under each other when even their own row is too narrow for them: never wider than the
+          card, which would push the whole pane sideways. Their row is at least the title's line, so a count or a
+          quiet word there sits on the title's line, not above it */}
+      {actions ? (
+        <CardAction
+          data-card-actions=""
+          className={cn(
+            'flex min-h-(--text-title--line-height) max-w-full min-w-0 flex-wrap items-center gap-2',
+            !(title || description) && 'ms-auto justify-end',
+          )}
+        >
+          {actions}
+        </CardAction>
+      ) : null}
+    </CardHeader>
+  );
+}
+
 /** A section of a page: a card with its heading, a line under it, its actions, and its body. */
 export function Section({
   title,
@@ -299,32 +377,22 @@ export function Section({
   flush?: boolean;
   id?: string;
 }) {
+  // a section with nothing in it (a closed one, one still to fill, parts that each drew nothing) is its header alone:
+  // no rule under it, no empty body
+  const body = hasBody(children);
   return (
     <Card id={id} className={cn('min-w-0 gap-0 py-0', className)}>
-      {title || actions ? (
-        // the heading and its actions share a row while the heading keeps half the header (at least 11rem); past that
-        // the actions take a row of their own under it (a phone, German words, wide buttons), so a title is never
-        // squeezed to a word a line or run under them. The heading keeps Etro's two rows (title, line), so a header
-        // without a line is as tall as Etro draws it
-        <CardHeader className="flex flex-wrap gap-x-4 gap-y-3 border-b border-border py-3">
-          {title || description ? (
-            <div className="grid min-w-0 flex-[1_1_max(11rem,50%)] grid-rows-[auto_auto] gap-y-0.5">
-              {title ? <CardTitle className="text-title">{title}</CardTitle> : null}
-              {description ? <CardDescription>{description}</CardDescription> : null}
-            </div>
-          ) : null}
-          {/* the actions wrap under each other when even their own row is too narrow for them: never wider than the
-              card, which would push the whole pane sideways */}
-          {actions ? (
-            <CardAction
-              className={cn('flex max-w-full min-w-0 flex-wrap items-center gap-2', !(title || description) && 'ms-auto justify-end')}
-            >
-              {actions}
-            </CardAction>
-          ) : null}
-        </CardHeader>
+      {title || actions ? <CardHead title={title} description={description} actions={actions} ruled={body} /> : null}
+      {/* a flush body (a table, a filter bar, a list) starts its words where the title does (styles/app.css,
+          `data-flush`), and its first part's own top rule gives way to the head's, so two rules never lie 1px apart */}
+      {body ? (
+        <CardContent
+          data-flush={flush ? '' : undefined}
+          className={cn(flush ? 'p-0 [&>:first-child]:border-t-0 [&>:last-child]:rounded-b-[inherit]' : 'py-4')}
+        >
+          {children}
+        </CardContent>
       ) : null}
-      <CardContent className={cn(flush ? 'p-0' : 'py-4')}>{children}</CardContent>
     </Card>
   );
 }

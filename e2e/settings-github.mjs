@@ -284,8 +284,8 @@ await dialog.getByRole('textbox', { name: 'Private key' }).fill(made.pem);
 await dialog.getByLabel('Webhook secret').fill(made.webhook_secret);
 await keep.click();
 check(!!(await toastSays('The GitHub App is kept')), 'GitHub accepted its key: said in a toast');
-await until(async () => (await inPage().getByText('entered manually', { exact: true }).count()) === 1, 15000);
-check((await inPage().getByText('entered manually', { exact: true }).count()) === 1, 'the app shows, entered manually');
+await until(async () => (await inPage().getByText('Entered manually', { exact: true }).count()) === 1, 15000);
+check((await inPage().getByText('Entered manually', { exact: true }).count()) === 1, 'the app shows, entered manually');
 check((await api('GetGithubApp')).app?.source === 'manual', 'Core keeps it as entered by hand');
 // Remove asks first
 await button('Remove the app').click();

@@ -256,14 +256,15 @@ export function ServerProcesses(p: { server: { id: string; name: string }; conta
                 <div
                   key={x.pid}
                   role="group"
-                  aria-label={t('server.namePidPid', { name: x.name, pid: x.pid })}
+                  aria-label={t('server.namePidPid', { name: x.name, pid: String(x.pid) })}
                   className="grid min-w-0 gap-2 rounded-xl border border-border bg-card p-4"
                 >
                   <div className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                     <b className="truncate text-title font-medium">{x.name}</b>
                     <span className="text-meta text-muted-foreground">
                       {t('server.processFacts', {
-                        pid: x.pid,
+                        // an identifier, not a quantity: never grouped (590111, as the table shows it)
+                        pid: String(x.pid),
                         user: x.user || 'none',
                         ago: x.start_time ? ago(x.start_time) : 'none',
                         cpu: r.length && !cpu.length ? 'none' : 'yes',

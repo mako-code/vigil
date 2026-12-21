@@ -14,7 +14,7 @@ import { read, write, type WriteParams } from '../../lib/api';
 import { useRead } from '../../lib/reads';
 import { useCanChange } from '../../lib/access';
 import { Columns, Section } from '../../components/page';
-import { Empty } from '../../components/app-parts';
+import { Empty, Token } from '../../components/app-parts';
 import { FaultNotice } from '../../components/FaultNotice';
 import { failedWhy } from '../../components/run';
 import { CodeEditor } from '../../components/CodeEditor';
@@ -62,7 +62,7 @@ function Declares({ text }: { text: string }) {
       {kinds.length ? (
         <ul className="grid divide-y divide-border border-b border-border">
           {kinds.map(([k, n]) => (
-            <li key={k} className="grid min-w-0 gap-0.5 px-4 py-2.5 text-ui">
+            <li key={k} className="grid min-w-0 gap-0.5 px-5 py-2.5 text-ui">
               <span className="flex items-baseline gap-2">
                 <code className="font-mono text-foreground">kind: {k}</code>
                 <span className="text-muted-foreground tabular-nums">{n}</span>
@@ -72,14 +72,14 @@ function Declares({ text }: { text: string }) {
           ))}
         </ul>
       ) : null}
-      <p className="px-4 py-3 text-meta text-muted-foreground">
+      <p className="px-5 py-3 text-meta text-muted-foreground">
         <Msg
           k="blueprint.canDeclareSchema"
           values={{
             kinds: FORMAT()
               .map(([k]) => k)
               .join(', '),
-            code: (inner) => <code className="font-mono text-foreground">{inner}</code>,
+            code: (inner) => <Token className="text-foreground">{inner}</Token>,
             link: (inner) => (
               <a href="/schema/vigil.json" target="_blank" rel="noopener" className="text-foreground underline underline-offset-4">
                 {inner}
@@ -199,7 +199,7 @@ function Fetched({ id, src, plan, onSaved }: { id: string; src: 'git' | 'host'; 
                       stopEdit();
                     }}
                     className={cn(
-                      'etro-press flex w-full min-w-0 items-center gap-3 px-4 py-2.5 text-left text-ui outline-none [--etro-press-scale:0.995] focus-visible:focus-ring-inset',
+                      'etro-press flex w-full min-w-0 items-center gap-3 px-5 py-2.5 text-left text-ui outline-none [--etro-press-scale:0.995] focus-visible:focus-ring-inset',
                       'transition-colors duration-(--etro-dur-fade) ease-out hover:bg-accent',
                       f?.path === x.path && 'bg-selected',
                     )}
@@ -210,7 +210,7 @@ function Fetched({ id, src, plan, onSaved }: { id: string; src: 'git' | 'host'; 
                   </button>
                 ))}
                 {errors.map((e) => (
-                  <div key={`e:${e.path}`} className="flex min-w-0 items-start gap-3 px-4 py-2.5 text-ui">
+                  <div key={`e:${e.path}`} className="flex min-w-0 items-start gap-3 px-5 py-2.5 text-ui">
                     <AlertCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0 text-destructive-text" />
                     <span className="grid min-w-0 gap-0.5">
                       {e.path ? <span className="truncate font-mono text-foreground">{e.path}</span> : null}

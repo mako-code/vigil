@@ -20,7 +20,7 @@ import { levelRank } from '../lib/alerts';
 const FLEET_TARGETS = new Set(['Server', 'App', 'Sandbox', 'Swarm']);
 const KINDS: ResourceType[] = ['App', 'Sandbox', 'Swarm'];
 const AllLink = ({ href, children }: { href: string; children: string }) => (
-  <Button variant="ghost" size="sm" nativeButton={false} render={<A href={href} morph={false} />}>
+  <Button variant="ghost" size="xs" nativeButton={false} render={<A href={href} morph={false} />}>
     {children}
   </Button>
 );
@@ -122,8 +122,8 @@ export function FleetAround({ servers }: { servers: Item[] }) {
         actions={<AllLink href="/activity">{t('fleet.allRuns')}</AllLink>}
       >
         <div className="grid gap-3">
-          {/* a bar a day once two days had runs: one day's bar beside six zeros says no more than the line above */}
-          {days.filter((d) => d.ok + d.failed).length >= 2 ? (
+          {/* a bar a day whenever the line above counts runs: the count and its days are drawn together */}
+          {weekRuns ? (
             <div role="list" aria-label={t('fleet.runsByDayTheLast')} className="grid h-32 grid-cols-7 items-end gap-2">
               {days.map((d) => {
                 const n = d.ok + d.failed;
@@ -135,12 +135,9 @@ export function FleetAround({ servers }: { servers: Item[] }) {
                     className="grid h-full min-w-0 grid-rows-[auto_minmax(0,1fr)_auto] justify-items-center gap-1"
                   >
                     <span className="text-meta text-muted-foreground tabular-nums">{n}</span>
-                    <span className="flex h-full w-full max-w-10 items-end">
+                    <span className="flex h-full w-full max-w-6 items-end">
                       <span
-                        className={cn(
-                          'flex w-full flex-col justify-end overflow-hidden rounded-sm',
-                          n ? 'bg-muted-foreground/40' : 'h-0.5 bg-border',
-                        )}
+                        className={cn('flex w-full flex-col justify-end overflow-hidden rounded-sm', n ? 'bg-mark' : 'h-0.5 bg-border')}
                         style={n ? { height: `${(n / most) * 100}%` } : undefined}
                       >
                         {d.failed ? <i className="block w-full bg-destructive" style={{ height: `${(d.failed / n) * 100}%` }} /> : null}

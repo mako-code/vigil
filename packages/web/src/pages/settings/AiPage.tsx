@@ -12,10 +12,10 @@ import { CopyButton } from '@/etro/ui/copy-button';
 import { SegmentedControl, SegmentedControlItem } from '@/etro/ui/segmented-control';
 import { Switch } from '@/etro/ui/switch';
 import { toast } from '@/etro/ui/toast';
-import { BellIcon, BoxIcon, CodeIcon, FileTextIcon, PlayIcon, PlusIcon, ServerIcon } from '@/etro/ui/icons';
+import { BoxIcon, CodeIcon, FileTextIcon, PlayIcon, PlusIcon } from '@/etro/ui/icons';
 import { read, write } from '../../lib/api';
 import { useRead } from '../../lib/reads';
-import type { Icon } from '../../lib/icons';
+import { PLACE_ICON, TYPE_ICON, type Icon } from '../../lib/icons';
 import { FormRow, FormSection } from '../../components/ConfigForm';
 import { Section } from '../../components/page';
 import { Mono } from '../../components/app-parts';
@@ -55,8 +55,17 @@ const WHERE: Record<Client, () => string> = {
   desktop: () => t('settings.putItInClaudeDesktop'),
   other: () => t('settings.streamableHttpWithTheHeader'),
 };
-/** a group of tools' icon, in the order Core lists them */
-const GROUP_ICON: Icon[] = [ServerIcon, PlayIcon, FileTextIcon, BellIcon, PlusIcon, BoxIcon, CodeIcon];
+/** a group of tools' icon, by its name (Core's groups, core/src/mcp/catalog.ts), in Vigil's icons for its concepts */
+const GROUP_ICON: Record<string, Icon> = {
+  Fleet: PLACE_ICON.servers!,
+  Lifecycle: PlayIcon,
+  'Logs and runs': FileTextIcon,
+  Alerts: PLACE_ICON.alerts!,
+  Secrets: PLACE_ICON.secrets!,
+  Create: PlusIcon,
+  Sandboxes: TYPE_ICON.Sandbox,
+  'Any call': CodeIcon,
+};
 
 export function AiPage() {
   const admin = useAdmin();
@@ -193,9 +202,9 @@ export function AiPage() {
         flush
       >
         <ul className="divide-y divide-border">
-          {groups.map(([g, ts], i) => (
-            <li key={g} className="flex min-w-0 items-start gap-3 px-4 py-3 text-ui">
-              <Tile icon={GROUP_ICON[i % GROUP_ICON.length]!} />
+          {groups.map(([g, ts]) => (
+            <li key={g} className="flex min-w-0 items-start gap-3 px-5 py-3 text-ui">
+              <Tile icon={GROUP_ICON[g] ?? BoxIcon} />
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="flex flex-wrap items-baseline justify-between gap-2">
                   <span lang="en" className="font-medium text-foreground">

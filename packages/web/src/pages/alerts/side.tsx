@@ -4,6 +4,8 @@
  * one has two or more).
  */
 import { useEffect, type ReactNode } from 'react';
+import { buttonVariants } from '@/etro/ui/button';
+import { cn } from '@/etro/lib/utils';
 import { read, type ReadResult } from '../../lib/api';
 import { useRead } from '../../lib/reads';
 import { onLiveRefresh } from '../../lib/live';
@@ -62,7 +64,8 @@ function TwoWeeks({ bins, bounds }: { bins: number[]; bounds: number[] }) {
         <p className="text-ui text-muted-foreground tabular-nums">{line}</p>
       </Section>
     );
-  const labels = bins.map((_, i) => fmt().date(bounds[i]!));
+  // a day and its month, no year: two weeks back is plain, and the last label fits inside the chart
+  const labels = bins.map((_, i) => fmt().dayMonth(bounds[i]!));
   return (
     <Bars
       title={t('alerts.theLastTwoWeeks')}
@@ -73,7 +76,7 @@ function TwoWeeks({ bins, bounds }: { bins: number[]; bounds: number[] }) {
       axis={t('alerts.axisDay')}
       footer={
         <>
-          {t('alerts.aBarADayToday')} <span className="tabular-nums">{t('count.alert', { n: peak })}</span>
+          {t('alerts.aBarADayToday')} <span className="whitespace-nowrap tabular-nums">{t('count.alert', { n: peak })}</span>
         </>
       }
     />
@@ -96,7 +99,7 @@ export function WhereAlertsGo() {
           href="/alerts?tab=channels"
           morph={false}
           onClick={() => setQuery({ tab: 'channels' })}
-          className="text-meta text-muted-foreground hover:text-foreground"
+          className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}
         >
           {t('alerts.allNotificationChannels')}
         </A>

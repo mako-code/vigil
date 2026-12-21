@@ -24,11 +24,13 @@ export function Settings(p: { swarm: any; save: (c: Record<string, unknown>) => 
         <BoolRow d={d} k="alert_unhealthy" label={t('swarm.whenItIsUnhealthy')} line={t('swarm.aNodeDownOrA')} />
       </FormSection>
       <FormSection title={t('swarm.maintenanceWindows')} description={t('swarm.whileAWindowIsOpen')}>
-        <MaintenanceEditor
-          value={d.draft.maintenance_windows ?? []}
-          onChange={(ws) => d.set('maintenance_windows', ws)}
-          what={t('parts.thisSwarmSubject')}
-        />
+        <div className="px-5 py-4">
+          <MaintenanceEditor
+            value={d.draft.maintenance_windows ?? []}
+            onChange={(ws) => d.set('maintenance_windows', ws)}
+            what={t('parts.thisSwarmSubject')}
+          />
+        </div>
       </FormSection>
       <FormSection title={t('swarm.links')}>
         <ListRow d={d} k="links" label={t('swarm.links')} placeholder="https://grafana.example.com" />
@@ -52,7 +54,7 @@ function Managers({ value, onChange }: { value: string[]; onChange: (v: string[]
   return (
     <FormRow label={t('swarm.managerServers')} description={t('swarm.triedInOrderTheFirst')}>
       {canChange ? (
-        <div className="w-full max-w-[560px]">
+        <div className="w-full">
           <MultiSelect<string> items={servers.map((s) => s.id)} value={value} onValueChange={(v) => onChange(v)} itemToStringLabel={nameOf}>
             <SelectionInput
               label={t('swarm.managerServers')}

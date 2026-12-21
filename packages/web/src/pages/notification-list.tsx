@@ -30,7 +30,7 @@ export function NotificationChannelCoverage({ items }: { items: ListItem[] }) {
           const by = on.filter((a) => g.types.some((it) => takes(a, it)));
           const left = g.types.filter((it) => nowhere.includes(it));
           return (
-            <li key={g.label} className="flex min-w-0 items-start gap-3 px-4 py-2.5 text-ui">
+            <li key={g.label} className="flex min-w-0 items-start gap-3 px-5 py-2.5 text-ui">
               <RowTile icon={by.length ? BellIcon : BellOffIcon} />
               <span className="grid min-w-0 gap-0.5">
                 <span className="text-foreground">

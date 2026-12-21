@@ -35,7 +35,7 @@ export default {
   'events.showHeldcountNew': "Show {heldCount} new",
   'events.startStopOrPullSomething': "Start, stop or pull something and it shows here at once",
   'events.theBusiest': "Most events",
-  'events.theLastMinutesMinutes': "the last {MINUTES} minutes",
+  'events.theLastMinutesMinutes': "The last {MINUTES} minutes",
   'events.typeOnNameofNOther': "{type, select, container {container} image {image} network {network} volume {volume} other {{type}}} on {nameOf} · {n, plural, one {# event} other {# events}}",
   'events.vigilsOwn': "Vigil's own",
   'events.vigilsOwnLine': "Show Vigil's own events (terminal and health check execs, helper containers)",

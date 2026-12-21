@@ -290,7 +290,7 @@ function SignIn() {
         </Section>
       ) : (
         <Section title={t('settings.siAddFirst')} description={t('settings.siAddFirstLine')}>
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(10rem,1fr))] gap-2" data-presets="">
+          <div className="grid grid-cols-[repeat(auto-fit,minmax(12rem,1fr))] gap-2" data-presets="">
             {SIGN_IN_PRESETS.map((ps) => (
               <button
                 key={ps.id}
@@ -313,7 +313,7 @@ function SignIn() {
               <RowTile icon={PlusIcon} />
               <span className="grid min-w-0">
                 <span className="truncate font-medium text-foreground">{t('settings.siAnother')}</span>
-                <span className="truncate text-meta text-muted-foreground">{t('settings.siAnotherLine')}</span>
+                <span className="line-clamp-2 text-meta text-muted-foreground">{t('settings.siAnotherLine')}</span>
               </span>
             </button>
           </div>
@@ -325,7 +325,7 @@ function SignIn() {
           <A
             href="/settings/sign-in/directory"
             morph={false}
-            className="flex min-w-0 items-center gap-3 px-4 py-3 text-ui hover:bg-accent focus-visible:focus-ring"
+            className="flex min-w-0 items-center gap-3 px-5 py-3 text-ui hover:bg-accent focus-visible:focus-ring"
             data-directory-row=""
           >
             <RowTile icon={SitemapIcon} />
@@ -383,7 +383,7 @@ function HowItWorks() {
         <li>
           <a
             href="/docs/security/sso"
-            className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring"
+            className="flex min-w-0 items-center gap-3 px-5 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring"
           >
             <RowTile icon={BookOpenIcon} />
             <span className="grid min-w-0 flex-1 gap-0.5">
@@ -519,7 +519,7 @@ function PasswordCard({ settings: s, providers, onChanged }: { settings: Setting
         />
       </RowList>
       {s.password_sign_in ? (
-        <div className="grid gap-2 border-t border-border px-4 py-3">
+        <div className="grid gap-2 border-t border-border px-5 py-3">
           <p className="text-ui font-medium text-foreground">{t('settings.siGuardsTitle')}</p>
           <ul className="grid gap-1.5">
             {guard(hasTested, t('settings.siGuardTested'))}
@@ -541,7 +541,7 @@ function PasswordCard({ settings: s, providers, onChanged }: { settings: Setting
           </ul>
         </div>
       ) : null}
-      <div className="grid gap-2 border-t border-border px-4 py-3">
+      <div className="grid gap-2 border-t border-border px-5 py-3">
         <CommandSnippet commands={{ recover: RECOVER }} label={t('settings.siRecover')} prompt="$" />
         <p className="text-ui text-muted-foreground">
           <Msg

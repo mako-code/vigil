@@ -513,7 +513,7 @@ function FailedLast() {
               : t('diagnostics.noneOfTheLastRuns')
       }
       actions={
-        <A href="/activity?show=failed" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+        <A href="/activity?show=failed" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
           {t('diagnostics.allRuns')}
         </A>
       }

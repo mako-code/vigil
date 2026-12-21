@@ -147,7 +147,7 @@ function Ready({ opening, note, onShow }: { opening: boolean; note?: Held; onSho
             </AlertDescription>
           </Alert>
         ) : null}
-        <Button size="lg" className="w-full" data-open="" loading={opening} loadingLabel={t('share.opening')} onClick={onShow}>
+        <Button className="w-full" data-open="" loading={opening} loadingLabel={t('share.opening')} onClick={onShow}>
           {t('share.open')}
         </Button>
       </div>
@@ -189,12 +189,14 @@ function Shown({ value, onClear }: { value: string; onClear: () => void }) {
             {t('share.copyYourself')}
           </p>
         ) : null}
-        <div className="flex flex-wrap gap-2">
+        {/* one width and one size, as the sign-in page's buttons */}
+        <div className="grid grid-cols-1 gap-2">
           <CopyButton
             data-copy=""
             value={value}
             variant="default"
             size="default"
+            className="w-full"
             copiedLabel={t('share.copied')}
             failedLabel={t('share.copyFailed')}
             onCopied={() => setByHand(false)}
@@ -202,7 +204,7 @@ function Shown({ value, onClear }: { value: string; onClear: () => void }) {
           >
             {t('share.copy')}
           </CopyButton>
-          <Button variant="outline" data-clear="" onClick={onClear}>
+          <Button variant="outline" className="w-full" data-clear="" onClick={onClear}>
             {t('share.clear')}
           </Button>
         </div>
@@ -211,16 +213,25 @@ function Shown({ value, onClear }: { value: string; onClear: () => void }) {
   );
 }
 
-/** A link that is over: what happened and what to do, on Etro's empty state. Nothing is left to press. */
+/**
+ * A link that is over: what happened and what to do, on Etro's empty state set at the start and in the heading's size,
+ * as the page's other states. Nothing is left to press.
+ */
 function Over({ ended }: { ended: Ended }) {
   const e = ENDED[ended];
   return (
-    <EmptyState className="gap-0 p-0 md:p-0">
-      <EmptyStateHeader>
-        <EmptyStateTitle data-title="" tabIndex={-1} role="heading" aria-level={1} className="outline-none">
+    <EmptyState className="items-start gap-0 p-0 text-start md:p-0">
+      <EmptyStateHeader className="items-start gap-1.5">
+        <EmptyStateTitle
+          data-title=""
+          tabIndex={-1}
+          role="heading"
+          aria-level={1}
+          className="text-2xl break-words hyphens-auto outline-none"
+        >
           {e.title()}
         </EmptyStateTitle>
-        <EmptyStateDescription>{e.line()}</EmptyStateDescription>
+        <EmptyStateDescription className="text-pretty">{e.line()}</EmptyStateDescription>
       </EmptyStateHeader>
     </EmptyState>
   );

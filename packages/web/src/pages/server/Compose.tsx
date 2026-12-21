@@ -127,7 +127,8 @@ export function ServerCompose({ server, can }: { server: ServerRecord; can: Serv
             <Table caption={t('server.composeProjects')} containerClassName={FLUSH}>
               <TableHeader>
                 <TableRow>
-                  <TableHead className="w-[34%]">{t('server.project')}</TableHead>
+                  {/* half the row below md, where Containers and Files are gone: a project's name is what tells them apart */}
+                  <TableHead className="w-1/2 md:w-[34%]">{t('server.project')}</TableHead>
                   <TableHead>{t('parts.state')}</TableHead>
                   <TableHead className="hidden md:table-cell">{t('server.containers')}</TableHead>
                   <TableHead className="hidden w-[24%] lg:table-cell">{t('server.composeFiles')}</TableHead>

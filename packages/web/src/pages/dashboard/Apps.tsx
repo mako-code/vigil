@@ -43,11 +43,13 @@ export function Apps({ items }: { items: ListItem[] }) {
       title={title}
       description={
         <span className="tabular-nums">
-          {waiting ? t('dashboard.waitingcountOfItemscount', { waitingCount: waiting, itemsCount: items.length }) : items.length}
+          {waiting
+            ? t('dashboard.waitingcountOfItemscount', { waitingCount: waiting, itemsCount: items.length })
+            : t('count.app', { n: items.length })}
         </span>
       }
       actions={
-        <A href="/apps" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+        <A href="/apps" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
           {t('dashboard.allApps')}
         </A>
       }

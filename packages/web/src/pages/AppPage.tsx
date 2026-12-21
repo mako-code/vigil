@@ -43,6 +43,7 @@ import { useTargetRuns } from '../lib/target-runs';
 import { A, setQuery, useTab } from '../lib/router';
 import { runExecution } from '../lib/run';
 import { useLacksExecute } from '../lib/access';
+import { useMediaQuery } from '../lib/media';
 import { ago, opWords, short, tick } from '../lib/format';
 import { approvals } from '../lib/approvals';
 import { hrefOf } from '../lib/paths';
@@ -325,37 +326,93 @@ function AppView({ id }: { id: string }) {
     </span>
   );
 
+  // Stop asks first: nothing it serves answers until it is started again
+  const askStop = () =>
+    s
+      ? ask({
+          title: t('apps.stopName', { name: s.name }),
+          body: t('apps.itsVOnNameWhat', { n: count.of, name: server?.name ?? 'none' }),
+          confirm: t('apppage.stopNameNow', { name: s.name }),
+          cancel: t('apppage.keepItRunning'),
+          danger: true,
+        })
+      : Promise.resolve(false);
+  // on a phone the quieter actions fold into More, with their words: the header keeps Deploy and More (as a service's)
+  const fold = useMediaQuery('(max-width: 39.99rem)') && !lacksDeploy;
+  const folded: OwnItem[] =
+    fold && s
+      ? [
+          ...(lacks('RestartApp', { app: s.id })
+            ? []
+            : [
+                {
+                  label: t('apps.restart'),
+                  icon: RefreshIcon,
+                  disabled: !running || !!deployWhy,
+                  why: deployWhy ?? t('apps.itIsNotRunning'),
+                  onSelect: () => void runExecution('RestartApp', { app: s.id }, s.name),
+                },
+              ]),
+          // a swarm app is never started or stopped by hand (Core refuses): only re-rolled and deployed
+          ...(swarmId
+            ? []
+            : running
+              ? lacks('StopApp', { app: s.id })
+                ? []
+                : [
+                    {
+                      label: t('apps.stop'),
+                      icon: StopIcon,
+                      disabled: !!deployWhy,
+                      why: deployWhy,
+                      onSelect: () =>
+                        void askStop().then((ok) => {
+                          if (ok) void runExecution('StopApp', { app: s.id }, s.name);
+                        }),
+                    },
+                  ]
+              : lacks('StartApp', { app: s.id })
+                ? []
+                : [
+                    {
+                      label: t('apps.start'),
+                      icon: PlayIcon,
+                      disabled: !!startWhy,
+                      why: startWhy,
+                      onSelect: () => void runExecution('StartApp', { app: s.id }, s.name),
+                    },
+                  ]),
+          { label: '', separator: true },
+        ]
+      : [];
+
   const actions = s ? (
     <>
-      <ExecButton
-        name="RestartApp"
-        params={{ app: s.id }}
-        label={t('apps.restart')}
-        icon={<RefreshIcon aria-hidden="true" />}
-        disabled={!running || !!deployWhy}
-        why={deployWhy ?? t('apps.itIsNotRunning')}
-      />
+      {/* the header's buttons are Etro's default height, the split button's (it has no other) */}
+      {fold ? null : (
+        <ExecButton
+          name="RestartApp"
+          params={{ app: s.id }}
+          size="default"
+          label={t('apps.restart')}
+          icon={<RefreshIcon aria-hidden="true" />}
+          disabled={!running || !!deployWhy}
+          why={deployWhy ?? t('apps.itIsNotRunning')}
+        />
+      )}
       {/* a swarm app is never started or stopped by hand (Core refuses): only re-rolled and deployed */}
-      {swarmId ? null : running ? (
-        // Stop asks first: nothing it serves answers until it is started again
+      {swarmId || fold ? null : running ? (
         // keyed: Start in its place is another button, with no seal of Stop's
         <ExecButton
           key="stop"
           name="StopApp"
           params={{ app: s.id }}
+          size="default"
           label={t('apps.stop')}
           icon={<StopIcon aria-hidden="true" />}
           disabled={!!deployWhy}
           why={deployWhy}
-          confirm={() =>
-            ask({
-              title: t('apps.stopName', { name: s.name }),
-              body: t('apps.itsVOnNameWhat', { n: count.of, name: server?.name ?? 'none' }),
-              confirm: t('apppage.stopNameNow', { name: s.name }),
-              cancel: t('apppage.keepItRunning'),
-              danger: true,
-            })
-          }
+          confirm={askStop}
         />
       ) : (
         <ExecButton
@@ -364,6 +421,7 @@ function AppView({ id }: { id: string }) {
           disabled={!!startWhy}
           why={startWhy}
           params={{ app: s.id }}
+          size="default"
           label={t('apps.start')}
           icon={<PlayIcon aria-hidden="true" />}
         />
@@ -382,7 +440,7 @@ function AppView({ id }: { id: string }) {
       ) : (
         <SplitButton label={t('apps.appActions')} moreLabel={t('apps.moreWaysToDeploy')} action={deployAction} variants={deployWays} />
       )}
-      <ResourceMoreButton type="App" resource={s} items={moreItems} deleteBody={deleteBody} />
+      <ResourceMoreButton type="App" resource={s} items={[...folded, ...moreItems]} deleteBody={deleteBody} />
     </>
   ) : undefined;
   // the header's actions, first in the command bar (⌘K) while the page is open: what the person may do now
@@ -404,14 +462,7 @@ function AppView({ id }: { id: string }) {
                       icon: <StopIcon aria-hidden="true" />,
                       // Stop asks first, as the header's button does
                       run: async () => {
-                        const ok = await ask({
-                          title: t('apps.stopName', { name: s.name }),
-                          body: t('apps.itsVOnNameWhat', { n: count.of, name: server?.name ?? 'none' }),
-                          confirm: t('apppage.stopNameNow', { name: s.name }),
-                          cancel: t('apppage.keepItRunning'),
-                          danger: true,
-                        });
-                        if (ok) void runExecution('StopApp', { app: s.id }, s.name);
+                        if (await askStop()) void runExecution('StopApp', { app: s.id }, s.name);
                       },
                     },
                   ]

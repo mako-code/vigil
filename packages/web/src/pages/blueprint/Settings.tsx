@@ -5,11 +5,13 @@
  * writing back), its alert while changes wait, when a push applies it (git only), and its webhook.
  */
 import { SegmentedControl, SegmentedControlItem } from '@/etro/ui/segmented-control';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/etro/ui/select';
 import { read } from '../../lib/api';
 import { useRead } from '../../lib/reads';
 import { store } from '../../lib/store';
 import { useValue } from '../../lib/signal';
 import { useCanChange } from '../../lib/access';
+import { useMediaQuery } from '../../lib/media';
 import { ALERT_WORDS } from '../../lib/alert-words';
 import { Columns } from '../../components/page';
 import { BoolRow, FormRow, FormSection, ListRow, SaveBar, SelectRow, TextRow, useDraft } from '../../components/ConfigForm';
@@ -18,17 +20,38 @@ import { WebhookRows } from '../../components/RunParts';
 import { hookVerbs, sourceOf, sourceWords, type BlueprintConfig, type Source } from './model';
 import { lower, t } from '../../i18n';
 
-/** Where the files come from: three choices, or the one it is for someone who may only read. */
+/** Where the files come from: three choices (a select on a phone, where the row does not fit), or the one it is for someone who may only read. */
 function SourceRow({ source, words, onChange }: { source: Source; words: string; onChange: (v: Source) => void }) {
   const canChange = useCanChange();
+  const wide = useMediaQuery('(min-width: 640px)');
+  const choices: { value: Source; label: string }[] = [
+    { value: 'ui', label: t('blueprint.writtenHere') },
+    { value: 'git', label: t('blueprint.inAGitRepo') },
+    { value: 'host', label: t('blueprint.filesOnCore') },
+  ];
   return (
     <FormRow label={t('blueprint.theFilesAre')}>
-      {canChange ? (
+      {canChange && wide ? (
         <SegmentedControl<Source> aria-label={t('blueprint.theFilesAre')} size="sm" value={source} onValueChange={onChange}>
-          <SegmentedControlItem value="ui">{t('blueprint.writtenHere')}</SegmentedControlItem>
-          <SegmentedControlItem value="git">{t('blueprint.inAGitRepo')}</SegmentedControlItem>
-          <SegmentedControlItem value="host">{t('blueprint.filesOnCore')}</SegmentedControlItem>
+          {choices.map((c) => (
+            <SegmentedControlItem key={c.value} value={c.value}>
+              {c.label}
+            </SegmentedControlItem>
+          ))}
         </SegmentedControl>
+      ) : canChange ? (
+        <Select<Source> items={choices} value={source} onValueChange={(v) => v !== null && onChange(v)}>
+          <SelectTrigger size="sm" aria-label={t('blueprint.theFilesAre')} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {choices.map((c) => (
+              <SelectItem key={c.value} value={c.value}>
+                {c.label}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
       ) : (
         <span className="py-1.5 text-ui text-foreground">{words}</span>
       )}

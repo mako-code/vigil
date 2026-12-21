@@ -1,14 +1,16 @@
 /**
  * A secret environment's page (`/secrets/e/<slug>`). Its header (the environment's row or column grows into it): its
- * name, protected or not, the changes that wait, its facts; Take a snapshot for whoever may write in it, then More for
- * admins (a new data key, delete the environment; the base environment is never deleted).
+ * name, protected or not, the changes that wait, its facts; Take a snapshot for whoever may write in it, then More: a new
+ * data key (admins), delete the environment (admins and a role that manages secret environments; the base environment
+ * is never deleted).
  *
  *   Overview   how many secrets have a value here, what waits, its snapshots; the changes that wait (Approve and
  *              Reject for whoever may decide, Withdraw for whoever asked) and its latest changes; its details.
  *   Changes    what waits, then every change made, newest first: a change's names and digests open under it, Revert.
  *   Snapshots  named moments: label, when, who; Restore shows what going back would set and remove first.
  *   Access     admins: who may View, Use, Manage and Reveal here (env-access.tsx).
- *   Settings   its name, protected, its place in the order, who approves its changes (admins; others read them).
+ *   Settings   its name, protected, its place in the order, who approves its changes (admins and a role that manages
+ *              secret environments, as Core lets them; others read them).
  */
 import { useState, type ReactNode } from 'react';
 import { Badge } from '@/etro/ui/badge';
@@ -78,6 +80,10 @@ export function EnvironmentPage({ slug }: { slug: string }) {
   const touched = useValue(secretsTouched);
   const user = useUser();
   const admin = !!(user?.admin || user?.super_admin);
+  // renaming, protecting, ordering, deleting and its approval policy: Core lets a role that manages secret environments
+  // do them too (secrets-api.ts requireEnvironmentManager, approvals.ts requirePolicyAdmin); its key and its grants stay
+  // the admins'
+  const manager = admin || !!user?.capabilities?.includes('secrets.environments.manage');
   const [deleting, setDeleting] = useState(false);
   const deps = deleting ? null : [slug, touched];
   const envData = useRead(() => listEnvironments(), deleting ? null : [touched]);
@@ -116,18 +122,17 @@ export function EnvironmentPage({ slug }: { slug: string }) {
     envData.refetch();
   };
 
-  const more: MenuItem[] =
-    env && admin
-      ? [
-          { label: t('secrets.rotateDataKeyEllipsis'), icon: RotateLockIcon, onSelect: () => void rotateKey() },
-          ...(slug !== BASE
-            ? [
-                { separator: true, label: '' },
-                { label: t('secrets.deleteEnvEllipsis'), icon: TrashIcon, danger: true, onSelect: () => setDropping(true) },
-              ]
-            : []),
-        ]
-      : [];
+  const more: MenuItem[] = env
+    ? [
+        ...(admin ? [{ label: t('secrets.rotateDataKeyEllipsis'), icon: RotateLockIcon, onSelect: () => void rotateKey() }] : []),
+        ...(manager && slug !== BASE
+          ? [
+              { separator: true, label: '' },
+              { label: t('secrets.deleteEnvEllipsis'), icon: TrashIcon, danger: true, onSelect: () => setDropping(true) },
+            ]
+          : []),
+      ]
+    : [];
 
   usePageCommands(
     !env
@@ -153,7 +158,7 @@ export function EnvironmentPage({ slug }: { slug: string }) {
                 },
               ]
             : []),
-          ...(admin && slug !== BASE
+          ...(manager && slug !== BASE
             ? [
                 {
                   id: 'delete',
@@ -176,32 +181,33 @@ export function EnvironmentPage({ slug }: { slug: string }) {
       {done[0] ? <span title={dateTime(done[0].ts)}>{t('secrets.lastChangeAgo', { ago: ago(done[0].ts), by: done[0].by })}</span> : null}
     </span>
   ) : undefined;
-  const chips = env ? (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
-      {env.protected ? (
-        <Badge variant="outline">
-          <ShieldCheckIcon aria-hidden="true" />
-          {t('secrets.protected')}
-        </Badge>
-      ) : null}
-      {pending.length ? (
-        <Badge variant="warning">
-          <HourglassIcon aria-hidden="true" />
-          {t('secrets.countWaiting', { n: pending.length })}
-        </Badge>
-      ) : null}
-    </span>
-  ) : undefined;
+  const chips =
+    env && (env.protected || pending.length) ? (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        {env.protected ? (
+          <Badge variant="outline">
+            <ShieldCheckIcon aria-hidden="true" />
+            {t('secrets.protected')}
+          </Badge>
+        ) : null}
+        {pending.length ? (
+          <Badge variant="warning">
+            <HourglassIcon aria-hidden="true" />
+            {t('secrets.countWaiting', { n: pending.length })}
+          </Badge>
+        ) : null}
+      </span>
+    ) : undefined;
   const actions =
-    env && (mayWrite || admin) ? (
+    env && (mayWrite || admin || (manager && slug !== BASE)) ? (
       <span role="group" aria-label={t('secrets.envActions')} className="inline-flex flex-wrap items-center gap-2">
         {mayWrite ? (
-          <Button variant="secondary" data-snapshot="" onClick={() => setSnapping(true)}>
+          <Button variant="outline" data-snapshot="" onClick={() => setSnapping(true)}>
             <BookmarkIcon aria-hidden="true" />
             {t('secrets.takeSnapshot')}
           </Button>
         ) : null}
-        <MoreButton items={more} label={t('secrets.moreActions')} />
+        <MoreButton size="icon" items={more} label={t('secrets.moreActions')} />
       </span>
     ) : undefined;
 
@@ -313,10 +319,9 @@ export function EnvironmentPage({ slug }: { slug: string }) {
         </Section>
       </div>
     );
-  else if (tab === 'snapshots')
-    body = <Snapshots env={env} snaps={snapshots} fault={snaps} may={mayWrite} onDone={reload} onSnap={() => setSnapping(true)} />;
+  else if (tab === 'snapshots') body = <Snapshots env={env} snaps={snapshots} fault={snaps} may={mayWrite} onDone={reload} />;
   else if (tab === 'access' && admin) body = <Access env={env} />;
-  else if (tab === 'settings') body = <Settings env={env} all={envData.value?.environments ?? []} admin={admin} onSaved={reload} />;
+  else if (tab === 'settings') body = <Settings env={env} all={envData.value?.environments ?? []} manager={manager} onSaved={reload} />;
 
   return (
     <Page kind="resource">
@@ -426,10 +431,14 @@ function ChangeRows(p: { changes: Change[]; env: SecretEnv; onDone: () => void }
                   {t('secrets.byAgoSource', { by: c.by, ago: ago(c.ts), source: sourceWord(c.source) })}
                 </span>
                 {c.status === 'applied' && c.items.length && may ? (
-                  <Button variant="ghost" size="xs" data-revert={c.id} onClick={() => void revert(c)}>
-                    <UndoIcon aria-hidden="true" />
-                    {t('secrets.revert')}
-                  </Button>
+                  // data-card-actions: the quiet button's padding hangs outside the row's text edges, as a card head's
+                  // does: its word ends at the row's edge beside the line, and starts at it when it wraps under
+                  <span data-card-actions="" className="flex">
+                    <Button variant="ghost" size="xs" data-revert={c.id} onClick={() => void revert(c)}>
+                      <UndoIcon aria-hidden="true" />
+                      {t('secrets.revert')}
+                    </Button>
+                  </span>
                 ) : null}
               </div>
               {shown ? (
@@ -454,7 +463,6 @@ function Snapshots(p: {
   fault: Parameters<typeof FaultNotice>[0]['of'];
   may: boolean;
   onDone: () => void;
-  onSnap: () => void;
 }) {
   const [restoring, setRestoring] = useState<{ snapshot: string; label: string } | null>(null);
   const { ask, Asking } = useAsk();
@@ -471,14 +479,7 @@ function Snapshots(p: {
       <Section
         title={t('secrets.snapshots')}
         description={t('secrets.countSnapshot', { n: p.snaps.length })}
-        actions={
-          p.may ? (
-            <Button variant="ghost" size="xs" onClick={p.onSnap}>
-              <BookmarkIcon aria-hidden="true" />
-              {t('secrets.takeSnapshot')}
-            </Button>
-          ) : null
-        }
+        // taking one is the header's action, on every tab: not said again here
         flush
       >
         <FaultNotice of={p.fault} />
@@ -637,7 +638,7 @@ function DeleteEnvironment(p: {
 
 /* ---------------------------------------------------------------- settings */
 
-function Settings(p: { env: SecretEnv; all: SecretEnv[]; admin: boolean; onSaved: () => void }) {
+function Settings(p: { env: SecretEnv; all: SecretEnv[]; manager: boolean; onSaved: () => void }) {
   const { env } = p;
   const d = useDraft<{ name: string; protected: boolean }>({ name: env.name, protected: env.protected });
   const save = async () => {
@@ -645,23 +646,28 @@ function Settings(p: { env: SecretEnv; all: SecretEnv[]; admin: boolean; onSaved
     p.onSaved();
   };
   return (
-    <ReadOnly when={!p.admin}>
-      <div className="grid min-w-0 gap-5" data-env-settings="">
-        <FormSection title={t('secrets.environment')}>
-          <TextRow d={d} k="name" label={t('secrets.name')} line={t('secrets.slugStays', { slug: env.slug })} />
-          {env.slug !== BASE ? (
-            <>
-              <BoolRow
-                d={d}
-                k="protected"
-                label={t('secrets.protected')}
-                line={env.protected ? `${t('secrets.protectedLine')} ${t('secrets.unprotectWaitsLine')}` : t('secrets.protectedLine')}
-              />
-              <Order env={env} all={p.all} onMoved={p.onSaved} />
-            </>
-          ) : null}
-        </FormSection>
-        <SaveBar dirty={d.dirty} count={Object.keys(d.changes).length} onSave={save} onReset={d.reset} conflict={d.conflictBar} />
+    <ReadOnly when={!p.manager}>
+      {/* the room between the form's save bar and the protection (gap-10) is well over the bar's own margin above it: the bar
+          belongs to the form, and the protection below is a card of its own, which saves itself */}
+      <div className="grid min-w-0 gap-10" data-env-settings="">
+        {/* the form and its save bar together */}
+        <div className="grid min-w-0">
+          <FormSection title={t('secrets.environment')}>
+            <TextRow d={d} k="name" label={t('secrets.name')} line={t('secrets.slugStays', { slug: env.slug })} />
+            {env.slug !== BASE ? (
+              <>
+                <BoolRow
+                  d={d}
+                  k="protected"
+                  label={t('secrets.protected')}
+                  line={env.protected ? `${t('secrets.protectedLine')} ${t('secrets.unprotectWaitsLine')}` : t('secrets.protectedLine')}
+                />
+                <Order env={env} all={p.all} onMoved={p.onSaved} />
+              </>
+            ) : null}
+          </FormSection>
+          <SaveBar dirty={d.dirty} count={Object.keys(d.changes).length} onSave={save} onReset={d.reset} conflict={d.conflictBar} />
+        </div>
         {/* who approves its changes while it is protected (the base environment is never protected) */}
         {env.slug !== BASE ? <Protection type="SecretEnvironment" id={env.id} name={env.name} /> : null}
       </div>

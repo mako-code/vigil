@@ -63,7 +63,7 @@ export function Deploys(p: { app: FullResource<'App'>; history: TargetRuns; canW
         ) : rows.length ? (
           <ul className="divide-y divide-border">
             {rows.map((h, i) => (
-              <li key={h.id} className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-ui">
+              <li key={h.id} className="flex min-w-0 items-center gap-3 px-5 py-2.5 text-ui">
                 {i === 0 ? (
                   <CheckCircleIcon aria-hidden="true" className="size-4 shrink-0 text-foreground" />
                 ) : (
@@ -101,7 +101,7 @@ export function Deploys(p: { app: FullResource<'App'>; history: TargetRuns; canW
             ))}
           </ul>
         ) : history.value === undefined ? null : (
-          <p className="px-4 py-3 text-ui text-muted-foreground">{t('apps.eachSuccessfulDeployIsKept')}</p>
+          <p className="px-5 py-3 text-ui text-muted-foreground">{t('apps.eachSuccessfulDeployIsKept')}</p>
         )}
       </Section>
     </div>

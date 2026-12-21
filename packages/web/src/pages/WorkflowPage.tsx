@@ -37,7 +37,7 @@ import { tick } from '../lib/format';
 import { Columns, Page, ResourceHeader, TabBody } from '../components/page';
 import { ExecButton, useRunOn } from '../components/run';
 import { ResourceMoreButton, ResourceTitle } from '../components/ResourceMenu';
-import { BoolRow, FormRow, FormSection, SaveBar, TextField, useDraft } from '../components/ConfigForm';
+import { BoolRow, FormSection, SaveBar, TextField, useDraft } from '../components/ConfigForm';
 import { FaultNotice } from '../components/FaultNotice';
 import { TagChips } from '../components/ListCells';
 import { RunsTab } from '../components/AutomateKit';
@@ -128,6 +128,7 @@ export function WorkflowPage({ id }: { id: string }) {
     <>
       {running ? (
         <ExecButton
+          size="default"
           name="CancelWorkflowRun"
           params={{ workflow: wf.id }}
           label={t('workflow.cancel')}
@@ -137,7 +138,6 @@ export function WorkflowPage({ id }: { id: string }) {
       {inputs.length && mayRun ? (
         <Button
           variant="outline"
-          size="sm"
           onClick={() => setAsking(true)}
           disabled={noSteps}
           focusableWhenDisabled
@@ -148,6 +148,7 @@ export function WorkflowPage({ id }: { id: string }) {
         </Button>
       ) : null}
       <ExecButton
+        size="default"
         name="RunWorkflow"
         params={{ workflow: wf.id }}
         label={t('workflow.run')}
@@ -313,9 +314,7 @@ function Settings(p: { c: WorkflowConfig; save: (c: Record<string, unknown>) => 
             />
           </FormSection>
           <FormSection title={t('workflow.whoItRunsAs')} description={t('workflow.whoItRunsAsLine')}>
-            <FormRow label={t('workflow.whoItRunsAs')}>
-              <p className="py-1.5 text-ui text-muted-foreground">{t('workflow.whoItRunsAsMore')}</p>
-            </FormRow>
+            <p className="px-5 py-3 text-ui text-muted-foreground">{t('workflow.whoItRunsAsMore')}</p>
           </FormSection>
           <SaveBar
             dirty={d.dirty}

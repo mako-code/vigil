@@ -492,7 +492,12 @@ export function DockerEventsTab({
         </div>
       ) : (
         <div {...held.rows} role="log" aria-label={t('events.events')}>
-          <Table caption={t('events.events')} className="table-fixed text-meta" data-docker-events="">
+          <Table
+            caption={t('events.events')}
+            className="table-fixed text-meta"
+            containerClassName="rounded-none border-0 bg-transparent"
+            data-docker-events=""
+          >
             <TableHeader>
               <TableRow>
                 <TableHead className="w-20">{t('events.colTime')}</TableHead>

@@ -193,7 +193,7 @@ export function ServerSandboxes({
           ) : null}
           {rows.length ? (
             <>
-              <div role="list" aria-label={t('server.sandboxes')} className="grid divide-y divide-border px-1 py-1">
+              <div role="list" aria-label={t('server.sandboxes')} className="grid gap-px p-1.5">
                 {rows.map((x) => (
                   <Row
                     key={x.name}
@@ -220,9 +220,10 @@ export function ServerSandboxes({
                     trailing={
                       <span className="inline-flex items-center gap-2">
                         {x.sandbox_id ? null : (
-                          <Badge variant="outline">
+                          // on a phone the mark alone, so the name keeps its room (its word stays for a screen reader and on hover)
+                          <Badge variant="outline" title={x.managed ? t('server.notYoursToRead') : t('server.unmanaged')}>
                             <UnlinkIcon aria-hidden="true" />
-                            {x.managed ? t('server.notYoursToRead') : t('server.unmanaged')}
+                            <span className="max-sm:sr-only">{x.managed ? t('server.notYoursToRead') : t('server.unmanaged')}</span>
                           </Badge>
                         )}
                         <StateMark state={stateOf(x)} type="Sandbox" />

@@ -350,8 +350,8 @@ export function ListFigures({ type, items, data }: { type: ResourceType; items: 
   if (!figures.length) return null;
   return (
     // each card's label, value and trend share their rows with the cards beside it (subgrid): a label that wraps (German's
-    // are longer) moves every value in its row down with it, never one alone
-    <section aria-label={t('parts.atAGlance')} className="grid gap-3 [grid-template-columns:repeat(auto-fill,minmax(12rem,1fr))]">
+    // are longer) moves every value in its row down with it, never one alone; the cards share the row's whole width
+    <section aria-label={t('parts.atAGlance')} className="grid gap-3 [grid-template-columns:repeat(auto-fit,minmax(12rem,1fr))]">
       {figures.map((f) => {
         const body = (
           <Stat

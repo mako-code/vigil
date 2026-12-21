@@ -305,6 +305,8 @@ export default {
   'audit.sessionsHowChange': "When your password, authenticator app, passkeys or security keys change, every other session ends",
   'audit.sessionsHowIdle': "After 12 hours without use, and 7 days after signing in",
   'audit.sessionsLine': "Where you are signed in",
+  'audit.showFewer': "Show fewer",
+  'audit.showNMore': "Show {n} more",
   'audit.signed': "Signed",
   'audit.signedBy': "Core's public key",
   'audit.signedInAt': "Signed in {when}",

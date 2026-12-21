@@ -7,6 +7,7 @@
  * summary's head grows into the sandbox's page. `?server=` and `?image=` (the list's quick boot) choose for you; with
  * both, it opens on the size.
  */
+import { Token } from '../components/app-parts';
 import { useState } from 'react';
 import { Button } from '@/etro/ui/button';
 import { Field, FieldDescription, FieldLabel } from '@/etro/ui/field';
@@ -211,10 +212,7 @@ export function SandboxNew() {
             <span className="grid gap-0.5">
               <span className="font-medium">{t('sandbox.noServerCanRunSandboxes2')}</span>
               <span>
-                <Msg
-                  k="sandbox.aSandboxNeedsAServer"
-                  values={{ MSB_INSTALL, code: (inner) => <code className="font-mono break-all">{inner}</code> }}
-                />
+                <Msg k="sandbox.aSandboxNeedsAServer" values={{ MSB_INSTALL, code: (inner) => <Token>{inner}</Token> }} />
               </span>
             </span>
           </Notice>

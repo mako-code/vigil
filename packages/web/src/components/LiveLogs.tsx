@@ -179,7 +179,7 @@ function Status({ tone, icon, children, action }: { tone?: 'search' | 'fail'; ic
     <div
       role={tone === 'fail' ? 'alert' : 'status'}
       className={cn(
-        'flex min-h-9 flex-wrap items-center gap-2 border-t border-border px-4 py-1.5 text-ui transition-opacity duration-(--etro-dur-fade) ease-out starting:opacity-0 [&_svg]:size-4 [&_svg]:shrink-0',
+        'flex min-h-9 flex-wrap items-center gap-2 border-t border-border px-5 py-1.5 text-ui transition-opacity duration-(--etro-dur-fade) ease-out starting:opacity-0 [&_svg]:size-4 [&_svg]:shrink-0',
         tone === 'fail' ? 'text-destructive-text' : 'text-foreground',
         tone === 'search' && 'bg-mark-wash',
       )}
@@ -589,11 +589,14 @@ export function LiveLogs(p: {
     >
       <div ref={head}>
         {/* one row: where it stands, the search with its options, View, Download */}
-        <div role="toolbar" aria-label={t('parts.logOptions')} className="flex flex-wrap items-center gap-2 px-3 py-2">
+        {/* the toolbar's words start at the card's text edge, where the lines do: the first quiet button's own padding
+            hangs outside it */}
+        <div role="toolbar" aria-label={t('parts.logOptions')} className="flex flex-wrap items-center gap-2 ps-5 pe-3 py-2">
           {live && ((online && remaining > 0) || paused) ? (
             <Button
               variant="ghost"
               size="sm"
+              className="-ms-3"
               aria-describedby={standId}
               title={paused ? t('parts.goOnFollowing') : t('parts.pauseTheStream')}
               onClick={() => (paused ? resume() : setPaused(true))}
@@ -610,7 +613,7 @@ export function LiveLogs(p: {
               </span>
             </Button>
           ) : (
-            <span aria-live="polite" className="inline-flex h-7 items-center gap-1.5 px-2 text-ui font-medium text-foreground">
+            <span aria-live="polite" className="inline-flex h-7 items-center gap-1.5 text-ui font-medium text-foreground">
               <span aria-hidden="true" className={cn('size-1.5 rounded-full', standDot)} />
               {standWord}
             </span>
@@ -991,7 +994,7 @@ function Well(p: {
         ? `+${fmt().number((l.time - t0) / 1000, { min: 3, max: 3 })}`
         : '';
   const columns = cn(
-    'grid gap-x-4 px-3',
+    'grid gap-x-4 px-5',
     p.many
       ? p.time !== 'none'
         ? 'grid-cols-[auto_fit-content(32%)_minmax(0,1fr)] @max-md:grid-cols-[auto_minmax(0,1fr)]'
@@ -1001,7 +1004,9 @@ function Well(p: {
         : 'grid-cols-[minmax(0,1fr)]',
   );
   return (
-    <div className="@container relative bg-background">
+    // the room above and below the lines is outside the scroller: a line scrolled under the toolbar's rule is cut a
+    // little below it, never against it
+    <div className="@container relative bg-background py-1.5">
       <div
         ref={scroller}
         role="log"
@@ -1016,14 +1021,14 @@ function Well(p: {
         onPointerDown={gesture}
         onTouchMove={gesture}
         onKeyDown={gesture}
-        style={{ height: p.height }}
+        style={{ height: `calc(${p.height}px - 0.75rem)` }}
         className={cn(
-          'overflow-auto overscroll-contain py-1.5 font-mono text-meta leading-5 [font-variant-ligatures:none] [scrollbar-color:var(--border-strong)_transparent] [scrollbar-width:thin] outline-none focus-visible:focus-ring-inset',
+          'overflow-auto overscroll-contain font-mono text-meta leading-5 [font-variant-ligatures:none] [scrollbar-color:var(--border-strong)_transparent] [scrollbar-width:thin] outline-none focus-visible:focus-ring-inset',
           !p.wrap && 'overflow-x-auto',
         )}
       >
         {!p.lines.length ? (
-          <p className="px-3 py-2 font-sans text-ui text-muted-foreground">{p.empty}</p>
+          <p className="px-5 py-2 font-sans text-ui text-muted-foreground">{p.empty}</p>
         ) : (
           <div ref={content} className={cn('relative', !p.wrap && 'w-max min-w-full')} style={{ height: v.getTotalSize() }}>
             {v.getVirtualItems().map((row) => {

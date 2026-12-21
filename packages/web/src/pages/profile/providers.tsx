@@ -93,14 +93,14 @@ export function Providers({ me, mine, onChanged }: { me: Me; mine: Read<MyIdenti
       ) : (
         <div className="divide-y divide-border">
           <div>
-            <h3 className="flex items-baseline gap-2 px-4 pt-3 text-ui font-medium">
+            <h3 className="flex items-baseline gap-2 px-5 pt-3 text-ui font-medium">
               {t('profile.linkedIdentities')}
               {m ? <span className="font-normal text-muted-foreground">{t('profile.nLinked', { n: m.identities.length })}</span> : null}
             </h3>
             <ul className="divide-y divide-border">
               {m?.identities.length ? (
                 m.identities.map((i) => (
-                  <li key={i.provider_id} className="flex min-w-0 items-start gap-3 px-4 py-3" data-identity={i.provider_id}>
+                  <li key={i.provider_id} className="flex min-w-0 items-start gap-3 px-5 py-3" data-identity={i.provider_id}>
                     <ProviderTile provider={providerOf(i)} on={i.provider_enabled} />
                     <div className="grid min-w-0 flex-1 gap-0.5">
                       <span className="flex min-w-0 flex-wrap items-center gap-2 text-ui font-medium">
@@ -136,13 +136,13 @@ export function Providers({ me, mine, onChanged }: { me: Me; mine: Read<MyIdenti
           </div>
           {m?.available.length ? (
             <div>
-              <h3 className="grid gap-0.5 px-4 pt-3">
+              <h3 className="grid gap-0.5 px-5 pt-3">
                 <span className="text-ui font-medium">{t('profile.linkAnother')}</span>
                 <span className="text-ui font-normal text-muted-foreground">{t('profile.linkAnotherLine')}</span>
               </h3>
               <ul className="divide-y divide-border">
                 {m.available.map((sp) => (
-                  <li key={sp.id} className="flex min-w-0 items-center gap-3 px-4 py-3" data-provider={sp.id}>
+                  <li key={sp.id} className="flex min-w-0 items-center gap-3 px-5 py-3" data-provider={sp.id}>
                     <ProviderTile provider={sp} />
                     <div className="grid min-w-0 flex-1 gap-0.5">
                       <span className="text-ui font-medium">{sp.name}</span>
@@ -159,7 +159,7 @@ export function Providers({ me, mine, onChanged }: { me: Me; mine: Read<MyIdenti
           ) : null}
           {/* nobody skips their own second step: only the security policy lets a provider's stand for it, and says so here */}
           {m?.trust_provider_mfa && m.identities.some((i) => i.provider_kind === 'oidc') ? (
-            <div className="flex items-start gap-3 px-4 py-3">
+            <div className="flex items-start gap-3 px-5 py-3">
               <Tile icon={ShieldCheckIcon} />
               <div className="grid gap-0.5">
                 <span className="text-ui font-medium">{t('security.providerSecondStep')}</span>

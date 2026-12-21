@@ -177,7 +177,14 @@ function NetworkList({
                     />
                   </TableCell>
                   <TableCell className="max-w-[16rem]">
-                    <MonoCell>{n.ipam_subnets.join(', ') || t('server.noSubnet')}</MonoCell>
+                    {/* none: a quiet dash, as an absent value reads in every column here */}
+                    {n.ipam_subnets.length ? (
+                      <MonoCell>{n.ipam_subnets.join(', ')}</MonoCell>
+                    ) : (
+                      <span className="text-muted-foreground" title={t('server.noSubnet')}>
+                        —
+                      </span>
+                    )}
                   </TableCell>
                   <TableCell className="text-muted-foreground">{flags || '—'}</TableCell>
                   <TableCell className={cn('whitespace-nowrap tabular-nums', !n.containers && 'text-muted-foreground')}>

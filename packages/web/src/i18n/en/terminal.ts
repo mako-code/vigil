@@ -37,7 +37,7 @@ export default {
   'terminal.itsShellEndsAndIts': "Its shell ends and its history is deleted. Programs it started in the foreground stop.",
   'terminal.kept': "Kept",
   'terminal.keptOnItsServerIt': "Kept on its server: it keeps running after you leave, until you close it.",
-  'terminal.keptUntilYouCloseIt': "kept until you close it",
+  'terminal.keptUntilYouCloseIt': "Kept until you close it",
   'terminal.mode': "Mode",
   'terminal.name': "Name",
   'terminal.nameDidnTClose': "{name} didn't close",

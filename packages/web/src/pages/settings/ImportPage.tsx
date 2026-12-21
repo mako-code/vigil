@@ -138,7 +138,7 @@ function Importer() {
       actions={
         step !== 'pick' ? (
           <Why why={busy ? t('importer.runUnderWay') : undefined}>
-            <Button variant="ghost" size="sm" data-act="end" onClick={() => !busy && void endTo('pick')}>
+            <Button variant="ghost" data-act="end" onClick={() => !busy && void endTo('pick')}>
               <CloseIcon aria-hidden="true" />
               {step === 'done' ? t('importer.finish') : t('importer.startOver')}
             </Button>
@@ -498,11 +498,7 @@ function ConnectStep({
                 }
               >
                 <Select<string> items={servers} value={server || null} onValueChange={(v) => v !== null && edit('server')(v)}>
-                  <SelectTrigger
-                    aria-label={t('importer.server')}
-                    aria-invalid={lacks('server') || undefined}
-                    className="w-full max-w-[560px] min-w-48"
-                  >
+                  <SelectTrigger aria-label={t('importer.server')} aria-invalid={lacks('server') || undefined} className="w-full min-w-48">
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
@@ -515,7 +511,7 @@ function ConnectStep({
                 </Select>
               </FormRow>
               <FormRow label={t('importer.folder')} description={t('importer.folderHelp')}>
-                <div className="grid w-full max-w-[560px] gap-2">
+                <div className="grid w-full gap-2">
                   <TextField
                     value={reach.folder}
                     onInput={edit('folder')}
@@ -546,7 +542,7 @@ function ConnectStep({
           ) : (
             <>
               <FormRow label={t('importer.address')} description={tk(`importer.addressHelp.${source}`)}>
-                <div className="grid w-full max-w-[560px] gap-1">
+                <div className="grid w-full gap-1">
                   <TextField
                     value={reach.address}
                     onInput={edit('address')}
@@ -560,7 +556,7 @@ function ConnectStep({
                 </div>
               </FormRow>
               <FormRow label={t('importer.apiKey')} description={tk(`importer.keyHelp.${source}`)}>
-                <div className="grid w-full max-w-[560px] gap-1">
+                <div className="grid w-full gap-1">
                   <TextField
                     value={reach.key}
                     onInput={edit('key')}
@@ -574,7 +570,7 @@ function ConnectStep({
               </FormRow>
               {pair ? (
                 <FormRow label={t('importer.apiSecret')}>
-                  <div className="grid w-full max-w-[560px] gap-1">
+                  <div className="grid w-full gap-1">
                     <TextField
                       value={reach.secret}
                       onInput={edit('secret')}

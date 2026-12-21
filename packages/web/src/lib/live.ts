@@ -5,6 +5,7 @@
  */
 import type { VigilEvent } from '@vigil/shared';
 import { signal } from './signal';
+import { tk } from '../i18n';
 
 /** how the socket stands (`useValue(connected)` in a component) */
 export const connected = signal<'connecting' | 'open' | 'closed'>('connecting');
@@ -77,7 +78,8 @@ function connect() {
     else if (msg.t === 'end') {
       const s = streams.get(msg.id);
       streams.delete(msg.id);
-      s?.onEnd({ error: msg.error, r: msg.r });
+      // a coded refusal in the person's language, as lib/api.ts does for a call's
+      s?.onEnd({ error: msg.error && msg.code ? tk(msg.code, msg.params, msg.error) : msg.error, r: msg.r });
     }
   };
   ws.onclose = () => {

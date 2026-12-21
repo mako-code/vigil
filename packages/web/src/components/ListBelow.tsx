@@ -35,7 +35,7 @@ import { levelRank } from '../lib/alerts';
 const Quiet = ({ children }: { children: ReactNode }) => <p className="text-ui text-muted-foreground">{children}</p>;
 /** a section's way to where all of them are: a quiet link at its head */
 const AllLink = ({ href, children }: { href: string; children: ReactNode }) => (
-  <Button variant="ghost" size="sm" nativeButton={false} render={<A href={href} morph={false} />}>
+  <Button variant="ghost" size="xs" nativeButton={false} render={<A href={href} morph={false} />}>
     {children}
   </Button>
 );
@@ -172,7 +172,7 @@ function ComingUp({ type, items }: { type: ResourceType; items: ListItem[] }) {
   return (
     <Section
       title={t('parts.comingUp')}
-      description={next.length ? `${items.filter((r) => r.info.next_run).length} ${t('parts.scheduled')}` : undefined}
+      description={next.length ? t('parts.nScheduled', { n: items.filter((r) => r.info.next_run).length }) : undefined}
       actions={<AllLink href="/workflows?tab=schedules">{t('parts.schedules')}</AllLink>}
     >
       {next.length ? (
@@ -185,7 +185,6 @@ function ComingUp({ type, items }: { type: ResourceType; items: ListItem[] }) {
               role="listitem"
               className="flex min-w-0 items-center gap-3 rounded-md px-2 py-2 outline-none hover:bg-accent focus-visible:focus-ring-inset"
             >
-              <StateMark state={r.state} type={type} bare className="shrink-0" />
               {/* when it runs next beside its name, its schedule in the words the Schedules page uses */}
               <span className="grid min-w-0 flex-1">
                 <span className="flex min-w-0 items-baseline gap-2 text-ui">
@@ -194,6 +193,8 @@ function ComingUp({ type, items }: { type: ResourceType; items: ListItem[] }) {
                 </span>
                 <span className="truncate text-meta text-muted-foreground">{scheduleWords(r.info.schedule_format, r.info.schedule)}</span>
               </span>
+              {/* its state, its mark and its word, at the row's end */}
+              <StateMark state={r.state} type={type} className="shrink-0" />
             </A>
           ))}
         </Rows>
@@ -223,7 +224,6 @@ function Waiting({ items }: { items: ListItem[] }) {
               role="listitem"
               className="flex min-w-0 items-center gap-3 rounded-md px-2 py-2 outline-none hover:bg-accent focus-visible:focus-ring-inset"
             >
-              <StateMark state={r.state} bare className="shrink-0" />
               <span className="grid min-w-0 flex-1">
                 <span className="flex min-w-0 items-baseline gap-2 text-ui">
                   <span className="truncate text-foreground">{r.name}</span>
@@ -241,6 +241,7 @@ function Waiting({ items }: { items: ListItem[] }) {
                     .join(' · ')}
                 </span>
               </span>
+              <StateMark state={r.state} className="shrink-0" />
             </A>
           ))}
         </Rows>

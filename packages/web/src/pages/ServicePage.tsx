@@ -13,12 +13,13 @@
  * and refuses the rest (start, stop, pull), deploy is the whole app's (docker stack deploy), and Run cannot join the
  * swarm's overlay network: none of those are offered there.
  */
+import { cn } from '@/etro/lib/utils';
 import type { ContainerListItem, SpecificPermission } from '@vigil/shared';
 import { ContainerShell, TerminalBoundary } from '../components/LazyTerminal';
 import { useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { Badge } from '@/etro/ui/badge';
 import { Button, buttonVariants } from '@/etro/ui/button';
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/etro/ui/dropdown-menu';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/etro/ui/dropdown-menu';
 import { ScrollCue } from '@/components/Table';
 import { JsonViewer, type Json } from '@/etro/ui/json-viewer';
 import { SplitButton, type SplitAction } from '@/etro/ui/split-button';
@@ -53,6 +54,7 @@ import { useFaultShown, useRead } from '../lib/reads';
 import { approvals } from '../lib/approvals';
 import { useValue } from '../lib/signal';
 import { useLacksExecute } from '../lib/access';
+import { useMediaQuery } from '../lib/media';
 import { A, setQuery, useTab } from '../lib/router';
 import { runExecution } from '../lib/run';
 import { ago, opWords, short, tick } from '../lib/format';
@@ -256,55 +258,100 @@ export function ServicePage({ app, service }: { app: string; service: string }) 
     if (ok) void runExecution('DestroyApp', params, service);
   };
 
+  // on a phone the quieter actions fold into More, with their words: the header keeps Redeploy and More
+  const fold = useMediaQuery('(max-width: 39.99rem)') && !lacks('DeployApp', params);
+  const stop = () =>
+    ask({
+      title: t('apps.stopName', { name: service }),
+      body: t('apppage.svcStopBody'),
+      confirm: t('swarm.stop'),
+      danger: true,
+    });
+  const folded =
+    fold && !swarm ? (
+      <>
+        {lacks('RestartApp', params) ? null : (
+          <DropdownMenuItem disabled={!container} onClick={() => void runExecution('RestartApp', params, service)}>
+            <RefreshIcon aria-hidden="true" />
+            {t('swarm.restart')}
+          </DropdownMenuItem>
+        )}
+        {running ? (
+          lacks('StopApp', params) ? null : (
+            <DropdownMenuItem
+              onClick={async () => {
+                if (await stop()) void runExecution('StopApp', params, service);
+              }}
+            >
+              <StopIcon aria-hidden="true" />
+              {t('swarm.stop')}
+            </DropdownMenuItem>
+          )
+        ) : lacks('StartApp', params) ? null : (
+          <DropdownMenuItem disabled={!container} onClick={() => void runExecution('StartApp', params, service)}>
+            <PlayIcon aria-hidden="true" />
+            {t('swarm.start')}
+          </DropdownMenuItem>
+        )}
+        <DropdownMenuItem onClick={() => setRunOpen(true)}>
+          <TerminalIcon aria-hidden="true" />
+          {t('swarm.run')}
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+      </>
+    ) : null;
+
+  // the header's buttons are Etro's default height, the split button's (it has no other)
   const actions =
     s && r.canExecute && showService ? (
       <div role="group" aria-label={t('swarm.serviceActions')} className="flex flex-wrap items-center gap-2">
-        <ExecButton
-          name="RestartApp"
-          params={params}
-          label={t('swarm.restart')}
-          icon={<RefreshIcon aria-hidden="true" />}
-          disabled={swarm ? !swarmService : !container}
-        />
+        {fold && !swarm ? null : (
+          <ExecButton
+            name="RestartApp"
+            params={params}
+            size="default"
+            label={t('swarm.restart')}
+            icon={<RefreshIcon aria-hidden="true" />}
+            disabled={swarm ? !swarmService : !container}
+          />
+        )}
         {!swarm ? (
           <>
-            {running ? (
+            {fold ? null : running ? (
               <ExecButton
                 name="StopApp"
                 params={params}
+                size="default"
                 label={t('swarm.stop')}
                 icon={<StopIcon aria-hidden="true" />}
-                confirm={() =>
-                  ask({
-                    title: t('apps.stopName', { name: service }),
-                    body: t('apppage.svcStopBody'),
-                    confirm: t('swarm.stop'),
-                    danger: true,
-                  })
-                }
+                confirm={stop}
               />
             ) : (
               <ExecButton
                 name="StartApp"
                 params={params}
+                size="default"
                 label={t('swarm.start')}
                 icon={<PlayIcon aria-hidden="true" />}
                 disabled={!container}
               />
             )}
             {/* docker compose run cannot join a swarm app's overlay network: Run is compose only */}
-            <Button variant="outline" size="sm" onClick={() => setRunOpen(true)}>
-              <TerminalIcon aria-hidden="true" />
-              {t('swarm.run')}
-            </Button>
+            {fold ? null : (
+              <Button variant="outline" onClick={() => setRunOpen(true)}>
+                <TerminalIcon aria-hidden="true" />
+                {t('swarm.run')}
+              </Button>
+            )}
             {!lacks('DeployApp', params) ? (
               <SplitButton label={splitMain.label} moreLabel={t('swarm.otherWaysToDeployIt')} action={splitMain} variants={deployWays} />
             ) : null}
             <DropdownMenu>
-              <DropdownMenuTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t('swarm.more')} title={t('swarm.more')} />}>
+              <DropdownMenuTrigger render={<Button variant="ghost" size="icon" aria-label={t('swarm.more')} title={t('swarm.more')} />}>
                 <MoreVerticalIcon aria-hidden="true" />
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-56">
+                {folded}
                 <DropdownMenuItem variant="destructive" disabled={!container} onClick={() => void destroy()}>
                   <TrashIcon aria-hidden="true" />
                   {t('swarm.destroyItsContainer')}
@@ -316,6 +363,7 @@ export function ServicePage({ app, service }: { app: string; service: string }) 
           <ExecButton
             name="DeployApp"
             params={{ app: appId }}
+            size="default"
             label={t('swarm.redeployTheApp')}
             variant="default"
             icon={<RocketIcon aria-hidden="true" />}
@@ -757,7 +805,7 @@ function Overview(p: {
                 <A
                   href={containerHref(p.server.id, c.name)}
                   data-morph-key={containerKey(p.server.id, c.name)}
-                  className={buttonVariants({ variant: 'ghost', size: 'xs' })}
+                  className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}
                 >
                   {t('swarm.openTheContainer')}
                 </A>

@@ -134,7 +134,7 @@ export function WhatChanged({ changes, words }: { changes: Change[]; words: Word
           <span className="text-meta text-muted-foreground tabular-nums" role="status">
             {running ? t('dashboard.runningRunning', { running }) : null}
           </span>
-          <A href="/activity" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+          <A href="/activity" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
             {t('dashboard.allActivity')}
           </A>
         </div>

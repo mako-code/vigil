@@ -122,7 +122,7 @@ export function TerminalsPage() {
           const it = row.original;
           const I = targetIcon(it.target.type);
           return (
-            <span className="inline-flex min-w-0 items-center gap-1.5" title={`${targetWord(it.target.type)} · ${it.target_name}`}>
+            <span className="flex min-w-0 items-center gap-1.5" title={`${targetWord(it.target.type)} · ${it.target_name}`}>
               <I aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
               <span className="truncate">
                 {it.target_name}
@@ -199,12 +199,12 @@ export function TerminalsPage() {
         actions={
           has ? (
             <span className="flex items-center gap-2">
-              <Button variant="ghost" size="sm" onClick={() => void closeAll()}>
+              <Button variant="ghost" onClick={() => void closeAll()}>
                 <CloseIcon aria-hidden="true" />
                 {t('terminal.closeAll')}
               </Button>
               {reach.length ? (
-                <Button size="sm" onClick={() => setMaking(true)}>
+                <Button onClick={() => setMaking(true)}>
                   <PlusIcon aria-hidden="true" />
                   {t('terminal.newTerminal')}
                 </Button>
@@ -259,9 +259,14 @@ export function TerminalsPage() {
                   {shown.length ? (
                     <div
                       onClick={openRow}
-                      className="[&_tbody_tr[data-row-id]]:cursor-pointer [&_[data-slot=table-container]]:rounded-none [&_[data-slot=table-container]]:border-0"
+                      // fixed columns from 720 px, so the widths hold whatever the rows say: the name a third, the
+                      // state 16 %, what it is attached to 17 %, the size 10 %, the close button 4rem, the opened time
+                      // the rest; the first and last cells at the card's inset (px-5). The card of shells in
+                      // containers below draws its columns on the same lines (InContainers)
+                      className="[&_tbody_tr[data-row-id]]:cursor-pointer [&_[data-slot=table-container]]:rounded-none [&_[data-slot=table-container]]:border-0 [&_:is(th,td):first-child]:ps-5 [&_:is(th,td):last-child]:pe-5 min-[720px]:[&_table]:table-fixed min-[720px]:[&_th[data-col=name]]:w-[33%] min-[720px]:[&_th[data-col=state]]:w-[16%] min-[720px]:[&_th[data-col=target]]:w-[17%] min-[720px]:[&_th[data-col=kept]]:w-[10%] min-[720px]:[&_th[data-col=close]]:w-16"
                     >
-                      <ScrollCue>
+                      {/* clipped to the card's bottom corners: the last row never paints over them */}
+                      <ScrollCue className="overflow-hidden rounded-b-xl">
                         <DataTable<Session>
                           caption={t('terminal.sessions')}
                           columns={columns}
@@ -346,21 +351,28 @@ function InContainers({ shellOn }: { shellOn: (server: string) => boolean }) {
             key={`${c.server_id}:${c.name}`}
             href={execHref({ server: c.server_id }, c.name)}
             data-morph-key={`exec:${c.server_id}:${c.name}`}
-            className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-3 px-5 py-2.5 hover:bg-accent focus-visible:focus-ring min-[720px]:grid-cols-[auto_minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1.2fr)_auto]"
+            // its columns on the Sessions table's lines above, the same shares of the same width: the name a third
+            // (under Session), the owner 16 % (under State), the image the rest (from Attached to on); each cell with
+            // the table cell's inset, the first and last at the card's (px-5)
+            className="grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center py-2.5 hover:bg-accent focus-visible:focus-ring min-[720px]:grid-cols-[33%_16%_minmax(0,1fr)]"
           >
-            <ContainerIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
-            <span className="grid min-w-0">
-              <span className="truncate text-ui font-medium text-foreground">{c.service ?? c.name}</span>
-              <span className="truncate text-meta text-muted-foreground">
-                {c.service ? `${c.name} · ` : ''}
-                {servers.find((s) => s.id === c.server_id)?.name ?? c.server_id}
+            <span className="flex min-w-0 items-center gap-3 ps-5 pe-3">
+              <ContainerIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+              <span className="grid min-w-0">
+                <span className="truncate text-ui font-medium text-foreground">{c.service ?? c.name}</span>
+                <span className="truncate text-meta text-muted-foreground">
+                  {c.service ? `${c.name} · ` : ''}
+                  {servers.find((s) => s.id === c.server_id)?.name ?? c.server_id}
+                </span>
               </span>
             </span>
-            <span className="hidden truncate text-ui text-muted-foreground min-[720px]:block">
+            <span className="hidden truncate px-3 text-ui text-muted-foreground min-[720px]:block">
               {c.owner?.name ?? (c.project ? t('terminal.projectName', { name: c.project }) : '—')}
             </span>
-            <span className="hidden truncate font-mono text-meta text-muted-foreground min-[720px]:block">{c.image}</span>
-            <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            <span className="flex min-w-0 items-center justify-end gap-3 ps-3 pe-5">
+              <span className="hidden min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground min-[720px]:block">{c.image}</span>
+              <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
+            </span>
           </A>
         ))}
       </div>

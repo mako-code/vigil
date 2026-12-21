@@ -37,6 +37,7 @@ import { toast } from '@/etro/ui/toast';
 import { cn } from '@/etro/lib/utils';
 import { read } from '../../lib/api';
 import { ReadOnly, useCanChange } from '../../lib/access';
+import { useMediaQuery } from '../../lib/media';
 import {
   BASE,
   deleteSecret,
@@ -103,6 +104,8 @@ export function SecretPage({ id }: { id: string }) {
   const pick = (it: string) => setQuery({ tab: it === 'overview' ? null : it });
   const { ask, Asking } = useAsk();
   const [open, setOpen] = useState<{ share?: boolean; move?: boolean }>({});
+  // on a phone the quieter action folds into More, with its words: the header keeps Rotate now and More
+  const narrow = useMediaQuery('(max-width: 39.99rem)');
 
   const writeIn = (env: string) => holds(s?.access[env], 'Manage');
   /** move, delete, settings: Manage wherever it has a value, and somewhere at all */
@@ -171,6 +174,7 @@ export function SecretPage({ id }: { id: string }) {
 
   const more: MenuItem[] = s
     ? [
+        ...(narrow && mayShare ? [{ label: t('secrets.share'), icon: ShareIcon, onSelect: () => setOpen({ share: true }) }] : []),
         { label: t('secrets.copyRef', { ref: refOf(s) }), icon: CopyIcon, onSelect: copyRef },
         ...(mayChange
           ? [
@@ -221,30 +225,32 @@ export function SecretPage({ id }: { id: string }) {
       ) : null}
     </span>
   ) : undefined;
-  const chips = s ? (
-    <span className="inline-flex flex-wrap items-center gap-1.5">
-      {pending.length ? (
-        <Badge variant="warning">
-          <HourglassIcon aria-hidden="true" />
-          {t('secrets.countWaiting', { n: pending.length })}
-        </Badge>
-      ) : null}
-      {changedUses.length ? (
-        <Badge variant="warning" title={list(changedUses.map((u) => u.name))}>
-          {t('secrets.changedSinceDeploy')}
-        </Badge>
-      ) : null}
-      {s.rotation?.schedule ? (
-        <Badge variant="outline">
-          <RefreshIcon aria-hidden="true" />
-          {t('secrets.rotatesSchedule', { schedule: s.rotation.schedule })}
-        </Badge>
-      ) : null}
-    </span>
-  ) : undefined;
+  // no chips, no span: an empty one would still take the header's gap before the facts
+  const chips =
+    s && (pending.length || changedUses.length || s.rotation?.schedule) ? (
+      <span className="inline-flex flex-wrap items-center gap-1.5">
+        {pending.length ? (
+          <Badge variant="warning">
+            <HourglassIcon aria-hidden="true" />
+            {t('secrets.countWaiting', { n: pending.length })}
+          </Badge>
+        ) : null}
+        {changedUses.length ? (
+          <Badge variant="warning" title={list(changedUses.map((u) => u.name))}>
+            {t('secrets.changedSinceDeploy')}
+          </Badge>
+        ) : null}
+        {s.rotation?.schedule ? (
+          <Badge variant="outline">
+            <RefreshIcon aria-hidden="true" />
+            {t('secrets.rotatesSchedule', { schedule: s.rotation.schedule })}
+          </Badge>
+        ) : null}
+      </span>
+    ) : undefined;
   const actions = s ? (
     <span role="group" aria-label={t('secrets.secretActions')} className="inline-flex flex-wrap items-center gap-2">
-      {mayShare ? (
+      {mayShare && !narrow ? (
         <Button variant="outline" data-share-secret="" onClick={() => setOpen({ share: true })}>
           <ShareIcon aria-hidden="true" />
           {t('secrets.share')}
@@ -256,7 +262,7 @@ export function SecretPage({ id }: { id: string }) {
           {t('secrets.rotateNow')}
         </Button>
       ) : null}
-      <MoreButton items={more} label={t('secrets.moreActions')} />
+      <MoreButton size="icon" items={more} label={t('secrets.moreActions')} />
     </span>
   ) : undefined;
 
@@ -364,19 +370,20 @@ function Overview(p: { s: StoredSecret; full: SecretFull | undefined; envs: Secr
     p.onChanged();
   };
 
+  // the masked value is short (its dots and the eye): the line of facts beside it gets the room, so it fits on one line
+  // in a wide card and, when it wraps, never leaves one word alone
   const rowClass =
-    'grid min-w-0 grid-cols-[minmax(6rem,10rem)_minmax(0,1fr)] items-center gap-x-4 gap-y-1 px-5 py-2.5 min-[900px]:grid-cols-[minmax(6rem,10rem)_minmax(8rem,1fr)_minmax(0,1.2fr)_auto]';
+    'grid min-w-0 grid-cols-[minmax(6rem,10rem)_minmax(0,1fr)] items-center gap-x-3 gap-y-1 px-5 py-2.5 min-[900px]:grid-cols-[minmax(6rem,10rem)_minmax(7rem,0.7fr)_minmax(0,1.5fr)_auto]';
   const metaClass = 'col-span-2 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-meta text-muted-foreground min-[900px]:col-span-1';
   const actClass = 'col-span-2 flex flex-wrap items-center gap-1 min-[900px]:col-span-1 min-[900px]:justify-end';
 
   const values = (
     <Section
       title={t('secrets.values')}
-      actions={
-        <span className="text-meta text-muted-foreground tabular-nums">
-          {t('secrets.nOfMEnvs', { n: p.envs.filter((e) => s.values[e.slug]).length, m: p.envs.filter((e) => s.access[e.slug]).length })}
-        </span>
-      }
+      description={t('secrets.nOfMEnvs', {
+        n: p.envs.filter((e) => s.values[e.slug]).length,
+        m: p.envs.filter((e) => s.access[e.slug]).length,
+      })}
       flush
     >
       <ul role="list" aria-label={t('secrets.values')} className="grid divide-y divide-border" data-values="">
@@ -408,7 +415,7 @@ function Overview(p: { s: StoredSecret; full: SecretFull | undefined; envs: Secr
               </span>
               <span className={metaClass}>
                 {v ? (
-                  <span title={dateTime(v.updated_at)}>
+                  <span title={dateTime(v.updated_at)} className="text-pretty">
                     {t('secrets.versionBy', { v: v.version, by: v.updated_by, ago: ago(v.updated_at) })}
                   </span>
                 ) : null}
@@ -424,7 +431,8 @@ function Overview(p: { s: StoredSecret; full: SecretFull | undefined; envs: Secr
                   </Badge>
                 ) : null}
               </span>
-              <span className={actClass}>
+              {/* data-card-actions: a quiet button's padding hangs outside the row's text edges, as a card head's does */}
+              <span className={actClass} data-card-actions="">
                 {holds(a, 'Manage') ? (
                   <>
                     <Button variant="ghost" size="xs" data-change={e.slug} onClick={() => setEdit({ env: e })}>
@@ -513,14 +521,7 @@ function Overview(p: { s: StoredSecret; full: SecretFull | undefined; envs: Secr
   ) : null;
 
   const uses = (
-    <Section
-      title={t('secrets.usedBy')}
-      actions={
-        p.full ? (
-          <span className="text-meta text-muted-foreground tabular-nums">{t('secrets.countUse', { n: p.full.used_by.length })}</span>
-        ) : null
-      }
-    >
+    <Section title={t('secrets.usedBy')} description={p.full ? t('secrets.countUse', { n: p.full.used_by.length }) : undefined}>
       {!p.full ? (
         <p className="text-ui text-muted-foreground">{t('secrets.reading')}</p>
       ) : !p.full.used_by.length ? (
@@ -752,7 +753,6 @@ function AboutRow(p: { value: string; onChange: (v: string) => void }) {
           aria-label={t('secrets.whatItIsFor')}
           minRows={2}
           maxRows={6}
-          className="max-w-[560px]"
         />
       ) : (
         <span className="py-1.5 text-ui break-words whitespace-pre-wrap">{p.value || t('secrets.noDescription')}</span>
@@ -771,7 +771,7 @@ function RotateIn(p: { value: string[]; onChange: (v: string[]) => void; options
   return (
     <FormRow label={t('secrets.rotateIn')} description={t('secrets.rotateInLine')}>
       {canChange ? (
-        <div className="w-full max-w-[560px]">
+        <div className="w-full">
           <MultiSelect<Option>
             items={p.options}
             value={chosen}

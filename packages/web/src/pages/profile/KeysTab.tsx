@@ -126,7 +126,7 @@ export function KeysTab() {
                               t('profile.onKeywherewords', { keyWhereWords: keyWhereWords(k) }),
                               k.allowed_cidrs?.length ? t('security.keyFrom', { networks: k.allowed_cidrs.join(', ') }) : undefined,
                               off,
-                              <code key="k" className="font-mono text-meta">
+                              <code key="k" className="font-mono text-meta whitespace-nowrap">
                                 {k.key}
                               </code>,
                               k.last_used_at ? t('profile.usedAgo', { ago: ago(k.last_used_at) }) : t('profile.neverUsed'),

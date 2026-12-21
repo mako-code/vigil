@@ -21,7 +21,7 @@ import { Columns, Section } from '../../components/page';
 import { BoolRow, FormSection, ReadOnlyFence, SaveBar, TextField, useDraft } from '../../components/ConfigForm';
 import { Countdown, WebhookRows } from '../../components/RunParts';
 import { eventWords, hookVerbs, META, zoneOf, type Ev, type Sched, type WorkflowConfig } from './model';
-import { locale, lower, t } from '../../i18n';
+import { fmt, lower, t } from '../../i18n';
 
 /** the kinds a deploy can be of (the executions that deploy one thing) */
 const DEPLOY_TYPES = [
@@ -300,15 +300,7 @@ function NextRuns({ schedules, on, typed }: { schedules: Sched[]; on: boolean; t
     })
     .sort((a, b) => a.at.getTime() - b.at.getTime())
     .slice(0, 6);
-  const when = (x: { at: Date; zone: string }) =>
-    x.at.toLocaleString(locale(), {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      timeZone: x.zone,
-    });
+  const when = (x: { at: Date; zone: string }) => fmt().zoned(x.at.getTime(), { zone: x.zone, day: true });
   return (
     <Section
       title={

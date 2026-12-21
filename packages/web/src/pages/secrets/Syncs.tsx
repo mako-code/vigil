@@ -87,17 +87,13 @@ export function Syncs({ envs, adding, onAdding }: { envs: SecretEnv[]; adding: b
   const cols = [t('secsync.colSync'), t('secsync.colTo'), t('secsync.colWaiting'), t('secsync.colLastPush')];
   return (
     <>
-      <Section
-        title={t('secsync.syncs')}
-        description={list.value ? (all.length ? t('secsync.count', { n: all.length }) : t('settings.noneYet2')) : undefined}
-        flush
-      >
+      <Section title={t('secsync.syncs')} description={list.value && all.length ? t('secsync.count', { n: all.length }) : undefined} flush>
         {list.fault && !all.length ? (
           <div className="p-3">
             <FaultNotice of={list} />
           </div>
         ) : !all.length ? (
-          <div className="grid gap-1 px-4 py-4 text-ui" data-syncs-empty="">
+          <div className="grid gap-1 px-5 py-4 text-ui" data-syncs-empty="">
             {list.loading ? (
               <span className="text-muted-foreground">{t('secsync.reading')}</span>
             ) : (

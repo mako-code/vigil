@@ -5,12 +5,14 @@
  */
 import { useState, type ReactNode } from 'react';
 import { SegmentedControl, SegmentedControlItem } from '@/etro/ui/segmented-control';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/etro/ui/select';
 import { CopyButton } from '@/etro/ui/copy-button';
 import { AlertIcon } from '@/etro/ui/icons';
 import { read } from '../lib/api';
 import { splitAddress } from '../lib/address';
 import { ago } from '../lib/format';
 import { useRead } from '../lib/reads';
+import { useMediaQuery } from '../lib/media';
 import { store } from '../lib/store';
 import type { ResourceType } from '@vigil/shared';
 import { FaultNotice } from './FaultNotice';
@@ -37,7 +39,7 @@ const ACTION_WORDS: Record<string, () => string> = {
   __ANY__: () => t('parts.runOnAPushTo'),
 };
 
-const code = (inner: ReactNode) => <code className="font-mono text-[0.95em]">{inner}</code>;
+const code = (inner: ReactNode) => <code className="font-mono">{inner}</code>;
 
 interface Ci {
   url: string;
@@ -63,6 +65,8 @@ interface Urls {
 
 export function WebhookUrls({ type, id, refresh }: { type: string; id: string; refresh?: unknown }) {
   const [provider, setProvider] = useState('github');
+  // on a phone the hosts are a select: five or six of them do not fit a row there
+  const wide = useMediaQuery('(min-width: 640px)');
   const urls = useRead(() => read('GetWebhookUrls', { target: { type, id } } as never), [type, id, JSON.stringify(refresh ?? null)]);
   // what its hook takes, in the person's language (Core's `summary` is its English)
   const said = (u: Urls) => {
@@ -88,19 +92,38 @@ export function WebhookUrls({ type, id, refresh }: { type: string; id: string; r
           {t('parts.signedWithCoreSShared')} {u.bound_to_repo ? t('parts.onlyDeliveriesForItsOwn') : t('parts.anyoneWhoHoldsThatSecret')}
         </p>
       ) : null}
-      <SegmentedControl<string>
-        size="sm"
-        aria-label={t('parts.gitHost')}
-        value={provider}
-        onValueChange={setProvider}
-        className="justify-self-start"
-      >
-        {providers.map((p) => (
-          <SegmentedControlItem key={p.value} value={p.value}>
-            {p.label()}
-          </SegmentedControlItem>
-        ))}
-      </SegmentedControl>
+      {wide ? (
+        <SegmentedControl<string>
+          size="sm"
+          aria-label={t('parts.gitHost')}
+          value={provider}
+          onValueChange={setProvider}
+          className="justify-self-start"
+        >
+          {providers.map((p) => (
+            <SegmentedControlItem key={p.value} value={p.value}>
+              {p.label()}
+            </SegmentedControlItem>
+          ))}
+        </SegmentedControl>
+      ) : (
+        <Select<string>
+          items={providers.map((p) => ({ value: p.value, label: p.label() }))}
+          value={provider}
+          onValueChange={(v) => v !== null && setProvider(v)}
+        >
+          <SelectTrigger size="sm" aria-label={t('parts.gitHost')} className="w-full">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {providers.map((p) => (
+              <SelectItem key={p.value} value={p.value}>
+                {p.label()}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
       {provider === 'custom' && u.ci ? <CiHook ci={u.ci} /> : null}
       {provider !== 'custom' ? (
         <>
@@ -145,9 +168,9 @@ export function WebhookUrls({ type, id, refresh }: { type: string; id: string; r
  * Every webhook address Vigil shows is drawn by these (apps in WebhookUrls; repos, builds, workflows and syncs
  * through HookAddresses; the GitHub App's on Settings › GitHub): each address in its own well with what it does above
  * it, on one line, the whole address in its title, and its copy button beside it. When it does not fit it is cut in the
- * middle: the head gives way first with an ellipsis at its end, and the tail (the id and the action) stays whole; only
- * when the tail alone is wider than the row is it cut too, at its start, so its end is always in view. The pieces are
- * one text, so selecting it, reading it aloud and copying it give the whole address.
+ * middle: the head gives way first with an ellipsis at its end, and the tail (the id and the action) stays whole. On a
+ * phone, where even the tail does not fit, the whole address wraps instead, never cut at both ends. The pieces are one
+ * text, so selecting it, reading it aloud and copying it give the whole address.
  */
 function HookRow({ what, url }: { what: string; url: string }) {
   const [head, tail] = splitAddress(url);
@@ -155,9 +178,12 @@ function HookRow({ what, url }: { what: string; url: string }) {
     <div className="grid min-w-0 gap-1">
       <span className="text-meta text-muted-foreground">{what}</span>
       <div className="flex min-w-0 items-center gap-1 rounded-md border border-border bg-muted ps-3 pe-1">
-        <code className="flex min-w-0 flex-1 py-1.5 font-mono text-ui whitespace-nowrap" title={url}>
-          <span className="min-w-0 shrink-[1000] overflow-hidden text-ellipsis">{head}</span>
-          <span className="min-w-0 overflow-hidden text-ellipsis [direction:rtl]">
+        <code
+          className="flex min-w-0 flex-1 py-1.5 font-mono text-ui whitespace-nowrap max-sm:block max-sm:wrap-anywhere max-sm:whitespace-normal"
+          title={url}
+        >
+          <span className="min-w-0 shrink-[1000] overflow-hidden text-ellipsis max-sm:overflow-visible">{head}</span>
+          <span className="min-w-0 overflow-hidden text-ellipsis [direction:rtl] max-sm:overflow-visible max-sm:[direction:ltr]">
             <span dir="ltr">{tail}</span>
           </span>
         </code>

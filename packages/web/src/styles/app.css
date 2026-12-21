@@ -266,3 +266,62 @@ body,
 [data-slot='select-content'] {
   min-width: min(var(--anchor-width), 100vw - 1rem);
 }
+
+/*
+ * A card head's quiet action (a ghost button, or a link drawn as one) hangs its own padding outside the header's text
+ * edges (components/page.tsx CardHead): wrapped under the title on a phone, its words start where the title's do;
+ * beside the title, they end at the header's edge. Its hover wash still shows round it.
+ */
+[data-card-actions] > :is([data-variant='ghost'], [class~='hover:bg-accent']):is([class~='px-2']) {
+  --quiet-pad: calc(var(--spacing) * 2);
+}
+[data-card-actions] > :is([data-variant='ghost'], [class~='hover:bg-accent']):is([class~='px-3']) {
+  --quiet-pad: calc(var(--spacing) * 3);
+}
+[data-card-actions] > :is([data-variant='ghost'], [class~='hover:bg-accent']):is([class~='px-2'], [class~='px-3']):first-child {
+  margin-inline-start: calc(-1 * var(--quiet-pad));
+}
+[data-card-actions] > :is([data-variant='ghost'], [class~='hover:bg-accent']):is([class~='px-2'], [class~='px-3']):last-child {
+  margin-inline-end: calc(-1 * var(--quiet-pad));
+}
+
+/*
+ * A form section whose body draws nothing just now (a closed Collapsible's content, which Etro unmounts; components/
+ * ConfigForm.tsx FormSection) is its head alone: no rule under it, the head's own bottom space, no empty strip.
+ */
+[data-form-body]:empty,
+[data-form-body]:has(> fieldset:empty) {
+  display: none;
+}
+[data-slot='form-section']:has(> [data-form-body]:empty, > [data-form-body] > fieldset:empty) > [data-slot='card-header'] {
+  border-bottom-width: 0;
+  padding-bottom: calc(var(--spacing) * 3);
+}
+
+/*
+ * A flush Section's body (components/page.tsx Section `flush`: a table, a filter bar, a list run to the card's edges)
+ * starts its words where the section's title starts and ends them where its head ends: the card's text inset (px-5),
+ * where Etro's cells and rows keep their own px-4. Its table's first and last cells, a stacked (phone) table's rows,
+ * and a filter bar strip that pads itself take that inset; a row's opened detail keeps Etro's own. The cells' rule
+ * weighs little (`:where`), so a stacked table's own (its cells unpadded inside a padded row) still holds.
+ */
+:where(
+    [data-flush] [data-slot='table'] > :is(thead, tbody, tfoot) > tr:not([data-slot='data-table-detail'], [data-slot='data-table-spacer'])
+  )
+  > :is(th, td):first-child {
+  padding-inline-start: calc(var(--spacing) * 5);
+}
+:where(
+    [data-flush] [data-slot='table'] > :is(thead, tbody, tfoot) > tr:not([data-slot='data-table-detail'], [data-slot='data-table-spacer'])
+  )
+  > :is(th, td):last-child {
+  padding-inline-end: calc(var(--spacing) * 5);
+}
+/* a stacked table (Etro's DataTable on a phone) pads its rows, not its cells: padding on a table row draws nothing
+   while it is a row */
+[data-flush] [data-dt] tbody > tr:not([data-slot='data-table-spacer'], [data-slot='data-table-detail']) {
+  padding-inline: calc(var(--spacing) * 5);
+}
+[data-flush] [data-filter-bar]:is([class~='px-3'], [class~='px-4']) {
+  padding-inline: calc(var(--spacing) * 5);
+}

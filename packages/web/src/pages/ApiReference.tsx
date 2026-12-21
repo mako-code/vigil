@@ -9,7 +9,7 @@
  */
 import { memo, useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
 import { Button, buttonVariants } from '@/etro/ui/button';
-import { Card, CardDescription, CardHeader, CardTitle } from '@/etro/ui/card';
+import { Card } from '@/etro/ui/card';
 import { CodeTabs } from '@/etro/ui/command-snippet';
 import { Field, FieldError, FieldLabel } from '@/etro/ui/field';
 import { AlertCircleIcon, DownloadIcon, KeyIcon, LockIcon, PlayIcon, RefreshIcon } from '@/etro/ui/icons';
@@ -23,7 +23,7 @@ import { cn } from '@/etro/lib/utils';
 import { ApiError, callByName } from '../lib/api';
 import { useFaultShown, useRead, type Read } from '../lib/reads';
 import { A, setQuery, useQuery } from '../lib/router';
-import { Facts, ListHeader, Page } from '../components/page';
+import { CardHead, Facts, ListHeader, Page, hasBody } from '../components/page';
 import { HowToCall } from '../components/HowToCall';
 import { Notice } from '../components/Notice';
 import { t, useWords } from '../i18n';
@@ -37,10 +37,12 @@ const KIND_TITLE: Record<Kind, () => string> = {
   write: () => t('apiref.kindWrites'),
   execute: () => t('apiref.kindExecutions'),
 };
-const KIND_WORDS: Record<Kind, () => string> = {
-  read: () => t('apiref.theyAnswerAtOnceAnd'),
-  write: () => t('apiref.theyChangeConfigAndAre'),
-  execute: () => t('apiref.theyStartWorkAndAnswer'),
+/** a kind's count and what its calls do, one sentence ("253 calls, which answer at once…"; "12 of 253 calls, …" filtered) */
+type KindFacts = { n: number; shown: number; filtered: 'yes' | 'no' };
+const KIND_FACTS: Record<Kind, (v: KindFacts) => string> = {
+  read: (v) => t('apiref.readsFacts', v),
+  write: (v) => t('apiref.writesFacts', v),
+  execute: (v) => t('apiref.executionsFacts', v),
 };
 
 /** Core's document; a refusal is an ApiError, so the page says what went wrong (never "no calls") */
@@ -158,7 +160,7 @@ export function ApiReferencePage() {
           <DocFault doc={doc} />
         ) : !doc.value ? (
           <HeadingCard title={t('apiref.calls')} facts={t('apiref.readingOpenapiJson')}>
-            <div className="grid gap-3 border-t border-border px-5 py-4" aria-hidden="true">
+            <div className="grid gap-3 px-5 py-4" aria-hidden="true">
               {[0, 1, 2, 3, 4].map((i) => (
                 <Skeleton key={i} className="h-4 w-2/3" />
               ))}
@@ -189,14 +191,12 @@ export function ApiReferencePage() {
   );
 }
 
-/** a card with only its heading and its facts line, or with rows under them */
+/** a card with only its heading and its facts line, or with rows under them: a Section's head (page.tsx `CardHead`),
+ *  its rule edge to edge over the rows, as every card's is */
 function HeadingCard({ title, facts, id, children }: { title: string; facts: string; id?: string; children?: ReactNode }) {
   return (
     <Card id={id} className="min-w-0 scroll-mt-4 gap-0 overflow-hidden py-0">
-      <CardHeader className="py-3">
-        <CardTitle className="text-title">{title}</CardTitle>
-        <CardDescription>{facts}</CardDescription>
-      </CardHeader>
+      <CardHead title={title} description={facts} ruled={hasBody(children)} />
       {children}
     </Card>
   );
@@ -246,9 +246,9 @@ function CallGroup({
     <HeadingCard
       id={`api-${kind}`}
       title={KIND_TITLE[kind]()}
-      facts={`${filtered ? t('apiref.callscountOfOf', { callsCount: calls.length, of }) : of} · ${KIND_WORDS[kind]()}`}
+      facts={KIND_FACTS[kind]({ n: of, shown: calls.length, filtered: filtered ? 'yes' : 'no' })}
     >
-      <ul aria-label={KIND_TITLE[kind]()} className="divide-y divide-border border-t border-border">
+      <ul aria-label={KIND_TITLE[kind]()} className="divide-y divide-border">
         {calls.map((c) => (
           <CallRow key={c.key} call={c} open={chosen === c.key} tabbable={focusKey === c.key} onToggle={onToggle} />
         ))}
@@ -293,7 +293,7 @@ const CallRow = memo(function CallRow({
         {/* what it does beside its name, or (when it has no summary) what it takes */}
         {call.summary ? (
           <span lang="en" className="hidden min-w-0 flex-1 truncate text-muted-foreground @md:block">
-            {call.summary}
+            <Summary text={call.summary} />
           </span>
         ) : call.params ? (
           <span className="hidden min-w-0 flex-1 truncate font-mono text-meta text-muted-foreground @md:block">{call.params}</span>
@@ -303,6 +303,23 @@ const CallRow = memo(function CallRow({
     </li>
   );
 });
+
+/** a call's summary (the API's English): what it writes in backticks (`values: true`) is code, in mono */
+function Summary({ text }: { text: string }) {
+  return (
+    <>
+      {text.split(/`([^`]+)`/).map((part, i) =>
+        i % 2 ? (
+          <code key={i} className="font-mono text-foreground">
+            {part}
+          </code>
+        ) : (
+          part
+        ),
+      )}
+    </>
+  );
+}
 
 /** a small heading inside an open call */
 function Sub({ title, children }: { title: string; children: ReactNode }) {
@@ -342,7 +359,7 @@ function Detail({ call }: { call: Call }) {
     >
       {call.summary ? (
         <p lang="en" className="text-ui wrap-anywhere text-muted-foreground">
-          {call.summary}
+          <Summary text={call.summary} />
         </p>
       ) : null}
       <Facts rows={facts} className="max-w-3xl" />

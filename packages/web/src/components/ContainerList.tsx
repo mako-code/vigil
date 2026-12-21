@@ -110,14 +110,20 @@ export function publishedPorts(ports: PortBinding[] | undefined) {
 const level = (v: number | undefined, warn: number, fail: number) =>
   v === undefined ? undefined : v >= fail ? 'fail' : v >= warn ? 'warn' : undefined;
 
-/** a figure beside a short bar (a cell's CPU or memory): amber from `warn`, red from `fail` */
-function Meter(p: { value?: number; text: string; warn?: number; fail?: number }) {
+/**
+ * a figure beside a short bar (a cell's CPU or memory): amber from `warn`, red from `fail`. With no figure (a stopped
+ * container) a quiet dash in the figure's place and the bar's room kept, so the column's figures stay in one line.
+ */
+function Meter(p: { value?: number; text?: string; warn?: number; fail?: number }) {
   const l = level(p.value, p.warn ?? 70, p.fail ?? 90);
   const v = Math.min(100, Math.max(0, p.value ?? 0));
   return (
     <span className="inline-flex items-center justify-end gap-2 tabular-nums">
-      <span>{p.text}</span>
-      <span aria-hidden="true" className="relative h-1 w-8 overflow-hidden rounded-full bg-muted">
+      {p.text === undefined ? <span className="text-muted-foreground">—</span> : <span>{p.text}</span>}
+      <span
+        aria-hidden="true"
+        className={cn('relative h-1 w-8 overflow-hidden rounded-full bg-muted', p.text === undefined && 'invisible')}
+      >
         <span
           className={cn(
             'absolute inset-y-0 start-0 rounded-full',
@@ -349,24 +355,19 @@ export function ContainerList({ server }: { server?: string }) {
         header: 'CPU',
         accessorFn: (r) => r.cpu ?? -1,
         meta: { align: 'right', hideBelow: 800 },
-        cell: ({ row }) =>
-          row.original.cpu === undefined ? (
-            <span className="text-muted-foreground">—</span>
-          ) : (
-            <Meter value={row.original.cpu} text={pct(row.original.cpu, 1)} />
-          ),
+        cell: ({ row }) => <Meter value={row.original.cpu} text={row.original.cpu === undefined ? undefined : pct(row.original.cpu, 1)} />,
       },
       {
         id: 'mem',
         header: t('container.memory'),
         accessorFn: (r) => r.mem_mb ?? -1,
         meta: { align: 'right', hideBelow: 880 },
-        cell: ({ row }) =>
-          row.original.mem_mb === undefined ? (
-            <span className="text-muted-foreground">—</span>
-          ) : (
-            <Meter value={row.original.mem_perc} text={bytes(row.original.mem_mb * 1048576)} />
-          ),
+        cell: ({ row }) => (
+          <Meter
+            value={row.original.mem_perc}
+            text={row.original.mem_mb === undefined ? undefined : bytes(row.original.mem_mb * 1048576)}
+          />
+        ),
       },
       {
         id: 'uptime',

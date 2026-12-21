@@ -12,6 +12,7 @@
  *
  * Core says which: `info.secrets_changed` (the references it was deployed with whose value is another now).
  */
+import { Token } from './app-parts';
 import { useState, type ReactNode } from 'react';
 import { secretRef } from '@vigil/shared';
 import { SegmentedControl, SegmentedControlItem } from '@/etro/ui/segmented-control';
@@ -52,7 +53,7 @@ function EnvSelect({ value, options, onChange }: { value: string; options: Optio
       onValueChange={(v) => onChange((v as string | null) ?? '')}
       disabled={!canChange}
     >
-      <SelectTrigger aria-label={t('secretuse.environment')} className="w-full max-w-[560px] min-w-48">
+      <SelectTrigger aria-label={t('secretuse.environment')} className="w-full min-w-48">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -121,7 +122,7 @@ export function SecretsSettings({ d, saved }: { d: Draft; saved: Record<string, 
           folderOk ? (
             <Msg
               k="secretuse.folderLine"
-              values={{ ref: secretRef('NAME'), abs: secretRef('/shop/NAME'), code: (inner) => <code className="font-mono">{inner}</code> }}
+              values={{ ref: secretRef('NAME'), abs: secretRef('/shop/NAME'), code: (inner) => <Token>{inner}</Token> }}
             />
           ) : (
             <span role="alert" className="text-destructive-text">
@@ -137,7 +138,7 @@ export function SecretsSettings({ d, saved }: { d: Draft; saved: Record<string, 
           value={folder}
           onChange={(e) => d.set('secret_path', e.currentTarget.value.trim() === '' ? '/' : e.currentTarget.value)}
           placeholder="/"
-          className="w-full max-w-[560px] font-mono"
+          className="w-full font-mono"
           spellCheck={false}
         />
       </FormRow>
