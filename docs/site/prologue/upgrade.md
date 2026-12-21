@@ -14,12 +14,12 @@ Upgrading Vigil is replacing Core's image (or checkout) and starting it again; C
 
 ```sh
 curl -s https://vigil.example.com/health
-# {"ok":true,"version":"1.1.0"}
+# {"ok":true,"version":"1.1.1"}
 ```
 
 ## Where new versions come from
 
-Core reads the registry the release images are published to (`ghcr.io/mako-code/vigil-core` and `ghcr.io/mako-code/vigil-agent`) once a day, and **Check now** on **Settings › Core** reads it at once. Only full versions such as `1.1.0` are offered; pre-releases only when an admin turns on **Offer pre-releases**. To read a mirror on your network instead, set `VIGIL_UPDATE_REGISTRY`; to release versions you build yourself, see [A private release channel](/operations/private-release-channel).
+Core reads the registry the release images are published to (`ghcr.io/mako-code/vigil-core` and `ghcr.io/mako-code/vigil-agent`) once a day, and **Check now** on **Settings › Core** reads it at once. Only full versions such as `1.1.1` are offered; pre-releases only when an admin turns on **Offer pre-releases**. To read a mirror on your network instead, set `VIGIL_UPDATE_REGISTRY`; to release versions you build yourself, see [A private release channel](/operations/private-release-channel).
 
 ## Upgrading Core
 
@@ -28,15 +28,15 @@ Core reads the registry the release images are published to (`ghcr.io/mako-code/
 **By hand:** Vigil's `compose.yaml` takes the image from `VIGIL_IMAGE` (`ghcr.io/mako-code/vigil-core:latest` when unset). Pull the new one and recreate the container:
 
 ```sh
-VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.0 docker compose pull     # or keep :latest, or :1.1 for its fixes
-VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.0 docker compose up -d
-docker compose logs -f vigil                                            # "Vigil Core 1.1.0 on http://…"
+VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.1 docker compose pull     # or keep :latest, or :1.1 for its fixes
+VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.1 docker compose up -d
+docker compose logs -f vigil                                            # "Vigil Core 1.1.1 on http://…"
 ```
 
 To check the signature yourself first:
 
 ```sh
-cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.0
+cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.1
 ```
 
 From source:
@@ -58,7 +58,7 @@ Upgrade Core first, then each agent, to the same version. Until an agent is upgr
 
 **From the app:** a server whose agent runs as a container from the vigil-agent image has **Upgrade agent** on its page, and **Settings › Core** has **Upgrade agents** for all of them, one at a time. The agent is swapped for the new version with the same settings and key, and put back if it doesn't connect again within 2 minutes. A server outside its [maintenance windows](/observability/maintenance) waits for one unless you choose **Upgrade now anyway**. See [Upgrading an agent](/operations/upgrading#upgrading-an-agent).
 
-**By hand:** `docker pull ghcr.io/mako-code/vigil-agent:1.1.0`, then remove and run its container again with the same command and the same `/etc/vigil` (it holds the agent's key). See [Upgrading an agent by hand](/operations/upgrading#upgrading-an-agent-by-hand).
+**By hand:** `docker pull ghcr.io/mako-code/vigil-agent:1.1.1`, then remove and run its container again with the same command and the same `/etc/vigil` (it holds the agent's key). See [Upgrading an agent by hand](/operations/upgrading#upgrading-an-agent-by-hand).
 
 The agent Core runs for its own host upgrades with Core: it is in Core's image, and a checkout builds it with `npm run agent:go`.
 
@@ -71,6 +71,10 @@ An upgrade that crosses a major version (`1.x` to `2.0`) may change names the AP
 A database moves to the new version's schema when Core starts, and an older Core refuses to open it after that, without changing it. To go back, stop Core, put back the data directory you backed up before upgrading (the database and its `keys/` folder together), and start the older image. A backup made by a newer Vigil is refused by **Restore**. An agent goes back the same way it went forward: run its container again on the older image with the same `/etc/vigil`.
 
 ## By version {#by-version}
+
+### 1.1.1 {#v1-1-1}
+
+Upgrade Core first, then update each remote agent to 1.1.1 for the [terminal fix](./release-notes#v1-1-1). Core includes the local agent. Finish any work in active terminal sessions before restarting an agent. Keep your existing data directory and agent keys. This patch needs no database migration or configuration changes.
 
 ### 1.1.0 {#v1-1-0}
 
