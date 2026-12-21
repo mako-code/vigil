@@ -326,7 +326,7 @@ Each server's agent decides when a deploy pulls (`VIGIL_PULL_POLICY`, see [Confi
 
 `missing` is for a server with little or no way out: an anonymous Docker Hub address that runs into the rate limit, or a host with no internet where the images are loaded by hand. Under it a deploy no longer notices that a tag such as `latest` moved: **Pull images** (`PullApp`) pulls whatever the policy, and so do an [auto update](./auto-updates), a CI's call ([webhooks](./webhooks)) and the scan before an update, whose point is the newer image.
 
-Only one deploy, stop, restart or destroy runs on an app at a time; a second is refused with "App web is deploying".
+Only one deploy, pull, start, stop, restart or destroy runs on an app at a time; a second is refused with "App web is deploying".
 
 | Execution | Button | What it does |
 |---|---|---|
@@ -382,8 +382,10 @@ A `${{ secrets.NAME }}` in a command (or in the command wrapper) reaches it as a
   <img src="../public/shots/app-light.jpg" alt="An app's page: its state, its services, its latest log lines and its load">
 </picture>
 
+On a phone, the header keeps **Redeploy** and its **⋮** menu; **Restart** and **Stop** (or **Start**) are in that menu.
+
 - **Overview**: its open alerts, its services with their state and load, the latest log lines and what it publishes; beside them its live load (CPU, memory and network, its containers added up), its details (server, source, compose files or image, what starts a deploy, whether a newer commit or image is out) and its recent runs.
-- **Services**: each service's container, image, ports and state; a service's own page has its logs, a shell, inspect and its processes. If Vigil cannot verify a service on a disconnected server, use **Check connection**. After reconnecting, **Try again** refreshes the service list without deploying the app.
+- **Services**: each service's container, image, ports and state; a service's own page has its logs, a shell, inspect and its processes. If Vigil cannot verify a service on a disconnected server, use **Check connection**. After reconnecting, **Try again** refreshes the service list without deploying the app. Its header has **Restart**, **Stop** (or **Start**), **Run…** (a one-off command in a new container of the service), **Redeploy** (**Deploy** while it has no container; its arrow offers **Pull its image only** and **Redeploy the whole app**) and the **⋮** menu, which destroys its container; on a phone, Restart, Stop or Start and Run… are in that **⋮** menu too.
 - **Compose** (an image app: **Image**): the compose files as deployed and as they are now, as a diff; for an image app, the compose Vigil writes, with **Edit as compose**.
 - **Environment variables**: the app's environment and the variables it uses, then its env files.
 - **Logs** follows every service you can read with the **Logs** permission. Type to filter the lines on screen, then press **Enter** to search the log on the server. When a Compose service has several replicas, labels such as `api.1` and `api.2` identify each one in live lines, search results and downloads.

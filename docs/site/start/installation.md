@@ -251,12 +251,11 @@ docker run -d --name vigil-agent --restart unless-stopped \
   -e VIGIL_ONBOARDING_KEY=… \
   -e VIGIL_CONNECT_AS=web-1 \
   -e VIGIL_CORE_PUBLIC_KEYS=… \
-  -e VIGIL_PROC_DIR=/host/proc \
-  -e VIGIL_PORT=0 \
-  ghcr.io/mako-code/vigil-agent:latest
+  -e VIGIL_PROC_DIR=/host/proc -e VIGIL_PORT=0 \
+  ghcr.io/mako-code/vigil-agent:1.1.2
 ```
 
-`/etc/vigil` holds the agent's key and its apps' folders; keep it on the host so they survive a new container. The socket is all of Docker on that server, and so root on it: see [Hardening › The Docker socket](/security/hardening#the-docker-socket). `VIGIL_PORT=0` means this agent listens on nothing; it only dials Core. [Connecting a server](/fleet/connecting) explains each mode, the keys, and what to do when one does not connect.
+Use your Core's own version as the image tag, as **Connect a server** does, never `latest`: an agent that speaks another protocol is refused, and a server whose agent is behind says so until you [upgrade it](/operations/upgrading). `/etc/vigil` holds the agent's key and its apps' folders; keep it on the host so they survive a new container. The socket is all of Docker on that server, and so root on it: see [Hardening › The Docker socket](/security/hardening#the-docker-socket). `VIGIL_PORT=0` means this agent listens on nothing; it only dials Core. [Connecting a server](/fleet/connecting) explains each mode, the keys, and what to do when one does not connect.
 
 ## Podman {#podman}
 

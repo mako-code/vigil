@@ -968,7 +968,7 @@ export function genMcp() {
   // the page: its own title, links to the site's MCP page, each tool's heading its name as its anchor
   const body = lines
     .filter((l) => !l.startsWith('# ') && !l.startsWith('<!-- Generated'))
-    .map((l) => safe(l.replace('[MCP.md](MCP.md)', '[The MCP server](/ai/mcp)').replace(/^### (vigil_[a-z_]+)$/, '### $1 {#$1}')));
+    .map((l) => safe(l.replace(/^### (vigil_[a-z_]+)$/, '### $1 {#$1}')));
   while (body[0] === '') body.shift();
   write(
     'ai/mcp-tools.md',

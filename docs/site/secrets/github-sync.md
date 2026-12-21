@@ -12,7 +12,7 @@ Only admins make and push syncs: **Secrets › Syncs**, the second tab of the [S
 
 The tab lists your syncs in a table: each sync's name with its folder (`production:/shop`), where it pushes to, how many names wait and when it last pushed. A row says **2 drifted** when GitHub holds names otherwise than Vigil pushed them, and **Off** when the sync is turned off. Press a row to open it under itself (the address keeps it as `?item=`): what the GitHub App still needs, where from and where to, the last push with its run, when GitHub was last asked, then every name and where it stands, and **Push N names**, **Ask GitHub**, **Change** and **Remove**.
 
-So a push asks what an export asks. You need **Reveal** on each secret it sends (an admin has it). Once a [secrets password](/security/secrets#the-secrets-password) is set, you also need a session that proved it in the last five minutes: unlock on the Secrets page first, then push. An API key needs [reveal paths](./access) that cover the folder.
+So a push asks what an export asks. You need **Reveal** on each secret it sends (an admin has it). Once a [secrets password](/security/secrets#the-secrets-password) is set, you also need a session that proved it in the last five minutes: unlock on the Secrets page first, then push. An API key must be an admin's, with Manage on all resources. A key with [reveal paths](./access#api-keys) pushes only names those paths cover. A key without any reads as the admin does, so once a secrets password is set it needs that password too.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../public/shots/secret-sync-dark.jpg">
@@ -109,7 +109,7 @@ GitHub never gives a secret's value back. So Vigil cannot compare values. It com
 
 A secret that changed on GitHub after Vigil's push is **Drifted**. One that is gone is **Missing**. A list row shows how many names drifted.
 
-Vigil asks GitHub every hour, when you open a push, and when you press **Ask GitHub**.
+Vigil asks GitHub every hour for each sync that is on, before and after every push, and when you press **Ask GitHub**.
 
 ## Removing
 

@@ -82,6 +82,38 @@ const showInstead = (page) =>
         const put = (text) => pairs.reduce((t, [real, shown]) => t.split(real).join(shown), text);
         const walk = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
         for (let n = walk.nextNode(); n; n = walk.nextNode()) if (n.nodeValue !== put(n.nodeValue)) n.nodeValue = put(n.nodeValue);
+        // a value the UI splits into several text nodes (a Mono breaks an address after its '/' and ':'): replace it
+        // across them in the innermost element that holds it whole, the shown words in the first node it starts in
+        for (const [real, shown] of pairs) {
+          if (shown.includes(real)) continue; // nothing to gain, and the loop below would never end
+          const holders = [...document.body.querySelectorAll('*')].filter(
+            (el) => el.textContent.includes(real) && ![...el.children].some((c) => c.textContent.includes(real)),
+          );
+          for (const el of holders) {
+            for (;;) {
+              const nodes = [];
+              const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+              for (let n = w.nextNode(); n; n = w.nextNode()) nodes.push(n);
+              const all = nodes.map((n) => n.nodeValue).join('');
+              const at = all.indexOf(real);
+              if (at < 0) break;
+              let pos = 0;
+              let left = real.length;
+              let first = true;
+              for (const n of nodes) {
+                const end = pos + n.nodeValue.length;
+                if (end > at && left > 0) {
+                  const from = Math.max(at - pos, 0);
+                  const take = Math.min(n.nodeValue.length - from, left);
+                  n.nodeValue = n.nodeValue.slice(0, from) + (first ? shown : '') + n.nodeValue.slice(from + take);
+                  left -= take;
+                  first = false;
+                }
+                pos = end;
+              }
+            }
+          }
+        }
         for (const el of document.querySelectorAll('[title]')) el.setAttribute('title', put(el.getAttribute('title')));
       }, SHOW)
     : Promise.resolve();
@@ -254,10 +286,12 @@ const SHOTS = [
       'a sandbox (a Core with the stand-in msb: VIGIL_MSB_BIN, VIGIL_MSB_HYPERVISOR=assume)',
   },
   { name: 'workflow', path: workflow && `/workflows/${workflow.id}`, needs: !workflow && 'a workflow (e2e/motion-seed.mjs <core> doc-)' },
+  { name: 'schedules', path: '/workflows?tab=schedules' },
   { name: 'alerts', path: '/alerts' },
   // channels whose sends went well: VIGIL_SEED_HOOK=<a receiver of your own> on motion-seed.mjs
   { name: 'channels', path: '/alerts?tab=channels' },
   { name: 'activity', path: '/activity' },
+  { name: 'docker-events', path: '/activity?tab=events' },
   { name: 'secrets', path: '/secrets?path=/shop' },
   // admin pages (seed people, sessions and the policy first: e2e/people-seed.mjs)
   { name: 'audit-log', path: '/audit' },

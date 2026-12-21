@@ -14,19 +14,20 @@ After compose up (or `docker stack deploy` on a swarm), the agent watches what t
 |---|---|
 | a container restarting, or restarted since the watch began | the deploy fails at once |
 | a container that exited with an error | the deploy fails at once |
-| a container whose health check says unhealthy | the deploy fails at once |
+| a container whose health check says unhealthy, or a paused one | the deploy fails at once |
 | a container still starting, or its health check pending | it waits |
 | a one-shot container that exited 0 (a migration) | it passes |
-| a container running for 5 seconds without a restart (healthy, where it has a health check) | it passes |
+| a container whose health check says healthy | it passes |
+| a container without a health check, running for 5 seconds without a restart | it passes |
 
 The watch ends early once everything has settled. The run's log has a **Verify** stage that says what it saw:
 
 ```txt
 ▸ Verify
-app: running, healthy (6 s)
-worker: running (5 s)
-migrate: exited 0
-Up after 7 s.
+app is healthy
+worker is running
+migrate ran and exited 0
+Settled in 7 s.
 ```
 
 Set **Watch for** to 0 to skip the watch. Services you list in **Ignore services** are left out of it.
@@ -76,7 +77,7 @@ curl -X POST https://vigil.example.com/api/v1/RollbackApp \
 :::
 
 ::: info Who may roll back to what
-A release carries who saved the config it ran. Vigil rolls back to it, by hand or by itself, only when that person is an admin, Vigil itself, or you still hold **Attach** on the server. Someone whose access was taken away cannot have their old config come back through a rollback.
+A release carries who saved the config it ran. Vigil rolls back to it, by hand or by itself, only when that person is Vigil itself or an admin who is not turned off, or is still the person the app runs as, is not turned off, and still holds **Attach** on its server or swarm. Someone whose access was taken away cannot have their old config come back through a rollback. A release from before Vigil kept who saved it goes back only when an admin rolls back to it by hand.
 :::
 
 ## Related

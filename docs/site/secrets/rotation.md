@@ -38,7 +38,7 @@ vigil write UpdateSecretSettings '{"path": "/shop", "name": "SESSION_KEY",
 
 | Field | |
 |---|---|
-| `schedule` | `every 30 days`, `every 2 weeks`, or a [schedule](/automation/workflows#schedules) in English or cron, such as `every monday at 03:00`. One Vigil cannot read, or one that would never run, is refused. Empty turns rotation off |
+| `schedule` | `every 30 days`, `every 2 weeks`, `every 12 hours` (counted from the last rotation), or a [schedule](/automation/workflows#schedules) in English or cron, such as `every monday at 03:00`, in Core's time zone (`VIGIL_TIMEZONE`, else the host's). One Vigil cannot read, or one that would never run, is refused, and the refusal says why. Empty turns rotation off |
 | `envs` | The environments to rotate in. Empty means every environment the secret has a value in |
 | `then` | `notice`: tell the resources that use it. `redeploy`: also deploy those with `deploy_on.secret_change` on |
 

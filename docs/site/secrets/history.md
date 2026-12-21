@@ -46,7 +46,7 @@ vigil write RevertSecretChange '{"id": "…"}'
 
 In the app, an environment's **Changes** tab lists every change made there, newest first. Each is named by its comment; a rollback, a revert or a restore you gave no comment says what it did instead ("Back to version 2", "Reverts the change of 1 Dec 2026, 09:00", "Back to the snapshot “before the migration”"), in your language, and any other change by the names it touched. Press a change to see the names it touched, each with its versions and digest. **Revert** undoes it after asking first.
 
-In the API, such a change has an empty `comment` and a `note` that says what it did: `{"code": "rollback", "version": 2}`, `{"code": "revert", "of": <the reverted change's time>}` or `{"code": "restore", "at": <the moment>, "snapshot": "<its label>"}`. A change in an environment that was deleted since has an empty `env_name`.
+In the API, such a change carries the `comment` you gave (empty when you gave none) and always a `note` that says what it did: `{"code": "rollback", "version": 2}`, `{"code": "revert", "of": <the reverted change's time>}` or `{"code": "restore", "at": <the moment>, "snapshot": "<its label>"}`. A change in an environment that was deleted since has an empty `env_name`.
 
 ## An environment at a moment
 

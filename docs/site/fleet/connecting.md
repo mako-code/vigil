@@ -42,7 +42,7 @@ docker run -d --name vigil-agent --restart unless-stopped \
   -e VIGIL_CONNECT_AS=web-1 \
   -e VIGIL_CORE_PUBLIC_KEYS=… \
   -e VIGIL_PROC_DIR=/host/proc -e VIGIL_PORT=0 \
-  ghcr.io/mako-code/vigil-agent:latest
+  ghcr.io/mako-code/vigil-agent:1.1.2
 ```
 
 | Variable | |
@@ -55,7 +55,7 @@ docker run -d --name vigil-agent --restart unless-stopped \
 
 On first contact the agent adds its server, and Core pins the agent's key. From then on the onboarding key is not needed for that server.
 
-`latest` is for a first look. For a server you keep, name the version Core runs (`vigil-agent:1.1.2`), or its digest: Core and its agents run the same version.
+Name the version Core runs (`vigil-agent:1.1.2`, as **Connect a server** writes it), or its digest, never `latest`: Core and its agents run the same version.
 
 The onboarding key never travels in clear: the agent sends it only after Core has proven its key and the connection is sealed. Without `VIGIL_CORE_PUBLIC_KEYS` the agent dials only a `wss://` address (or this host), since nothing else tells it who answers; see the warning under [Inbound](#inbound).
 
@@ -71,7 +71,7 @@ docker run -d --name vigil-agent --restart unless-stopped -p 8461:8461 \
   -v /proc:/host/proc:ro -v /etc/vigil:/etc/vigil \
   -e VIGIL_CORE_PUBLIC_KEYS=… \
   -e VIGIL_PROC_DIR=/host/proc \
-  ghcr.io/mako-code/vigil-agent:latest
+  ghcr.io/mako-code/vigil-agent:1.1.2
 ```
 
 Then add the server in Vigil with its address, `ws://web-1.internal:8461`. Core pins the agent's key on first contact.

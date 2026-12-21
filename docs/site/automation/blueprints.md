@@ -521,7 +521,7 @@ Send `vigil plan` the files the blueprint reads (the folder of its **Resource pa
 
 `--output github` prints each problem as an annotation GitHub Actions puts on the line it is about (`::error file=vigil/apps/shop.yaml,line=6,col=13::verify_s must be at most 900, not 9000`); `--json` prints it all for a script.
 
-`vigil plan` needs View on the blueprint, so a **View only** [API key](/security/api-keys) will do. `vigil apply` needs Operate on the blueprint and a **Manage** key: a **View and operate** key runs no blueprint.
+`vigil plan` needs View on the blueprint, so a **View only** [API key](/security/api-keys) will do. `vigil apply` needs Operate on the blueprint and a **Manage** key on all resources: a **View and operate** key, or one limited to some resources, runs no blueprint.
 
 ### A plan on every pull request
 

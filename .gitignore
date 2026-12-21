@@ -30,3 +30,7 @@ cosign.password
 *.sqlite3
 *.sqlite*-wal
 *.sqlite*-shm
+
+# an AI coding agent's local state (CLAUDE.md is the project's; these are each checkout's own)
+.claude/settings.local.json
+.claude/worktrees/

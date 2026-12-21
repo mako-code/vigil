@@ -144,7 +144,7 @@ The commit is checked out into a fresh temporary git worktree, so edits you have
 |---|---|
 | `checks` | type checks of every package, `scripts/features.mjs`, the deploy Action's CLI against `packages/cli`, the runner's own check, `scripts/supply-chain.mjs`, `npm audit`, the motion lint, the unused CSS and export checks, `scripts/i18n-check.mjs`, the web build and its download budget, `docs:check` and `docs:build` |
 | `suite` | the sandboxed Docker's networks counted (`scripts/dind-networks.mjs`), the suite's images put in it, then `npm test` against it (its log is shown when the suite fails) |
-| `go` | Go module verification, vet, tests, static analysis, vulnerability checks and cross-platform agent builds |
+| `go` | the Go agent: `go mod verify`, `go vet`, `go test`, staticcheck, govulncheck, and builds for Linux (amd64, arm64) and macOS |
 | `images` | Core's, the agent's and the CLI's images built in the sandboxed Docker, then Core and the agent started there until healthy, Core's app and docs fetched; the containers (`lci-core-<sha>`, `lci-agent-<sha>`, Core on the Docker's port 9380, or `VIGIL_CI_PORT`) and images are removed afterwards |
 
 Each finished step prints one line. The report goes to `.reports/ci/<short sha>.md` (not committed): every step with its command, result and duration, and the end of its output when it failed; the full output of every step stays in the log directory the report names. The command exits with 1 when a step failed, and with 2 when `ci.yml` has a step the runner does not know (or the other way round): change the step table in `scripts/ci-local.mjs` together with `ci.yml`.

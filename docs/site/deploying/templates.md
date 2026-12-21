@@ -4,11 +4,11 @@ title: Templates
 
 # Templates
 
-Under **Deploy an app** › **A template**, choose a built-in template, an app marked as a template, or a template from a source an admin added.
+Under **Deploy an app** › **A template**, you choose one of Vigil's templates, one of your apps marked as a template, or a template from a source an admin added.
 
-Select **Edit Compose file** to customize a built-in template or a saved app. The service preview follows your edits.
-Switching templates keeps your edits for each one while the wizard stays open. **Restore original** discards the edits to the selected file.
-Templates from an external source open in the editor for review. Read the file and its defaults before continuing.
+Press **Edit Compose file** to change a template before you deploy it: the list of services beside it follows what you type. Your changes apply only to the new app, and the template stays as it was. While **Deploy an app** is open, each template you try keeps your changes, and **Restore original** puts back the file you have open.
+
+A template from a source opens in the editor first, so you read its file and its defaults before you go on.
 
 ## Vigil's templates
 
@@ -16,13 +16,9 @@ Eight come with Vigil: **Nginx**, **PostgreSQL**, **Redis**, **Uptime Kuma**, **
 
 ## Your own apps as templates
 
-Turn on **Template** in an app's settings, set `template: true` in a blueprint, or call `UpdateResourceDetails`.
-The new app starts with a copy of the Compose file. Set its variables in the **Environment variables** step.
-The source app keeps its original file and its own environment. A template app is left out of your lists' counts.
+Turn on **Template** in an app's settings, set `template: true` in its blueprint, or call `UpdateResourceDetails`. A new app made from it starts with a copy of its compose file, and you set its values in the **Environment variables** step. The app you started from keeps its own file and environment. An app marked as a template is not counted in your lists.
 
-API clients can filter `ListAppTemplates` with `sources`. For example, `{"sources":["library","remote"]}`
-returns the built-in templates and the external catalogue. Omit the filter to include saved apps too.
-Use `GetAppTemplate` with a template ID to read its file.
+From the API, `ListAppTemplates` takes `sources` to choose where templates come from: `library` (Vigil's), `yours` (your apps) and `remote` (the sources an admin added). For example, `{"sources": ["library", "remote"]}` leaves out your own apps; with no `sources` you get all three. `GetAppTemplate` with a template's ID gives you its file.
 
 ```yaml
 kind: App
@@ -70,7 +66,7 @@ An admin can add more templates from **Settings › Template sources** (an admin
 | Field | | |
 |---|---|---|
 | `vigil_templates` | required | `1`, the format's version |
-| `name` | optional | the source's name in the wizard (its host otherwise); at most 80 characters |
+| `name` | optional | the source's name in **Deploy an app** (its host otherwise); at most 80 characters |
 | `templates` | required | at most 200 |
 | `templates[].id` | required | letters, digits, `.`, `_`, `-`; at most 64; once per source |
 | `templates[].name` | required | at most 80 characters |

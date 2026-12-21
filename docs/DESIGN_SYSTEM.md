@@ -72,7 +72,7 @@ for labels and placeholders. Edit the installer for local adaptations. Reinstall
 
 Import an item from `@/etro/ui/<item>` (`Button`, `Card`, `DataTable`, `Dialog`, `AlertDialog`, `DropdownMenu`,
 `Popover`, `Tabs`, `Select`, `Combobox`, `Switch`, `Checkbox`, `Input`, `PasswordInput`, `NumberField`, `Tooltip`,
-`toast`, `EmptyState`, `StatusMark`, `PageHeader`, `StepForm`, `ChoiceCards`, `BulkBar`, `DiffView`, the charts…;
+`toast`, `EmptyState`, `StatusMark`, `PageHeader`, `StepForm`, `BulkBar`, the charts…;
 `etro.json` lists every one installed). Etro's components are built on Base UI (`@base-ui/react`): a `Button`
 or a trigger given a link to draw (`render={<A href="…" />}`) says so with `nativeButton={false}`.
 
@@ -168,7 +168,8 @@ that moves into whichever slot the shell draws, so it keeps its state when the w
   update in place. Empty lists keep their links, and Settings loads its navigation alongside the destination.
   Short screens use smaller gaps between groups to preserve tap target sizes. A group's name folds its places (kept in this browser, `vigil:nav-folded`), and the current place's tint
   glides from row to row. Settings and the account sit at its foot. Inside Settings the sidebar shows Settings' own
-  navigation instead, with "Back to Vigil" at its top (`shell/SettingsNav.tsx`): one vertical nav at a time.
+  navigation instead, with "Back to Vigil" at its top (`shell/SettingsNav.tsx`): one vertical nav at a time. The
+  current settings page's row is scrolled into sight when the page changes (to the nearest edge).
 - **The account menu** (`shell/Account.tsx`): who is signed in and their role; the theme, the colour pair (a swatch in
   each pair's colour) and the language; Your account, Appearance, Keyboard shortcuts, the API reference, the
   documentation; Sign out; Etro's credit at its foot.
@@ -250,7 +251,13 @@ export function ThingPage({ id }: { id: string }) {
 - **`Page kind`**: `list`, `resource`, `flow` (a creation flow) or `read` (one column of text). Working pages use the
   whole width of the window.
 - **The header first.** `ResourceHeader` (a resource: Etro's `PageHeader` with its type's icon tile, the title, its
-  state's mark and word, chips, the facts line, the actions, the tabs) or `ListHeader` (a list or another page). Each
+  state's mark and word, chips, the facts line, the actions, the tabs) or `ListHeader` (a list or another page). The
+  type's icon sits on the name's first line when a long name wraps; chips that draw nothing leave no gap before the
+  facts. The chips and the facts share one meta line as two groups that each stay whole: the facts sit beside the
+  chips when all of them fit there, else they take a line of their own, so one fact is never left alone under the
+  chips; a facts group wider than its line wraps between its facts (a facts group that is a row of facts, a `flex` or
+  `inline-flex` span, lends them to it). A fact that only repeats another (the swarm's answering manager when one
+  server manages it) is left out, so a header keeps its siblings' height. Each
   names the page from its `title` (the browser tab, the crumbs and the top bar say it; `titleText` when the title is not
   plain text); a page without either calls `useTitle(name)` (`lib/title.ts`). A name comes from the data, never from
   the DOM.
@@ -265,12 +272,31 @@ export function ThingPage({ id }: { id: string }) {
   tab named in one or two words. A tab that does not apply is not drawn, never drawn disabled.
   On a phone the row scrolls sideways and fades toward the side with more.
 - **Sections** are `Section` cards (a heading, a line, its actions, its body; `flush` for a table or a log). A
-  section's actions sit beside its heading while the heading keeps half the header (at least 11rem); past that they
+  flush body's last part takes the card's bottom corners, so a table or list drawn to the edge never paints over
+  the card's rounded border. A section's actions sit beside its heading while the heading keeps half the header (at least 11rem); past that they
   take a row of their own under the heading and its line (a phone, German words, wide buttons), so a title is never
   squeezed to a word a line. In their row they wrap under each other when even that is too narrow: they are never
-  wider than the card, which would push the whole pane sideways.
+  wider than the card, which would push the whole pane sideways. A count or a quiet word in the actions sits on the
+  title's line. A quiet action (a ghost button, or a link drawn as one) hangs its own padding outside the header's
+  text edges (`data-card-actions`, `styles/app.css`): wrapped under the title, its words start where the title's do;
+  beside it, they end at the header's edge. A `Section` with no body (no child that draws: a list of nulls is none) is
+  its header alone: no rule under it, no empty body; a part that is not the body (a dialog it opens) is rendered
+  outside the `Section`. Its head is `CardHead` (`components/page.tsx`), Etro's card header with a rule under it that
+  runs edge to edge: **every horizontal rule inside a card runs edge to edge** (the head's rule, a table's rows, a form
+  section's rows, a list's dividers), so one card never mixes an inset rule with full-width ones; a page's own card
+  head (the API reference's call groups) is a `CardHead` too. A section's line keeps a readable measure (80ch) and
+  breaks pretty (`text-pretty`): a long line wraps, and no line ends on one orphaned word. A flush body's first part gives up its own top rule (`border-t`) to the head's, so two rules never lie 1px
+  apart. A flush body starts its words at the card's text inset (px-5, where the title starts): its table's first and
+  last cells, a stacked table's rows and a self-padded filter bar strip take it from `styles/app.css` (`data-flush`),
+  never per page; a page's own rows or blocks in a flush body pad `px-5`.
   `Columns` puts the work beside what it is (a main column and a side column, one under the other under 1080 px); an
   Overview leads with open alerts when there are any, five or six groups at most. `Facts` sets label beside value.
+  `Mono` (`components/app-parts.tsx`) is a value in mono at its line's size (no size of its own, so one inside a mono
+  line never compounds); a path, an address or a fingerprint breaks after `/` or `:` and at spaces (never inside a host name or after a hyphen when it fits), inside
+  a part only when that part alone is wider than the line, and a copyable one's wrapped lines start at the text's
+  edge. A code token in a sentence (`${{ secrets.NAME }}`, `RUN --mount=…`, a command) is a `Token` (the message's
+  `<code>` tag): it moves to the next line whole and wraps inside itself only when it alone is wider than the line. A `Notice`'s icon sits on its words' first line
+  (Etro's alert), however many lines they run to.
 - **A grid that holds a page's or a tab's parts** names its one column `grid-cols-[minmax(0,1fr)]`: WebKit sizes an
   implicit column to its widest part's min-content even when each part says `min-w-0`, and a filter bar or a long
   name then pushes a phone's page sideways. A name in a header or a cell that is cut with `truncate` sits in a box
@@ -278,6 +304,17 @@ export function ThingPage({ id }: { id: string }) {
 - **Settings** is `ConfigForm` (`components/ConfigForm.tsx`): fields from the resource's config, one save bar (it floats
   at the page's foot, and the page keeps room for it), the draft kept across reads, ⌘S or Ctrl+S, read-only values for
   View. A section either has one save bar or holds switch rows that apply at once and say so in their row, never both.
+  The save bar rests after the form it saves until the first edit, then docks at the scroll pane's foot (the shell's
+  draft host) while there is a draft: it is never made sticky by a page. A `FormSection`'s head is a `Section`'s
+  (`CardHead`: the same offsets, the same edge-to-edge rule); the hairlines between its rows run edge to edge too, as
+  a table's rows do. A form section whose body draws nothing just now (a closed `Collapsible`'s content, which Etro
+  unmounts) is its head alone, unruled (`data-form-body`, `styles/app.css`): the page passes nothing for it. A `FormRow` puts its label in the left third and its control in the right two. The label hyphenates in
+  German alone (`:lang(de)`, a long compound); help text breaks at spaces in every language, a hyphen inside a name, a
+  command or a placeholder would read as another one, and a token too long for the column breaks without one. Every
+  control in the column stops at one cap, `max-w-2xl`, whatever the row's layout (a field, a select, a code editor, a
+  block of fields; a page's own control needs no cap of its own), a narrower one (a switch) before it; `stack` gives
+  each of its parts a line of its own, as wide as the cap. A `dependent` row steps its label in beside a rule while its control stays
+  in the column with the others; stacked, under 700 px of card, the whole row steps in.
 - **Runs** is `RunBrowser` (`components/RunBrowser.tsx`): the target's runs, a run's log opening under its row; a run
   that ends stays where it is.
 - **Lists** (`pages/ResourceList.tsx`): one card with its bar (the search, the state filters with counts, other

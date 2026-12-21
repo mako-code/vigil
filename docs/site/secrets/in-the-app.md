@@ -65,7 +65,7 @@ Admins have a **Syncs** tab beside **Secrets**. Each sync pushes a folder of one
 
 ## A secret's page
 
-`/secrets/s/<id>`. Its header says where it lives ("Secret in /shop"), in how many environments it has a value, what was deployed with it and when it last changed. **Rotate now** makes a new value with its generator in the environments its rotation names (asks first; a protected one's new value waits). **Share** makes a one-view link ([Sharing](./sharing)). **More** copies the reference, moves it and deletes it.
+`/secrets/s/<id>`. Its header says where it lives ("Secret in /shop"), in how many environments it has a value, what was deployed with it and when it last changed. **Rotate now** makes a new value with its generator in the environments its rotation names (asks first; a protected one's new value waits). **Share** makes a one-view link ([Sharing](./sharing)); on a phone it is in **More**. **More** copies the reference, moves it and deletes it.
 
 - **Overview**: its value in each environment (with the eye, **Change**, **Remove**), its values on single servers and swarms (**Add a value for a server**), the changes that wait for it, **Used by** (a chip per app, amber when its value changed since that deploy) and its details: the reference to copy (`${{ secrets['/shop/SESSION_SECRET'] }}`), kind, generator, rotation.
 - **History**: its versions in one environment, newest first, with who wrote each and when and its digest. **Compare** puts a version beside the current one: **The same value** or **A different value**, by digest; **Show both values** reads the two values (recorded). **Roll back** writes that version's value again as a new version.
@@ -88,7 +88,7 @@ Admins have a **Syncs** tab beside **Secrets**. Each sync pushes a folder of one
 
 Each has a **Secrets** section:
 
-- **Environment**: the environment its references read, from those you may use; **From its server** (or swarm) by default, or **Base values only**.
+- **Secrets environment**: the environment its references read, from those you may use; **From its server** (or swarm) by default, or **Base values only**.
 - **Folder**: where `${{ secrets.NAME }}` is looked for first, then each folder above it.
 - **When a secret changes**: **Tell me** (an amber notice and an alert) or **Redeploy**.
 

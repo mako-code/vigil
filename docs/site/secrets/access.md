@@ -98,14 +98,20 @@ Comparing two versions with their values, making a secret plain, exporting with 
 
 ## API keys
 
-A key below Manage access cannot read a value. For a CI job, give a key **reveal paths**:
+A key reads a value only inside its **reveal paths**. The one exception is an admin's key with Manage access on all resources and no reveal paths: it is that admin, and once a secrets password is set needs it the same way. Any other key without reveal paths reads no value, whatever its person may reveal, and the secrets password does not change that. It is told so:
+
+```text
+RevealSecret: This API key has no reveal paths, so it reads no secret's value (/shop/payments/STRIPE_KEY in Production); the secrets password does not change that. Use a key whose reveal paths cover it
+```
+
+A key with reveal paths asked for a secret outside them is told that it is outside them. For a CI job, give a key reveal paths:
 
 ```sh
 vigil write CreateApiKey '{"name": "ci deploy", "access": "View",
   "reveal_paths": ["staging:/shop/**"]}'
 ```
 
-- You can give a key only patterns you hold Reveal by yourself, and only while your own session is unlocked.
+- You can give a key only the patterns of your own grants that carry Reveal, word for word (an admin, any pattern), at most 20. You do it signed in yourself, not with a key, and with your session unlocked once a secrets password is set.
 - Inside its paths the key reads without the secrets password. Outside them it reads nothing.
 - If you lose Reveal, the key does too.
 - Each read is recorded with the key's name.
@@ -114,7 +120,7 @@ A key with reveal paths may call `RevealSecret` and `ExportSecrets` and still no
 
 ## AI clients
 
-Over [MCP](/ai/mcp), an AI client can read secret names, where they are used and their history. It can never read a value or set one, whatever its key carries.
+Over [MCP](/ai/mcp), an AI client can read secret names, where they are used and their history. It can never read a value or set one it chose, whatever its key carries. With Manage, it can still roll a secret back, revert a change, restore an environment, or have Vigil generate or rotate a value: none of these passes a value through the client.
 
 ## What a grant is worth
 

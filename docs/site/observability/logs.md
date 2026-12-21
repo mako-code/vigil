@@ -4,7 +4,7 @@ title: Logs
 
 # Logs
 
-Your containers' output is a click away wherever they appear: an app's services, a container, a swarm service, a sandbox. Logs follow live as they are written, search across lines, and download as a file. Reading them needs the **Logs** permission on the server (or on the app or sandbox).
+Your containers' output is a click away wherever they appear: an app's services, a container, a swarm service, a sandbox. Logs follow live as they are written, search across lines, and download as a file. Reading them needs the **Logs** permission on the server or swarm (or on the app or sandbox).
 
 ## In the app
 
@@ -33,7 +33,7 @@ vigil app logs api -f            # followed
 | `GetSwarmServiceLog` | a swarm service, from every node its tasks run on: `tail` (200, at most 20,000) |
 | `GetSandboxLog` | a sandbox: `tail` (300, at most 20,000); `source` is `app` (its own output), `system` (msb's) or `all` |
 
-Each has a `Search…` twin that takes `terms`, with `combinator` (`And`: every term; `Or`: any) and `invert` (lines holding none):
+Each has a `Search…` twin that takes `terms` (matched without regard to case, after secrets are hidden), with `combinator` (`And`: a line must hold every term; `Or`, the default: any one of them) and `invert`, which keeps the lines that do not match instead: with `Or`, the lines that hold none of the terms; with `And`, the lines that lack at least one. With no terms, every line is returned, whatever `invert` says:
 
 ```sh
 vigil read SearchAppLog '{"app": "web", "terms": ["error", "timeout"], "combinator": "Or"}'

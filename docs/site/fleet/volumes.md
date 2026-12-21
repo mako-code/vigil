@@ -8,7 +8,7 @@ Named volumes hold what your containers keep: databases, uploads, state. Vigil l
 
 ## Browsing a volume
 
-A server's **Volumes** tab lists its volumes in one table: each one's name, driver and size, and whether a container mounts it (**In use** or **Unused**), with how many there are and how much space they take above it. Show **All**, **In use** or **Unused**, or type part of a name in **Find a volume**. A volume with no name (one Docker made for a single container) shows as `Anonymous 3cda6f471518`. Click a row to open the volume's page.
+A server's **Volumes** tab lists its volumes in one table: each one's name, driver and size, and whether a container mounts it (**In use** or **Unused**), with how many there are and how much space they take above it. Show **All**, **In use** or **Unused**, or type part of a name in **Find a volume**. A volume with no name (one Docker made for a single container) shows as `Anonymous 3cda6f471518`. Click a row to open the volume's page. The table shows 50 volumes at a time: **Show 50 more** under it brings the next ones (it says how many are left when fewer remain).
 
 A volume's page (Servers / local / Volumes / pgdata) says how much it holds, which containers mount it, its driver, scope and age, and its mount point on the server (click it to copy). It has three tabs:
 
@@ -43,7 +43,7 @@ With `stop` (**Stop 1 running container while it is copied** in the dialog), the
 | Field | |
 |---|---|
 | **Volumes** | names, wildcards or a regular expression between backslashes, comma separated |
-| Schedule | in English or cron, like [schedules](/automation/workflows#schedules) |
+| Schedule | in English or cron, like [schedules](/automation/workflows#schedules), in Core's time zone (`VIGIL_TIMEZONE`, else the host's). Saving checks it in that same zone: one Vigil cannot read there, or that no date matches (`0 0 31 2 *`), is refused with the reason |
 | **Destination** | this server's folder, or S3 |
 | **Keep the last** | keep the newest N of the rule's backups of each volume (0: no limit) |
 | **And any younger than** | keep the ones younger than N days (0: no age limit). A backup stays while either limit keeps it |
