@@ -20,6 +20,19 @@ export interface RunLogEvent {
   offset?: number;
 }
 
+/** What a run keeps of each stream of a step: its end, as the agent keeps of a step it answers whole. */
+export const LOG_KEPT = 4 * 1024 * 1024;
+
+/** Adds to a step's output. Past a quarter over LOG_KEPT its start goes, noted in `cut` so offsets still count from the first character. */
+export function addLogText(log: Log, stream: 'out' | 'err', text: string) {
+  const field = stream === 'out' ? 'stdout' : 'stderr';
+  log[field] += text;
+  const over = log[field].length - LOG_KEPT;
+  if (over <= LOG_KEPT / 4) return;
+  log[field] = log[field].slice(over);
+  log.cut = { ...log.cut, [stream]: (log.cut?.[stream] ?? 0) + over };
+}
+
 /** Ignore overlap with a snapshot. A gap must wait for the next snapshot. */
 export const newLogText = (printed: number, text: string, offset?: number) =>
   offset === undefined ? text : offset > printed ? '' : text.slice(printed - offset);
@@ -34,9 +47,9 @@ export function applyLogEvent(logs: Log[], event: RunLogEvent): Log[] {
     : { stage: event.stage, command: event.command ?? '', stdout: '', stderr: '', success: true, start_ts: Date.now(), end_ts: 0 };
   if (event.stream === 'out' || event.stream === 'err') {
     const field = event.stream === 'out' ? 'stdout' : 'stderr';
-    const more = newLogText(log[field].length, event.text ?? '', event.offset);
+    const more = newLogText((log.cut?.[event.stream] ?? 0) + log[field].length, event.text ?? '', event.offset);
     if (!more) return logs;
-    log[field] += more;
+    addLogText(log, event.stream, more);
   } else if (event.stream === 'end') {
     log.success = event.success ?? true;
     log.end_ts = Date.now();

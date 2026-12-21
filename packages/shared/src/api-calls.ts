@@ -1781,7 +1781,7 @@ export interface Reads {
       swarm: string;
       config: string;
     };
-    result: Record<string, unknown>;
+    result: SwarmInspection;
   };
   InspectSwarmNode: {
     params: {
@@ -1795,7 +1795,7 @@ export interface Reads {
       swarm: string;
       secret: string;
     };
-    result: Record<string, unknown>;
+    result: SwarmInspection;
   };
   InspectSwarmService: {
     params: {
@@ -1809,17 +1809,14 @@ export interface Reads {
       swarm: string;
       stack: string;
     };
-    result: {
-      services: SwarmService[];
-      tasks: SwarmTask[];
-    };
+    result: SwarmInspection;
   };
   InspectSwarmTask: {
     params: {
       swarm: string;
       task: string;
     };
-    result: Record<string, unknown>;
+    result: SwarmInspection;
   };
   InspectVolume: {
     params: {
@@ -1982,6 +1979,7 @@ export interface Reads {
       operator?: string;
       image?: string;
       digest?: string;
+      version?: string;
       files: FileContents[];
       environment: string;
       commit?: string;
@@ -7745,6 +7743,8 @@ export interface Writes {
   UpdateUserPassword: {
     params: {
       current?: string | null;
+      code?: string | null;
+      assertion?: unknown;
       password: string;
     };
     result: {
@@ -8848,6 +8848,8 @@ type AppInfo = ResourceSaveInfo & {
   missing_files?: string[];
   deployed_project_name?: string;
   deployed_dir?: string;
+  changed_at?: number;
+  deployed_change?: number;
   deployed_commit?: string;
   deployed_commit_message?: string;
   deployed_files?: FileContents[];
@@ -9842,6 +9844,10 @@ type Log = {
   code?: string;
   params?: Record<string, unknown>;
   step?: string;
+  cut?: {
+    out?: number;
+    err?: number;
+  };
 };
 type LogLine = {
   ts?: number;

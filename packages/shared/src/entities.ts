@@ -121,6 +121,9 @@ export interface AppInfo extends ResourceSaveInfo {
   deployed_project_name?: string;
   /** the folder its first deploy used on the server (apps/<slug>): a rename keeps it, so nothing is left behind */
   deployed_dir?: string;
+  /** when what it runs was last changed (its config, or a file of it), and the change its last deploy ran (-1: another) */
+  changed_at?: number;
+  deployed_change?: number;
   deployed_commit?: string;
   deployed_commit_message?: string;
   deployed_files?: FileContents[];
@@ -451,6 +454,8 @@ export interface Log {
   params?: Record<string, unknown>;
   /** a workflow run's log: the step it belongs to ("2", or "3.1" in a parallel group) */
   step?: string;
+  /** how much of its start was left out of stdout and stderr (characters): only the last few MB of each are kept */
+  cut?: { out?: number; err?: number };
 }
 export interface Run {
   id: string;
