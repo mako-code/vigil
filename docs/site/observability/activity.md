@@ -18,8 +18,10 @@ Who signed in, who read a secret and who changed who may do what is in the [audi
 - While a run goes (a deploy, a build, a workflow: anything with a log), a small status bar at the foot of the window shows its current step and how long it has run, then says how it ended ("Deploy app · web finished") and folds away. Press it to open the run. A change that finishes at once, such as a rename, a switch or a saved setting, does not bring it up: the place you made it says so (the save bar's **Saved**, the new name in the header). A change still going after about a second shows there too.
 - A run's own page is titled by what ran ("Deploy", "Run of nightly" for a workflow); its header says on what, by whom, when and how it ended, with **Open web** to the thing it ran on. It has its log, each stage with its command and output, and for a change, **What changed**: the changed fields as a blueprint file declares them, before and after. A workflow's run lists its **Steps** first, each with how it ended; a step that failed says why under it, once, and the log's line says where it failed ("failed at Deploy"). Beside them are its **Details** (when it started, how long it took, its version and commit) and the other runs of the same thing.
 
-![Activity: every run and change, newest first](/shots/activity-light.jpg){.shot-light}
-![Activity: every run and change, newest first](/shots/activity-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/activity-dark.jpg">
+  <img src="../public/shots/activity-light.jpg" alt="Activity: every run and change, newest first">
+</picture>
 
 Secrets never reach a run: the values a run uses are hidden from everything it prints, and tokens are scrubbed from every line.
 
@@ -35,8 +37,10 @@ The **Docker events** tab of Activity is Docker's own event stream from every se
 - Vigil's own events (the execs of its terminals and health checks, and its helper containers, such as a volume backup's `vigil-vol-…`) are left out unless you switch on **Vigil's own**.
 - Beside the table, **A minute at a time** draws the last 15 minutes a bar a minute, and **Most events** lists the names with the most.
 
-![Docker events waiting for a connection to edge-west](/shots/docker-events-light.jpg){.shot-light}
-![Docker events waiting for a connection to edge-west](/shots/docker-events-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/docker-events-dark.jpg">
+  <img src="../public/shots/docker-events-light.jpg" alt="Docker events waiting for a connection to edge-west">
+</picture>
 
 ```sh
 vigil read ListDockerEvents '{"since": 1763484000000, "limit": 200}'

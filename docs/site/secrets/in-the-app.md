@@ -8,8 +8,10 @@ title: The Secrets page
 
 The page has two tabs for admins: **Secrets**, described here, and **Syncs** (`/secrets?tab=syncs`), the folders pushed to GitHub Actions secrets ([Pushing secrets to GitHub](./github-sync)). Everyone else sees the secrets alone.
 
-![The Secrets page](/shots/secrets-light.jpg){.shot-light}
-![The Secrets page](/shots/secrets-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/secrets-dark.jpg">
+  <img src="../public/shots/secrets-light.jpg" alt="The Secrets page">
+</picture>
 
 ## The matrix
 

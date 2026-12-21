@@ -128,10 +128,12 @@ for (const [p, text] of pages) {
     if (/^\s*(```|~~~)/.test(line)) fence = !fence;
     if (fence) return;
     const bare = line.replace(/`[^`]*`/g, '');
+    if (bare.includes('](/shots/') || /(?:src|srcset)="\/shots\//.test(bare))
+      say(`${p}:${i + 1}: use ../public/shots/ so GitHub can display the screenshot`);
     for (const m of bare.matchAll(/\]\(((?:[./#]|https?:\/\/)[^\s)]+\s+[^"\s)][^)]*)\)/g))
       say(`${p}:${i + 1}: space in a link destination: ${m[1]}`);
     for (const m of bare.matchAll(/\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) checkLink(p, m[1], `${p}:${i + 1}`);
-    for (const m of bare.matchAll(/\b(?:href|src)="([^"]+)"/g)) checkLink(p, m[1], `${p}:${i + 1}`);
+    for (const m of bare.matchAll(/\b(?:href|src|srcset)="([^"]+)"/g)) checkLink(p, m[1], `${p}:${i + 1}`);
     for (const m of bare.matchAll(/^\s*link:\s*(\S+)/g)) checkLink(p, m[1], `${p}:${i + 1}`);
     // Vue reads {{ … }} outside code as an expression: `${{ secrets.NAME }}` written bare throws while the page renders,
     // and the build ships the page empty

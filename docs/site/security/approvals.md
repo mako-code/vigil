@@ -8,8 +8,10 @@ An approval puts a second person between a request and what it does. You **prote
 
 Nobody approves what they asked for themselves. In an emergency an admin can **break glass**: act without approval for a short time, with a reason, and loudly.
 
-![The Approvals page](/shots/approvals-light.jpg){.shot-light}
-![The Approvals page](/shots/approvals-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/approvals-dark.jpg">
+  <img src="../public/shots/approvals-light.jpg" alt="The Approvals page">
+</picture>
 
 ## Protect an app
 
@@ -141,8 +143,10 @@ A request's page says what is asked, its state and its approvals so far, who ask
 
 Secrets in a config are masked, and `${{ secrets.NAME }}` stays as written. Beside it, **Request** lists the facts (the app or environment, which opens its page; who approves; how many approvals are needed; the asker's comment), and **Decisions** each approval or rejection so far, with its comment.
 
-![A request's page](/shots/approval-request-light.jpg){.shot-light}
-![A request's page](/shots/approval-request-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/approval-request-dark.jpg">
+  <img src="../public/shots/approval-request-light.jpg" alt="A request's page">
+</picture>
 
 **Approve** and **Reject** open a dialog with an optional comment. For a [secret change](/secrets/approvals#approving-a-change), check the environment, the number of changes and each affected name. The dialog shows how many approvals are still needed. The final vote is labelled **Approve and apply**.
 
@@ -234,8 +238,10 @@ For an emergency: production is down and no approver can be reached.
 
 Open **Security › Approvals**, press **Break glass**, say **why** (at least 10 characters), choose how long (at most 60 minutes, 30 by default), and prove it is you with [everything your account has, together](./two-step#everything): your password and, if you have a second step, a code from your authenticator or a touch of your passkey or security key as well. The password alone or the second step alone starts nothing, and a recovery code is not accepted. An admin with no password gives the second step. An admin whose account has neither (it signs in through a sign-in provider only) starts one in the 10 minutes after signing in, and is otherwise offered to sign in again. **Start break-glass** opens the window; until everything is there it waits, and says on it what is still missing ("Enter your password", then "Enter a code from your authenticator app").
 
-![Starting break-glass](/shots/approvals-break-glass-light.jpg){.shot-light}
-![Starting break-glass](/shots/approvals-break-glass-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/approvals-break-glass-dark.jpg">
+  <img src="../public/shots/approvals-break-glass-light.jpg" alt="Starting break-glass">
+</picture>
 
 Until the window ends, what **you do yourself** to protected apps and in protected secret environments needs no approval. It is loud everywhere:
 

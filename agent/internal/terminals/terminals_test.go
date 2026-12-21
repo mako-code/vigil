@@ -170,3 +170,38 @@ func TestRefusals(t *testing.T) {
 		t.Fatal("the reap mark check")
 	}
 }
+
+func TestRecreateRetiresOnlyThePreviousSession(t *testing.T) {
+	tt := New(Settings{})
+	defer tt.DeleteAll()
+	spec := Spec{Name: "shell", Kind: "server", Command: "exec sh"}
+	if _, err := tt.Create(spec); err != nil {
+		t.Fatal(err)
+	}
+	old := tt.sessions[spec.Name]
+	// Also clean up the old process if a regression orphaned it.
+	defer old.cmd.Process.Kill()
+	spec.Recreate = "Always"
+	if _, err := tt.Create(spec); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-old.done:
+	case <-time.After(3 * time.Second):
+		t.Fatal("old session still running after replacement")
+	}
+	tt.mu.Lock()
+	current := tt.sessions[spec.Name]
+	tt.mu.Unlock()
+	if current == nil || current == old {
+		t.Fatal("replacement session missing")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var ev events
+	call := rpc.NewCall(ctx, "terminal.execute", nil, ev.sink)
+	result, err := tt.Execute(call, spec.Name, "echo replacement-$((6*7))", nil)
+	if err != nil || result["exit_code"] != 0 || !strings.Contains(ev.text(false), "replacement-42") {
+		t.Fatalf("replacement failed: %v, %v, %q", err, result, ev.text(false))
+	}
+}

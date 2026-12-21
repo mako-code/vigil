@@ -28,8 +28,10 @@ The bell counts open alerts across all tags. The Dashboard narrows resource aler
 
 An alert reads in your language on every page that shows it, whatever language Core or its notification channels speak ([Language](/start/language#alerts-on-pages)).
 
-![Alerts: what is open, worst first, beside the last two weeks, where alerts go and what has the most](/shots/alerts-light.jpg){.shot-light}
-![Alerts: what is open, worst first, beside the last two weeks, where alerts go and what has the most](/shots/alerts-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/alerts-dark.jpg">
+  <img src="../public/shots/alerts-light.jpg" alt="Alerts: what is open, worst first, beside the last two weeks, where alerts go and what has the most">
+</picture>
 
 Each alert has a **level**:
 
@@ -104,8 +106,10 @@ Set `record_only` to `true` to save the alert in history without sending it. The
 
 The **Channels** tab of **Alerts** lists your notification channels: whether each is on, its sends of the last 24 hours, which alerts it takes and its last send (in red when it failed). Under the list are the latest sends, which kinds of alert go where (and the kinds nothing takes), and the latest changes to channels. A row opens the channel's page, under Alerts (`/alerts/channels/<id>`).
 
-![Alerts › Channels: where alerts go](/shots/channels-light.jpg){.shot-light}
-![Alerts › Channels: where alerts go](/shots/channels-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/channels-dark.jpg">
+  <img src="../public/shots/channels-light.jpg" alt="Alerts › Channels: where alerts go">
+</picture>
 
 **New notification channel** asks where to send, that kind's settings (checked as you type), which alerts, and a name, and sends a test before you save (`TestNotificationEndpoint`). Only admins make notification channels: a notification channel's address receives every alert it takes.
 

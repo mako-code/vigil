@@ -125,8 +125,10 @@ Passkeys still work for directory users. A passkey sign-in asks the directory fi
 
 ## Test it {#test}
 
-![Directory sign-in in Settings: the form, with Test beside it](/shots/directory-light.jpg){.shot-light}
-![Directory sign-in in Settings: the form, with Test beside it](/shots/directory-dark.jpg){.shot-dark}
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="../public/shots/directory-dark.jpg">
+  <img src="../public/shots/directory-light.jpg" alt="Directory sign-in in Settings: the form, with Test beside it">
+</picture>
 
 **Test**, beside the form, binds with Vigil's account and looks up the username you type, with what is in the form now (saved or not). It never asks for or tries anyone's password. It shows each step, then what Vigil would see:
 
