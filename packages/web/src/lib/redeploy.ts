@@ -3,7 +3,8 @@
  * deploy (its image, ports, environment, compose file…) is remembered here, per resource, with the deploy it was
  * made after, until the resource deploys again (its last_deployed_at moves on; Core's own clock, so a browser clock
  * that differs changes nothing). Settings that act at once (alerts, links, polling, webhooks, checks, when it
- * deploys) never raise it. Kept in this browser only: it is a hint, Core keeps what is deployed.
+ * deploys) never raise it. Kept in this browser only: it is a hint, Core keeps what is deployed. The compose file of an
+ * app written in Vigil needs none: Core has both texts, so its page compares them for everyone (pages/app/release.ts).
  */
 import { signal } from './signal';
 
@@ -17,8 +18,9 @@ const load = (): Record<string, number> => {
 };
 const marks = signal<Record<string, number>>(load());
 
-/** what an app uses without being deployed again */
+/** what an app uses without being deployed again, and its compose file, which is compared with the deployed one */
 const LIVE = new Set([
+  'compose',
   'links',
   'alerts_on',
   'check_updates',

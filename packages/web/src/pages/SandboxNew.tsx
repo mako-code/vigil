@@ -25,6 +25,7 @@ import {
   Choice,
   Choices,
   FlowMore,
+  FlowGate,
   FlowPage,
   FlowSteps,
   NameField,
@@ -97,6 +98,14 @@ function SwitchRow(p: { on: boolean; onChange: (on: boolean) => void; title: str
 }
 
 export function SandboxNew() {
+  return (
+    <FlowGate type="Sandbox" page={{ title: t('sandbox.newSandbox'), sub: t('sandbox.aMicrovmFromAnyImage') }}>
+      <SandboxFlow />
+    </FlowGate>
+  );
+}
+
+function SandboxFlow() {
   const query = useQuery();
   const [initial] = useState(() => ({ server: query.get('server') ?? '', image: query.get('image') ?? '' }));
   const flow = useFlowRun('Sandbox');

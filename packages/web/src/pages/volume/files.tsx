@@ -24,7 +24,7 @@ import {
   TrashIcon,
   UploadIcon,
 } from '@/etro/ui/icons';
-import { read, write, errorText } from '../../lib/api';
+import { reach, read, write, errorText } from '../../lib/api';
 import { useRead } from '../../lib/reads';
 import { mayLeave, useTextDraft } from '../../lib/drafts';
 import { ago, bytes, dateTime } from '../../lib/format';
@@ -94,10 +94,13 @@ export function FileActions(p: {
     }
     void upload.run(async () => {
       const q = new URLSearchParams({ server: p.server, volume: p.volume, path: rel(target) });
-      const r = await fetch(`/volume-data/files/upload?${q}`, {
+      const r = await reach(`/volume-data/files/upload?${q}`, {
         method: 'POST',
         headers: { 'content-type': 'application/octet-stream', 'x-vigil-upload': '1' },
         body: file,
+      }).catch((e: unknown) => {
+        toast.error(t('volume.nameWasNotUploaded', { name: file.name }), { description: errorText(e) });
+        throw e;
       });
       if (!r.ok) {
         const why = ((await r.json().catch(() => null)) as { error?: string } | null)?.error ?? `${r.status}`;

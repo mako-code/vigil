@@ -32,6 +32,7 @@ import { go, useQuery } from '../lib/router';
 import { scheduleWords } from '../lib/schedule-words';
 import type { Icon } from '../lib/icons';
 import {
+  FlowGate,
   FlowPage,
   FlowResult,
   FlowSteps,
@@ -124,6 +125,14 @@ function workflowYaml(name: string, x: Template | undefined, when: { schedule: s
 const STEPS = ['template', 'when', 'name'] as const;
 
 export function WorkflowNew() {
+  return (
+    <FlowGate type="Workflow" page={{ title: t('workflow.newWorkflow'), sub: t('workflow.newWorkflowLine') }}>
+      <WorkflowFlow />
+    </FlowGate>
+  );
+}
+
+function WorkflowFlow() {
   const qp = useQuery();
   const user = useUser();
   const admin = !!user?.admin;

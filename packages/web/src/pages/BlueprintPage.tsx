@@ -52,6 +52,7 @@ import { FilesTab } from './blueprint/Files';
 import { ExportSheet } from './blueprint/Export';
 import { SettingsTab } from './blueprint/Settings';
 import { t } from '../i18n';
+import { NotHere } from './NotFound';
 
 const TABS = ['overview', 'files', 'runs', 'settings'] as const;
 
@@ -243,6 +244,7 @@ export function BlueprintPage({ id }: { id: string }) {
     );
   else if (tab === 'settings') body = <SettingsTab id={bp.id} c={c} save={r.save} />;
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the header is drawn at once from the list and never replaced: a row flying into it needs it to stay */}

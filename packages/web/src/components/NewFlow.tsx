@@ -31,6 +31,7 @@
  *                   runs it if asked, follows the run to its end, then opens the new page from the summary's head
  *   RunView         the run in place of the steps: the new thing, what it is doing in words, its log as it streams
  *   FlowResult      a result in place of the steps, for a flow that makes without a run (or reports its own)
+ *   FlowGate        the page for who may use it: someone who may not make the thing gets the reason at once
  *   ServerChoice    servers where the user can attach an app, with their current load
  *   nameFrom, nameProblem, nameNeed, useName, NameField      a new thing's name, filled from what was chosen, checked
  *   zoneOf, scheduleProblem, ScheduleField                    a schedule in words or cron, read back as it is typed
@@ -55,7 +56,14 @@ import { SearchInput } from '@/etro/ui/search-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/etro/ui/select';
 import { SegmentedControl, SegmentedControlItem } from '@/etro/ui/segmented-control';
 import { Spinner } from '@/etro/ui/spinner';
-import { EmptyState, EmptyStateActions, EmptyStateDescription, EmptyStateHeader, EmptyStateTitle } from '@/etro/ui/empty-state';
+import {
+  EmptyState,
+  EmptyStateActions,
+  EmptyStateDescription,
+  EmptyStateHeader,
+  EmptyStateMedia,
+  EmptyStateTitle,
+} from '@/etro/ui/empty-state';
 import {
   AlertCircleIcon,
   BranchIcon,
@@ -92,6 +100,7 @@ import { type ReadResult, execute, read, type Execution } from '../lib/api';
 import { TYPE_ICON, type Icon } from '../lib/icons';
 import { dockerOff, mayAttach } from '../lib/destinations';
 import { mayCreate, store, useList, useUser, type ListItem } from '../lib/store';
+import { useMakeRefusal } from '../lib/attach';
 import { signal, useValue } from '../lib/signal';
 import { useRead, type Read } from '../lib/reads';
 import { go, prefersReducedMotion, query } from '../lib/router';
@@ -218,6 +227,40 @@ export function FlowPage(p: FlowPageProps): ReactNode {
         />
       </div>
     </Page>
+  );
+}
+
+/**
+ * A flow's page for who may use it: someone who may not make the thing gets the reason at once, in place of a form Core
+ * would refuse at its last step (or that says there is nothing to choose from). `title` and `why` are the page's own
+ * words for it, where "create" is not what it does.
+ */
+export function FlowGate(p: {
+  type: ResourceType;
+  page: Pick<FlowPageProps, 'title' | 'sub' | 'morphKey'>;
+  title?: string;
+  why?: string;
+  children: ReactNode;
+}): ReactNode {
+  const refused = useMakeRefusal(p.type);
+  if (!refused) return p.children;
+  const I = TYPE_ICON[p.type];
+  return (
+    <FlowPage type={p.type} {...p.page}>
+      <EmptyState data-flow-refused={refused}>
+        <EmptyStateHeader>
+          <EmptyStateMedia>
+            <I aria-hidden="true" />
+          </EmptyStateMedia>
+          <EmptyStateTitle>
+            {refused === 'attach' ? t('parts.noServerYouMayUse') : (p.title ?? t('parts.mayNotCreate', { type: p.type }))}
+          </EmptyStateTitle>
+          <EmptyStateDescription>
+            {refused === 'attach' ? t('apps.youNeedAttachOnA') : (p.why ?? t('parts.mayNotCreateWhy', { type: p.type }))}
+          </EmptyStateDescription>
+        </EmptyStateHeader>
+      </EmptyState>
+    </FlowPage>
   );
 }
 
@@ -1037,7 +1080,7 @@ export function RunView(p: {
     >
       <header className="flex min-w-0 flex-wrap items-center gap-3">
         <Tile icon={TYPE_ICON[p.type]} tone={state === 'failed' ? 'fail' : 'mark'} size="lg" />
-        <div className="grid min-w-0 flex-1 gap-0.5">
+        <div className="grid min-w-0 flex-1 gap-0.5 sm:basis-64">
           <h2 className="truncate text-title text-foreground">{p.run.made?.name ?? '…'}</h2>
           <StatusMark status={mark} size="sm" showLabel labels={{ [mark]: words }} className="min-w-0" />
         </div>
@@ -1148,17 +1191,19 @@ export function ServerChoice(p: { allowDraft?: boolean; value: string; onChange:
   useUser();
   const all = useList('Server').filter((s) => s.state !== 'Disabled');
   const servers = all.filter(mayAttach);
+  // a list with none in it says there are none only to someone who would see them, or who can connect the first
+  const none = !all.length && mayCreate('Server');
   if (!servers.length)
     return (
       <EmptyState className="items-start rounded-lg border border-dashed border-border p-5 text-start md:p-6">
         <EmptyStateHeader className="items-start">
           <Tile icon={TYPE_ICON.Server} />
-          <EmptyStateTitle className="text-title">{all.length ? t('parts.noServerYouMayUse') : t('parts.noServersYet')}</EmptyStateTitle>
+          <EmptyStateTitle className="text-title">{none ? t('parts.noServersYet') : t('parts.noServerYouMayUse')}</EmptyStateTitle>
           <EmptyStateDescription className="text-ui">
-            {all.length ? t('apps.youNeedAttachOnA') : t('parts.connectOneFirstVigilS')}
+            {none ? t('parts.connectOneFirstVigilS') : t('apps.youNeedAttachOnA')}
           </EmptyStateDescription>
         </EmptyStateHeader>
-        {!all.length && mayCreate('Server') ? (
+        {none ? (
           <EmptyStateActions>
             <Button
               variant="outline"

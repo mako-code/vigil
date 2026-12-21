@@ -13,7 +13,9 @@ import { MultiSelect, MultiSelectContent, MultiSelectItem, MultiSelectList } fro
 import { SelectionInput } from './SelectionInput';
 import { CloseIcon, PlusIcon } from '@/etro/ui/icons';
 import { read } from '../lib/api';
-import { store, useList } from '../lib/store';
+import { store, useList, useUser } from '../lib/store';
+import { useValue } from '../lib/signal';
+import { withHidden, type PickOption } from '../lib/pick-options';
 import { useRead, useFaultShown } from '../lib/reads';
 import { useCanChange } from '../lib/access';
 import { FormRow, SelectRow, TextField, type Draft } from './ConfigForm';
@@ -30,6 +32,13 @@ export function WhereRows({ d }: { d: Draft }) {
   const serverList = useList('Server');
   const swarmList = useList('Swarm');
   const canChange = useCanChange();
+  const user = useUser();
+  const loaded = useValue(store.loaded);
+  // the one it is on may be one this person can't view: then it is said so, never by its raw id, and it stays a choice
+  // (an admin views them all: there an id with no row is a thing that is gone)
+  const [on] = useState({ server: d.draft.server_id as string, swarm: d.draft.swarm_id as string });
+  const seen = !loaded || !!(user?.admin || user?.super_admin);
+  const named = (options: PickOption[], ids: string[], hidden: string) => (seen ? options : withHidden(options, ids, hidden));
   const where = d.draft.swarm_id ? 'swarm' : 'server';
   // a server whose agent runs with Docker off cannot run an app: not offered (the one it is on stays, to be moved off)
   const servers = serverList
@@ -63,12 +72,18 @@ export function WhereRows({ d }: { d: Draft }) {
           d={{ draft: d.draft, set: (_k: string, v: string) => pickSwarm(v) }}
           k="swarm_id"
           label={t('parts.swarm')}
-          options={swarms}
+          options={named(swarms, [on.swarm, d.draft.swarm_id], t('parts.hiddenSwarm'))}
           line={manager ? t('parts.deployedThroughItsManagerManager', { manager }) : t('parts.noManagerOfThisSwarm')}
           dependent
         />
       ) : (
-        <SelectRow d={d} k="server_id" label={t('parts.server')} options={servers} line={t('parts.theHostWhoseDockerRuns')} />
+        <SelectRow
+          d={d}
+          k="server_id"
+          label={t('parts.server')}
+          options={named(servers, [on.server, d.draft.server_id], t('parts.hiddenServer'))}
+          line={t('parts.theHostWhoseDockerRuns')}
+        />
       )}
     </>
   );

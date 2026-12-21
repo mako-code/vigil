@@ -37,7 +37,7 @@ import { Button } from '@/etro/ui/button';
 import { Card } from '@/etro/ui/card';
 import { Collapsible, CollapsibleContent, CollapsibleIcon, CollapsibleTrigger } from '@/etro/ui/collapsible';
 import { CopyButton } from '@/etro/ui/copy-button';
-import { Field, FieldDescription, FieldLabel } from '@/etro/ui/field';
+import { Field, FieldDescription, FieldError, FieldLabel } from '@/etro/ui/field';
 import { AlertCircleIcon, FingerprintIcon, HourglassIcon, InfoIcon, KeyRoundIcon } from '@/etro/ui/icons';
 import { Input } from '@/etro/ui/input';
 import { InputOTP } from '@/etro/ui/input-otp';
@@ -203,6 +203,27 @@ async function submitStep(
   return r.user ?? null;
 }
 
+/** how long an authenticator's code is */
+const CODE_DIGITS = 6;
+/** a field the step cannot do without */
+type Asked = 'username' | 'password' | 'code' | 'recovery';
+/** The first field a step was submitted without: nothing goes to Core then (it would count as a wrong try). */
+function firstEmpty(m: Mode, x: Record<Asked, string>): Asked | null {
+  const needs: Asked[] =
+    m === 'in' || m === 'up'
+      ? ['username', 'password']
+      : m === 'new' || m === 'invite'
+        ? ['password']
+        : m === 'recovery'
+          ? ['recovery']
+          : m === 'otp'
+            ? ['code']
+            : [];
+  // a password may be spaces; a name or a code may not
+  // (nor may a code from an authenticator be short of its six digits)
+  return needs.find((k) => (k === 'password' ? !x[k] : k === 'code' ? x[k].trim().length < CODE_DIGITS : !x[k].trim())) ?? null;
+}
+
 /** the column's state: the step, the fields, the note, the attempts, and what each step submits */
 function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
   const first = !!info?.first_run;
@@ -224,6 +245,8 @@ function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
   const [ticket, setTicket] = useState('');
   const [methods, setMethods] = useState<string[]>(start.methods);
   const [note, setNote] = useState<Note>(start.note);
+  /** the field the last submit found empty: said under it until it is typed in */
+  const [missing, setMissing] = useState<Asked | null>(null);
   const [workingLabel, setWorkingLabel] = useState('');
   /** the filled button's attempt, and the passkey's own (one at a time) */
   const go = useSleight({ pace: 900, failure: 'unwind' }, { name: 'sign-in' });
@@ -234,6 +257,7 @@ function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
   const to = (m: Mode) => {
     go.reset();
     key.reset();
+    setMissing(null);
     setMode(m);
   };
 
@@ -334,6 +358,13 @@ function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
     const m = mode;
     if (m === 'waiting' || m === 'leaving' || m === 'passkey' || (m === 'in' && !local) || (m === 'invite' && invite?.local === false))
       return;
+    const empty = firstEmpty(m, { username, password, code: typed, recovery });
+    setMissing(empty);
+    if (empty) {
+      setNote(null);
+      document.querySelector<HTMLInputElement>(`[data-sign-in] [data-asked=${empty}] input`)?.focus();
+      return;
+    }
     void attempt(
       go,
       m === 'up' || m === 'invite'
@@ -376,6 +407,7 @@ function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
   const edit = (set: (v: string) => void) => (v: string) => {
     set(v);
     setNote(null);
+    setMissing(null);
     if (go.status === 'failed') go.reset();
   };
 
@@ -401,6 +433,7 @@ function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
     methods,
     note,
     setNote,
+    missing,
     go,
     key,
     workingLabel,
@@ -603,6 +636,11 @@ function Hint({ mark, children }: { mark: ReactNode; children: ReactNode }) {
   );
 }
 
+/** Under a field the step was submitted without: what to enter. */
+function Missing({ s, of, children }: { s: SignIn; of: Asked; children: string }) {
+  return s.missing === of ? <FieldError match>{children}</FieldError> : null;
+}
+
 /** What the step asks for: its fields, or what it says while it asks for nothing. */
 function Fields({ s }: { s: SignIn }) {
   const check = { value: s.go.value, status: s.go.status };
@@ -624,22 +662,27 @@ function Fields({ s }: { s: SignIn }) {
       );
     case 'otp':
       return (
-        <div className="grid gap-1.5" ref={otpRef}>
+        <div className="grid gap-1.5" ref={otpRef} data-asked="code">
           <Label htmlFor="sign-in-code">{t('login.authenticationCode')}</Label>
           <InputOTP
             id="sign-in-code"
-            length={6}
+            length={CODE_DIGITS}
             value={s.code}
             onValueChange={s.edit(s.setCode)}
             onValueComplete={(v) => s.submit(undefined, v)}
             sleight={check}
             messages={{ checking: t('login.checkingTheCode'), accepted: t('login.codeAccepted'), refused: t('login.codeRefused') }}
           />
+          {s.missing === 'code' ? (
+            <p role="alert" className="text-meta text-destructive-text">
+              {t('login.enterTheSixDigitsFrom')}
+            </p>
+          ) : null}
         </div>
       );
     case 'recovery':
       return (
-        <Field name="recovery">
+        <Field name="recovery" invalid={s.missing === 'recovery'} data-asked="recovery">
           <FieldLabel>{t('login.recoveryCode')}</FieldLabel>
           <Input
             value={s.recovery}
@@ -651,11 +694,14 @@ function Fields({ s }: { s: SignIn }) {
             autoFocus
             className="font-mono pointer-coarse:text-base"
           />
+          <Missing s={s} of="recovery">
+            {t('login.enterARecoveryCode')}
+          </Missing>
         </Field>
       );
     case 'new':
       return (
-        <Field name="new-password">
+        <Field name="new-password" invalid={s.missing === 'password'} data-asked="password">
           <FieldLabel>{t('login.newPassword')}</FieldLabel>
           <PasswordInput
             value={s.password}
@@ -664,13 +710,16 @@ function Fields({ s }: { s: SignIn }) {
             autoFocus
             messages={PASSWORD_WORDS()}
           />
+          <Missing s={s} of="password">
+            {t('login.chooseAPassword')}
+          </Missing>
           {hint ? <FieldDescription>{hint}</FieldDescription> : null}
         </Field>
       );
     case 'invite':
       if (s.invite?.local === false) return <p className="text-ui text-muted-foreground">{t('security.invitedSsoOnly')}</p>;
       return (
-        <Field name="new-password">
+        <Field name="new-password" invalid={s.missing === 'password'} data-asked="password">
           <FieldLabel>{t('security.chooseAPassword')}</FieldLabel>
           <PasswordInput
             value={s.password}
@@ -679,6 +728,9 @@ function Fields({ s }: { s: SignIn }) {
             autoFocus
             messages={PASSWORD_WORDS()}
           />
+          <Missing s={s} of="password">
+            {t('login.chooseAPassword')}
+          </Missing>
           {s.invite ? <FieldDescription>{passwordHint(s.invite.password_min_length)}</FieldDescription> : null}
         </Field>
       );
@@ -695,7 +747,7 @@ function Fields({ s }: { s: SignIn }) {
     );
   return (
     <>
-      <Field name="username">
+      <Field name="username" invalid={s.missing === 'username'} data-asked="username">
         <FieldLabel>{t('login.username')}</FieldLabel>
         <Input
           value={s.username}
@@ -707,8 +759,11 @@ function Fields({ s }: { s: SignIn }) {
           autoFocus={!s.initial}
           className="pointer-coarse:text-base"
         />
+        <Missing s={s} of="username">
+          {t('login.enterYourUsername')}
+        </Missing>
       </Field>
-      <Field name="password">
+      <Field name="password" invalid={s.missing === 'password'} data-asked="password">
         <FieldLabel>{t('login.password')}</FieldLabel>
         <PasswordInput
           value={s.password}
@@ -717,6 +772,9 @@ function Fields({ s }: { s: SignIn }) {
           autoFocus={!!s.initial && s.mode === 'in'}
           messages={PASSWORD_WORDS()}
         />
+        <Missing s={s} of="password">
+          {s.mode === 'up' ? t('login.chooseAPassword') : t('login.enterYourPassword')}
+        </Missing>
         {s.mode === 'up' && hint ? <FieldDescription>{hint}</FieldDescription> : null}
       </Field>
     </>

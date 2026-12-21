@@ -2,7 +2,7 @@
  * The Secrets list's dialogs (Move is the kit's):
  *
  *   NewSecret       name, folder, secret or plain, a value per environment the person may write (typed, or Generate),
- *                   what it is for. One CreateSecret, then one SetSecrets per further environment (a protected one waits).
+ *                   what it is for; closing it with something typed asks first. One CreateSecret, then one SetSecrets per further environment (a protected one waits).
  *   Import          a pasted .env text into an environment and folder: first what it would do (new, changed, the same:
  *                   Core compares digests, no value leaves), then one change.
  *   Export          the chosen names' values in an environment as .env, JSON or YAML: each secret read as the eye reads
@@ -41,6 +41,7 @@ import {
 } from '../../lib/secret-api';
 import { TextField } from '../../components/ConfigForm';
 import { Why } from '../../components/why';
+import { useAsk } from '../../components/AskFirst';
 import { act, EnvName, pendingToast } from './kit';
 import { saveEnvironments, type SecretSave } from './save-environments';
 import { Msg, t } from '../../i18n';
@@ -113,6 +114,29 @@ function EnvSelect({ id, envs, value, onChange }: { id: string; envs: SecretEnv[
 
 /* ---------------------------------------------------------------- a new secret */
 
+/** Escape, a press outside or the X on a dialog with something typed that is not saved: asked first, as leaving a creation flow is. */
+function useLeave(typed: boolean, close: () => void) {
+  const { ask, Asking } = useAsk();
+  const asked = useRef(false);
+  const leave = async () => {
+    if (asked.current) return;
+    if (typed) {
+      asked.current = true;
+      const go = await ask({
+        title: t('parts.leaveWithoutSaving'),
+        body: t('parts.whatYouChangedHereIs'),
+        confirm: t('parts.leaveWithoutSaving2'),
+        cancel: t('parts.keepEditing'),
+        danger: true,
+      });
+      asked.current = false;
+      if (!go) return;
+    }
+    close();
+  };
+  return { leave, Asking };
+}
+
 export function NewSecret({
   open,
   folder: at,
@@ -162,6 +186,11 @@ export function NewSecret({
     if (partial) onMade(null);
     else onClose();
   };
+  // (Cancel says itself what it does)
+  const valued = Object.values(values).some(Boolean) || Object.values(gen).some(Boolean);
+  // (after a partial save its name and place are saved: only a value still to be saved can be lost)
+  const typed = valued || (!partial && !!(name || description || folder !== at));
+  const { leave, Asking } = useLeave(typed, close);
   const writable = envs.filter((e) => holds(e.may, 'Manage'));
   const rows = partial?.rows ?? writable.map((env) => ({ env, status: 'new' as const }));
   const entered = (slug: string) => gen[slug] || !!values[slug];
@@ -215,8 +244,9 @@ export function NewSecret({
     onMade(result.id);
   };
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && close()}>
+    <Dialog open={open} onOpenChange={(o) => !o && !busy && void leave()}>
       <DialogContent className="min-w-0 max-w-xl grid-cols-1 wrap-anywhere max-sm:p-4" showCloseButton={!busy} data-new-secret-dialog="">
+        <Asking />
         <DialogHeader>
           <DialogTitle>{secret ? t('secrets.newSecret') : t('secrets.newPlainValue')}</DialogTitle>
           <DialogDescription>
@@ -450,9 +480,12 @@ export function Import({
     else done(t('secrets.importedN', { n: counts.new + counts.changed }));
     onDone();
   };
+  // a pasted file is gone with the dialog: asked first, as New secret does
+  const { leave, Asking } = useLeave(!!text.trim(), onClose);
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
+    <Dialog open={open} onOpenChange={(o) => !o && !busy && void leave()}>
       <DialogContent className="max-w-2xl" data-import-dialog="">
+        <Asking />
         <DialogHeader>
           <DialogTitle>{t('secrets.importEnv')}</DialogTitle>
         </DialogHeader>

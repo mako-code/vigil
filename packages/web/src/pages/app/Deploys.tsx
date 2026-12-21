@@ -15,6 +15,7 @@ import { Mono } from '../../components/app-parts';
 import { FaultNotice } from '../../components/FaultNotice';
 import { RunBrowser } from '../../components/RunBrowser';
 import { RunBars, runFacts } from '../../components/SidePanels';
+import { releaseDiffers, releaseImages } from './release';
 import { t } from '../../i18n';
 
 /**
@@ -36,6 +37,8 @@ export function Deploys(p: { app: FullResource<'App'>; history: TargetRuns; canW
   const history = useRead(() => read('ListAppDeployHistory', { app: p.app.id }), [p.app.id, p.app.info.last_deployed_at], { fallback: [] });
   const deploys = useMemo(() => runs.filter((u) => /^Deploy(App|AppIfChanged)$/.test(u.operation)), [runs]);
   const rows = history.value ?? [];
+  // written in Vigil there is no commit to tell two deploys apart: their images do, and how their file stands to now's
+  const written = p.app.config.source === 'vigil' || p.app.config.source === 'image';
   return (
     <div className="grid gap-5">
       <DeploysGo deploys={deploys} name={p.app.name} />
@@ -85,8 +88,16 @@ export function Deploys(p: { app: FullResource<'App'>; history: TargetRuns; canW
                         <Mono copy={h.commit}>{h.ref ? refLine(h.ref, h.commit) : short(h.commit)}</Mono>
                       </>
                     ) : null}
-                    {h.message ? ` · ${h.message}` : ` · ${t('count.service', { n: (h.services ?? []).length })}`}
+                    {h.message ? ` · ${h.message}` : written ? '' : ` · ${t('count.service', { n: (h.services ?? []).length })}`}
+                    {written && i > 0 ? ` · ${t('apps.releaseAgainstNow', { how: releaseDiffers(h, rows[0]!) })}` : ''}
                   </span>
+                  {written ? (
+                    <span className="flex min-w-0 flex-wrap gap-x-3 text-meta text-muted-foreground">
+                      {releaseImages(h).map((image) => (
+                        <Mono key={image}>{image}</Mono>
+                      ))}
+                    </span>
+                  ) : null}
                 </span>
                 {i > 0 ? (
                   <ExecButton

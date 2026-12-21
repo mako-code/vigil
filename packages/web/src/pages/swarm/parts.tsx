@@ -21,7 +21,7 @@ import type { UpdateItem } from '../../lib/store';
 import { useValue } from '../../lib/signal';
 import { ago, short, tick } from '../../lib/format';
 import type { Icon } from '../../lib/icons';
-import { runEndToast, waitForRun } from '../../components/run';
+import { runEndToast, runWentWell, waitForRun } from '../../components/run';
 import { StateMark } from '../../components/StateMark';
 import { t, locale } from '../../i18n';
 
@@ -100,10 +100,11 @@ export async function runOn<N extends ExecuteName>(
   if (!u) return null;
   try {
     const r = await waitForRun(u.id);
+    runWentWell(name, params);
     if (done) toast.success(done);
     return r;
   } catch (e) {
-    runEndToast(name, e);
+    runEndToast(name, e, params);
     return null;
   }
 }

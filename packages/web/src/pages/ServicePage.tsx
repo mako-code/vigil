@@ -23,7 +23,6 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { ScrollCue } from '@/components/Table';
 import { JsonViewer, type Json } from '@/etro/ui/json-viewer';
 import { SplitButton, type SplitAction } from '@/etro/ui/split-button';
-import { toast } from '@/etro/ui/toast';
 import {
   AlertCircleIcon,
   BracesIcon,
@@ -46,7 +45,7 @@ import {
   TrashIcon,
 } from '@/etro/ui/icons';
 import { composeLogSources, serviceContainers } from './app/service-data';
-import { execute, read, write, ApiError, ApprovalWaits, type ExecParams, type ExecuteName } from '../lib/api';
+import { execute, read, write, ApprovalWaits, type ExecParams, type ExecuteName } from '../lib/api';
 import { isAppHostOffline } from '../lib/destinations';
 import { useResource } from '../lib/resource';
 import { store, useList, type ListItem as StoreItem } from '../lib/store';
@@ -57,14 +56,14 @@ import { useLacksExecute } from '../lib/access';
 import { useMediaQuery } from '../lib/media';
 import { A, setQuery, useTab } from '../lib/router';
 import { runExecution } from '../lib/run';
-import { ago, opWords, short, tick } from '../lib/format';
+import { ago, short, tick } from '../lib/format';
 import { hrefOf, containerKey, containerHref } from '../lib/paths';
 import { kindName } from '../lib/kinds';
 import { TYPE_ICON } from '../lib/icons';
 import { Roll } from '@/etro/ui/roll';
 import { ContainerStatus, useContainerTime } from '../lib/uptime';
 import { Columns, Facts, Page, ResourceHeader, Section, TabBody } from '../components/page';
-import { ExecButton, runEndToast, waitForRun } from '../components/run';
+import { ExecButton, runEndToast, runStartToast, runWentWell, waitForRun } from '../components/run';
 import { useWork } from '../components/use-work';
 import { useAsk } from '../components/AskFirst';
 import { StateMark } from '../components/StateMark';
@@ -78,6 +77,7 @@ import { RunServiceDialog } from '../components/RunServiceDialog';
 import { LogTail, portHref, publishedOf } from '../components/SidePanels';
 import { execHref } from './fleet-shared';
 import { t, Msg, lower } from '../i18n';
+import { NotHere } from './NotFound';
 
 /** the morph key a service's row and its page share */
 export const serviceKey = (app: string, service: string) => `svc:${app}:${service}`;
@@ -108,15 +108,14 @@ async function runAndWait<N extends ExecuteName>(name: N, params: ExecParams<N>,
   } catch (e) {
     // approvals: asked for, not run (the app has said so, with a way to the request)
     if (e instanceof ApprovalWaits) return;
-    toast.error(t('app.opwordsVDidnTStart', { opWords: opWords(name), name: what || 'none' }), {
-      description: e instanceof ApiError ? e.message : String(e),
-    });
+    runStartToast(name, params, e, what);
     throw e;
   }
   try {
     await waitForRun(id);
+    runWentWell(name, params);
   } catch (e) {
-    runEndToast(name, e);
+    runEndToast(name, e, params);
     throw e;
   }
 }
@@ -142,7 +141,7 @@ export function ServicePage({ app, service }: { app: string; service: string }) 
 
   const declared = useRead(
     () => read('ListAppServices', { app: appId }),
-    [appId, serverId, server?.state, server?.info.docker, item?.info?.services],
+    r.gone ? null : [appId, serverId, server?.state, server?.info.docker, item?.info?.services],
     { refreshTick: changed, fallback: [] },
   );
   const svc = (declared.value ?? []).find((x) => x.service === service);
@@ -440,6 +439,7 @@ export function ServicePage({ app, service }: { app: string; service: string }) 
     </span>
   );
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the morph target: the service's row grows into it; drawn from the store's row at once, never replaced */}
@@ -575,6 +575,7 @@ export function ServicePage({ app, service }: { app: string; service: string }) 
           app={{ id: appId, name: s.name }}
           services={[service]}
           service={service}
+          canType={may('Terminal')}
         />
       ) : null}
       <Asking />

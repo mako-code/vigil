@@ -47,6 +47,7 @@ import { SwarmInspect } from './swarm/Inspect';
 import { JoinDialog } from './swarm/Join';
 import { useSwarmTick, type OnInspect, type SwarmTarget } from './swarm/parts';
 import { Msg, t } from '../i18n';
+import { NotHere } from './NotFound';
 
 const TABS = ['overview', 'nodes', 'services', 'configs', 'networks', 'runs', 'settings'] as const;
 
@@ -255,6 +256,7 @@ export function SwarmPage({ id }: { id: string }) {
   else if (tab === 'runs') body = <Runs id={sw.id} stacks={stacks} />;
   else if (tab === 'settings') body = <Settings swarm={sw} save={r.save} />;
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the header is drawn at once from the list and never replaced: a row flying into it needs it to stay */}

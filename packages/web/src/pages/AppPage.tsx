@@ -29,13 +29,15 @@ import {
   ShieldCheckIcon,
   StopIcon,
   TrashIcon,
+  UndoIcon,
 } from '@/etro/ui/icons';
 import { Badge } from '@/etro/ui/badge';
+import { buttonVariants } from '@/etro/ui/button';
 import { SplitButton, type SplitAction } from '@/etro/ui/split-button';
 import { toast } from '@/etro/ui/toast';
 import { useResource } from '../lib/resource';
 import { saveMarking, savedSinceDeploy } from '../lib/redeploy';
-import { execute, write, ApiError, ApprovalWaits, type ExecParams, type ExecuteName } from '../lib/api';
+import { execute, write, errorText, ApprovalWaits, type ExecParams, type ExecuteName } from '../lib/api';
 import { isAppHostOffline } from '../lib/destinations';
 import { useList, type UpdateItem } from '../lib/store';
 import { useValue } from '../lib/signal';
@@ -44,13 +46,13 @@ import { A, setQuery, useTab } from '../lib/router';
 import { runExecution } from '../lib/run';
 import { useLacksExecute } from '../lib/access';
 import { useMediaQuery } from '../lib/media';
-import { ago, opWords, short, tick } from '../lib/format';
+import { ago, short, tick } from '../lib/format';
 import { approvals } from '../lib/approvals';
 import { hrefOf } from '../lib/paths';
 import { kindName } from '../lib/kinds';
 import { runFailed } from '../lib/runs';
 import { Columns, Page, ResourceHeader, TabBody } from '../components/page';
-import { ExecButton, isCancelled, runEndToast, waitForRun } from '../components/run';
+import { ExecButton, isCancelled, runEndToast, runStartToast, runWentWell, waitForRun } from '../components/run';
 import { useAsk } from '../components/AskFirst';
 import { usePageCommands } from '../shell/page-commands';
 import { deployCommand, restartCommand } from '../shell/app-commands';
@@ -74,7 +76,9 @@ import { Environment } from './app/Environment';
 import { Logs } from './app/Logs';
 import { Deploys } from './app/Deploys';
 import { Settings } from './app/Settings';
+import { putBackBy, savedFileDiffers, startBlocked } from './app/release';
 import { servicesUp } from './app/services-count';
+import { NotHere } from './NotFound';
 import { Msg, t } from '../i18n';
 
 const TABS = ['overview', 'services', 'compose', 'environment', 'logs', 'deploys', 'settings'] as const;
@@ -96,15 +100,14 @@ async function runToEnd<N extends ExecuteName>(name: N, params: ExecParams<N>) {
     u = await execute(name, params);
   } catch (e) {
     if (e instanceof ApprovalWaits) return;
-    toast.error(t('app.opwordsVDidnTStart', { opWords: opWords(name), name: 'none' }), {
-      description: e instanceof ApiError ? e.message : String(e),
-    });
+    runStartToast(name, params, e);
     throw e;
   }
   try {
     await waitForRun(u.id);
+    runWentWell(name, params);
   } catch (e) {
-    runEndToast(name, e);
+    runEndToast(name, e, params);
     if (!isCancelled(e)) throw e;
   }
 }
@@ -147,7 +150,9 @@ function AppView({ id }: { id: string }) {
   /** services with a newer image under the same tag (follow_tags' newer tags are shown one by one) */
   const sameTag = withUpdate.filter((x) => !(info.tag_updates ?? []).some((it: { service: string }) => it.service === x));
   const history = useTargetRuns('App', s?.id, tab === 'deploys' ? 60 : 10);
-  const lastBy = history.runs.find((u) => /^Deploy/.test(u.operation) && u.status === 'Complete' && u.success)?.operator_name;
+  const lastBy = history.runs.find(
+    (u) => (/^Deploy/.test(u.operation) || u.operation === 'RollbackApp') && u.status === 'Complete' && u.success,
+  )?.operator_name;
   const lastDeploy = history.runs.find((u) => u.operation === 'DeployApp' && u.status === 'Complete');
   /** its last deploy failed (after any that went well): the header says so rather than when it last deployed */
   const lastFailed =
@@ -155,6 +160,10 @@ function AppView({ id }: { id: string }) {
       ? lastDeploy
       : undefined;
   const heldUp = heldUpOf(lastFailed);
+  /** an earlier release was put back and is what runs: by the deploy that failed, or by someone's Roll back */
+  const putBack = putBackBy(history.runs, info.last_deployed_at);
+  // the compose file saved in Vigil against the one deployed, the same for everyone; taken down, nothing runs to differ
+  const fileDiffers = !!s && state !== 'Down' && savedFileDiffers(s);
   // a save of what only a deploy applies (compose file, environment, settings) says so until the next deploy
   const saveMarked = saveMarking(
     () => appId,
@@ -192,7 +201,7 @@ function AppView({ id }: { id: string }) {
               ? toast(t('apps.notChecked'), { description: t('apps.heldSomeoneWithAttachOn', { held: x.held }) })
               : toast(x.update_available ? t('apps.newerImagesForJoin', { join: x.services.join(', ') }) : t('apps.everyImageIsUpTo')),
           )
-          .catch((e) => toast.error(t('apps.checkForNewerImages'), { description: e instanceof ApiError ? e.message : String(e) })),
+          .catch((e) => toast.error(t('apps.checkForNewerImages'), { description: errorText(e) })),
     },
     { label: '', separator: true },
     {
@@ -209,13 +218,10 @@ function AppView({ id }: { id: string }) {
   const deployWhy = !swarmId && server && isAppHostOffline(server) ? t('apps.offlineApp', { name: server.name }) : undefined;
   // A protected request only asks for approval. Direct deployment requires the host now.
   const deployBlocked = !guarded && !!deployWhy;
+  const notStartable = startBlocked(state, info);
   const startWhy =
     deployWhy ??
-    (!info.last_deployed_at || state === 'Down'
-      ? t('apps.deployBeforeStart')
-      : state !== 'Stopped' && state !== 'Created'
-        ? t('apps.startWhenStopped')
-        : undefined);
+    (notStartable === 'deploy' ? t('apps.deployBeforeStart') : notStartable === 'running' ? t('apps.startWhenStopped') : undefined);
   const deployLabel = guarded ? t('approvals.requestDeploy') : info.last_deployed_at ? t('apps.redeploy') : t('apps.deploy');
   const deployAction: SplitAction = {
     id: 'deploy',
@@ -293,7 +299,9 @@ function AppView({ id }: { id: string }) {
           <Mono copy={info.deployed_commit}>{short(info.deployed_commit)}</Mono>
         </Fact>
       ) : null}
-      {lastFailed ? (
+      {putBack?.how === 'auto' ? (
+        <Fact className="text-warning-text">{t('apps.lastDeployRolledBackAgo', { ago: ago(putBack.run.start_ts) })}</Fact>
+      ) : lastFailed ? (
         // a run a scan held up did not fail to deploy: nothing was deployed (its card on the Overview says why)
         heldUp ? (
           <Fact className="text-warning-text">{t('apps.lastHeldUp', { kind: heldUp.kind, ago: ago(lastFailed.start_ts) })}</Fact>
@@ -301,7 +309,7 @@ function AppView({ id }: { id: string }) {
           <Fact className="text-destructive-text">{t('apps.lastDeployFailedAgo', { ago: ago(lastFailed.start_ts) })}</Fact>
         )
       ) : (
-        <Fact k={t('apps.deployedLabel')}>
+        <Fact k={putBack ? t('apps.rolledBackLabel') : t('apps.deployedLabel')}>
           <span>
             {info.last_deployed_at
               ? `${ago(info.last_deployed_at)}${lastBy ? ` ${t('apps.byLastby', { lastBy })}` : ''}`
@@ -587,7 +595,29 @@ function AppView({ id }: { id: string }) {
           {t('apps.missingFiles', { files: (info.missing_files ?? []).join(', ') })}
         </Notice>
       ) : null}
-      {savedSinceDeploy(s.id, info.last_deployed_at) ? (
+      {putBack && (putBack.how === 'auto' || fileDiffers) ? (
+        <Notice
+          icon={UndoIcon}
+          tone="warn"
+          action={
+            <>
+              {canExec ? redeploy : null}
+              <A className={buttonVariants({ variant: 'ghost', size: 'xs' })} href={`/activity/${putBack.run.id}`} morph={false}>
+                {t('parts.openTheRun')}
+              </A>
+            </>
+          }
+        >
+          {putBack.how === 'auto'
+            ? t('apps.putBackAuto', { differs: fileDiffers ? 'yes' : 'no' })
+            : t('apps.putBackByHand', { who: putBack.run.operator_name ?? putBack.run.operator, ago: ago(putBack.run.start_ts) })}
+        </Notice>
+      ) : fileDiffers ? (
+        // a deploy that failed with no way back may have started some of the saved file: then it is not said not to run
+        <Notice icon={RocketIcon} tone={lastFailed && !heldUp ? 'warn' : 'info'} action={canExec ? redeploy : undefined}>
+          {lastFailed && !heldUp ? t('apps.savedFileNotApplied') : t('apps.savedFileNotRunning')}
+        </Notice>
+      ) : savedSinceDeploy(s.id, info.last_deployed_at) ? (
         <Notice icon={RocketIcon} action={canExec ? redeploy : undefined}>
           {t('apps.savedRedeployToApply')}
         </Notice>
@@ -661,6 +691,8 @@ function AppView({ id }: { id: string }) {
       />
     );
 
+  // Core answered that it is not there (or not theirs), and no list has it: its page has nothing to be about
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the header is drawn at once from the list and never replaced: a row flying into it needs it to stay */}

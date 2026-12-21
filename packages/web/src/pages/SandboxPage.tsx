@@ -60,6 +60,7 @@ import { RunCommand } from './sandbox/RunCommand';
 import { Settings } from './sandbox/Settings';
 import { MOVING, UP, type SandboxRecord } from './sandbox/shape';
 import { t } from '../i18n';
+import { NotHere } from './NotFound';
 
 /** the shell and its terminal (xterm) come in a chunk of their own, fetched when the Terminal tab opens */
 const SandboxShell = lazyTranslated(() => import('./sandbox/Shell').then((m) => ({ default: m.SandboxShell })));
@@ -430,6 +431,7 @@ export function SandboxPage({ id }: { id: string }) {
     );
   else if (tab === 'settings') body = <Settings sb={sb} save={r.save} />;
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the header is drawn at once from the list and never replaced: a row flying into it needs it to stay */}

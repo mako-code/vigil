@@ -150,6 +150,7 @@ export default {
   'profile.setAPassword': "Set a password",
   'profile.setChangingItSignsYou': "Set: changing it signs you out everywhere else",
   'profile.setPassword': "Set password",
+  'profile.setPasswordProof': "A password is a new way into your account. Confirm it is you.",
   'profile.setUp': "Set up",
   'profile.setUpTwoStepSign': "Set up two-step sign-in",
   'profile.signingInWithYourPassword': "Signing in with your password also asks for the six digits from your authenticator app.",

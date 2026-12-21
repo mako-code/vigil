@@ -181,22 +181,21 @@ export function AlertsButton() {
   const count = current(status) ? t('shell.alertscountOpenAlerts', { alertsCount: alerts.length }) : null;
   const state = status.error == null ? t('parts.reading') : status.at ? t('shell.alertsStale') : t('shell.alertsUnavailable');
   const description = count ? (filtered ? `${label} · ${count}` : count) : `${label} · ${state}`;
+  const badge = status.error != null ? '!' : !count || !alerts.length ? '' : alerts.length >= 100 ? '99+' : `${alerts.length}`;
   const [open, setOpen] = useState(false);
   return (
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
-        render={<Button variant="ghost" size="icon" className="relative" />}
+        // the count sits beside the bell inside its own button, as Activity's does: over the edge it covered the theme
+        // button, and a press on it switched the theme
+        render={<Button variant="ghost" size={badge ? 'sm' : 'icon'} className={badge ? 'h-8 gap-1.5 px-2 [&_svg]:size-4' : undefined} />}
         aria-label={description}
         title={count ? label : description}
       >
         {!count || alerts.length ? <BellIcon aria-hidden="true" /> : <BellOffIcon aria-hidden="true" />}
-        {status.error != null || (count && alerts.length) ? (
-          <Badge
-            variant="destructive"
-            className="absolute -top-1 left-[calc(50%+0.375rem)] h-4 min-w-4 px-1 text-[0.625rem] tabular-nums"
-            aria-hidden="true"
-          >
-            {status.error != null ? '!' : alerts.length >= 100 ? '99+' : alerts.length}
+        {badge ? (
+          <Badge variant="destructive" className="h-4 min-w-4 px-1 text-[0.625rem] tabular-nums" aria-hidden="true">
+            {badge}
           </Badge>
         ) : null}
       </PopoverTrigger>

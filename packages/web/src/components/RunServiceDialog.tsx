@@ -28,6 +28,8 @@ export function RunServiceDialog(p: {
   /** the services to choose from; `service` picks one up front */
   services: string[];
   service?: string;
+  /** the person holds Terminal here: only then may they type a command of their own (Core's rule) */
+  canType: boolean;
 }) {
   const [service, setService] = useState('');
   const [command, setCommand] = useState('');
@@ -70,7 +72,7 @@ export function RunServiceDialog(p: {
     setPhase({ working: true, seal: null });
     let id: string | null = null;
     try {
-      const u = await execute('RunAppService', { app: p.app.id, service, command: command.trim() || undefined, detach });
+      const u = await execute('RunAppService', { app: p.app.id, service, command: (p.canType && command.trim()) || undefined, detach });
       id = u.id;
       setRun(u.id);
       await waitForRun(u.id).finally(() => done.refetch());
@@ -110,19 +112,23 @@ export function RunServiceDialog(p: {
               </Select>
             </div>
           ) : null}
-          <div className="grid gap-1.5">
-            <Label htmlFor="rsd-command">{t('parts.command')}</Label>
-            <TextField
-              id="rsd-command"
-              value={command}
-              onInput={setCommand}
-              placeholder={t('parts.emptyRunsTheServiceS')}
-              mono
-              autoFocus
-              onEnter={() => void start()}
-            />
-            <p className="text-meta text-muted-foreground">{t('parts.runWithShCIn')}</p>
-          </div>
+          {p.canType ? (
+            <div className="grid gap-1.5">
+              <Label htmlFor="rsd-command">{t('parts.command')}</Label>
+              <TextField
+                id="rsd-command"
+                value={command}
+                onInput={setCommand}
+                placeholder={t('parts.emptyRunsTheServiceS')}
+                mono
+                autoFocus
+                onEnter={() => void start()}
+              />
+              <p className="text-meta text-muted-foreground">{t('parts.runWithShCIn')}</p>
+            </div>
+          ) : (
+            <p className="text-ui text-muted-foreground">{t('parts.ownCommandNeedsTerminal')}</p>
+          )}
           <div className="flex items-start gap-3">
             <Switch id="rsd-detach" checked={detach} onCheckedChange={setDetach} />
             <div className="grid gap-0.5">

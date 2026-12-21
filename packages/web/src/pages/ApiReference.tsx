@@ -20,7 +20,7 @@ import { Textarea } from '@/etro/ui/textarea';
 import { ToggleGroup, ToggleGroupItem } from '@/etro/ui/toggle-group';
 import { WorkButton } from '@/etro/ui/work-button';
 import { cn } from '@/etro/lib/utils';
-import { ApiError, callByName } from '../lib/api';
+import { ApiError, callByName, reach } from '../lib/api';
 import { useFaultShown, useRead, type Read } from '../lib/reads';
 import { A, setQuery, useQuery } from '../lib/router';
 import { CardHead, Facts, ListHeader, Page, hasBody } from '../components/page';
@@ -47,7 +47,7 @@ const KIND_FACTS: Record<Kind, (v: KindFacts) => string> = {
 
 /** Core's document; a refusal is an ApiError, so the page says what went wrong (never "no calls") */
 async function readDoc(): Promise<Doc> {
-  const r = await fetch('/openapi.json', { credentials: 'same-origin' });
+  const r = await reach('/openapi.json', { credentials: 'same-origin' });
   if (!r.ok) throw new ApiError(r.status, `${r.status} ${r.statusText}`.trim());
   return (await r.json()) as Doc;
 }

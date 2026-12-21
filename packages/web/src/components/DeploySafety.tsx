@@ -227,12 +227,15 @@ export function AfterDeployRows({ d, kind }: { d: Draft; kind: 'app' | 'deployme
   );
 }
 
-/** The After deploy settings in a few words, for an Overview: "Watched 30 s, health URL, rolls back". */
+/** a service with no health check is done once it has run this long without a restart (the agent's rule, verify.go) */
+const SETTLE_S = 5;
+
+/** The After deploy settings in a few words, for an Overview: "Done once it has run 5 s without a restart (waits 20 s at most), rolls back…". */
 export function afterDeployWords(config: { verify_s?: number; health_url?: string; rollback_on_failure?: boolean } | undefined): string {
   const s = config?.verify_s ?? 0;
   if (!s) return t('parts.notWatchedAfterItStarts');
   return [
-    t('parts.watchedSS', { s }),
+    t('parts.doneOnceItRan', { settle: Math.min(SETTLE_S, s), s, longer: s > SETTLE_S ? 'yes' : 'no' }),
     config?.health_url ? t('parts.withAHealthUrl') : '',
     config?.rollback_on_failure ? t('parts.rollsBackWhenItFails') : '',
   ]

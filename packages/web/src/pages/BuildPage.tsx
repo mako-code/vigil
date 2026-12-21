@@ -43,6 +43,7 @@ import { VersionsTab } from './build/Versions';
 import { SettingsTab } from './build/Settings';
 import { DeployMenu } from './build/Deploy';
 import { Msg, t } from '../i18n';
+import { NotHere } from './NotFound';
 
 const TABS = ['overview', 'dockerfile', 'versions', 'runs', 'settings'] as const;
 
@@ -238,6 +239,7 @@ export function BuildPage({ id }: { id: string }) {
     );
   else if (tab === 'settings') body = <SettingsTab b={b} save={r.save} />;
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the header is drawn at once from the list and never replaced: a row flying into it needs it to stay */}

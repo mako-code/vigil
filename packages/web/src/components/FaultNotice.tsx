@@ -24,6 +24,8 @@ const title = (f: ReadFault) =>
       : f.kind === 'unreachable'
         ? t('parts.readUnreachable')
         : t('parts.readFailed');
+/** what was said beyond the title ("Core is unreachable" is all there is to say of no answer) */
+const detailOf = (f: ReadFault) => (f.message === title(f) ? '' : f.message);
 /** trying again helps a failure, not a thing that is not there or not theirs */
 const retryable = (f: ReadFault) => f.kind === 'failed' || f.kind === 'unreachable';
 
@@ -41,13 +43,13 @@ export function FaultNotice({ of, inline }: { of: Pick<Read<unknown>, 'fault' | 
     return (
       <span role="alert" className="inline-flex flex-wrap items-center gap-x-1.5 text-destructive-text">
         <span className="font-medium">{title(f)}</span>
-        <span>{f.message}</span>
+        <span>{detailOf(f)}</span>
         {again}
       </span>
     );
   return (
     <Notice icon={ICON[f.kind]} tone={f.kind === 'notFound' ? 'info' : 'fail'} action={again}>
-      <span className="font-medium">{title(f)}</span> <span className="text-muted-foreground">{f.message}</span>
+      <span className="font-medium">{title(f)}</span> <span className="text-muted-foreground">{detailOf(f)}</span>
     </Notice>
   );
 }
@@ -63,7 +65,7 @@ function MissingReads({ page }: { page: PageReads }) {
   const missing = page.unshown();
   if (!missing.length) return null;
   const again = missing.filter(({ fault }) => retryable(fault));
-  const messages = [...new Set(missing.map(({ fault }) => fault.message).filter(Boolean))];
+  const messages = [...new Set(missing.map(({ fault }) => detailOf(fault)).filter(Boolean))];
   const detail = (
     <div className="max-h-40 space-y-1 overflow-y-auto text-muted-foreground [overflow-wrap:anywhere]">
       {messages.map((message) => (

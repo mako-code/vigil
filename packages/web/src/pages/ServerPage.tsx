@@ -78,6 +78,7 @@ import { read } from '../lib/api';
 import { useRead } from '../lib/reads';
 import { Msg, t } from '../i18n';
 import { store } from '../lib/store';
+import { NotHere } from './NotFound';
 
 const TABS = ['overview', 'containers', 'images', 'networks', 'volumes', 'sandboxes', 'runs', 'settings'] as const;
 
@@ -347,6 +348,7 @@ export function ServerPage({ id }: { id: string }) {
     // runs on its page
     body = <ServerRuns id={s.id} name={s.name} />;
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the header is drawn at once from the list and never replaced: a row flying into it needs it to stay */}

@@ -28,6 +28,7 @@ import { FiltersTab } from './channel/filters';
 import { DeliveriesTab } from './channel/deliveries';
 import { channelIcon } from './channel/kinds';
 import { t } from '../i18n';
+import { NotHere } from './NotFound';
 
 const TABS = ['overview', 'endpoint', 'filters', 'maintenance', 'deliveries', 'runs'] as const;
 
@@ -67,6 +68,7 @@ export function NotificationChannelPage({ id }: { id: string }) {
   // the save bar follows the forms it saves; on another tab it shows only while a change waits (it floats then)
   const formTab = tab === 'endpoint' || tab === 'filters' || tab === 'maintenance';
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the morph target: drawn at once from the list item, never replaced when the full record arrives */}

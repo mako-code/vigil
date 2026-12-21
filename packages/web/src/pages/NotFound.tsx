@@ -13,6 +13,7 @@ import { cn } from '@/etro/lib/utils';
 import { ViewLoadError } from '../i18n/lazy';
 import { reloadApp } from '../lib/pwa';
 import { ApiError } from '../lib/api';
+import { useFaultShown, type ReadFault } from '../lib/reads';
 import { A, useLocation, useRetryPage } from '../lib/router';
 import { pathParam, TYPE_OF_SLUG } from '../lib/paths';
 import { PLACE_ICON, type Icon } from '../lib/icons';
@@ -128,6 +129,16 @@ function explain(pathname: string, error: unknown) {
     return { kind: 'reload', title: t('app.reloadToContinue'), line: t('app.reloadForThisPage'), what } as const;
   }
   return { kind: 'retry', title: t('app.thisPageCouldNotBe'), line: error instanceof Error ? error.message : String(error), what } as const;
+}
+
+/**
+ * A resource's page in place of itself, once Core has answered that there is no such resource or that it is not theirs
+ * (lib/resource `gone`): the same words and the way back to its list.
+ */
+export function NotHere({ of }: { of: { fault: ReadFault | undefined } }) {
+  useFaultShown(of.fault);
+  const { kind, message } = of.fault ?? { kind: 'notFound', message: '' };
+  return <NotFound error={new ApiError(kind === 'forbidden' ? 403 : 404, message)} />;
 }
 
 export function NotFound({ error }: { error?: unknown }) {

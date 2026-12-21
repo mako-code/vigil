@@ -13,6 +13,7 @@ import { slugify } from '@vigil/shared';
 import { NEW_APP_MORPH } from '../lib/paths';
 import { TYPE_ICON } from '../lib/icons';
 import { FlowPage, FlowSteps, RunView, Summary, type SummaryRow } from '../components/NewFlow';
+import { CrashLogs } from '../components/CrashLogs';
 import { t } from '../i18n';
 import { LATEST, restartWord, useImageDraft, type ImageDraft } from './app-new-image/draft';
 import { EnvironmentReview } from './app-new/Environment';
@@ -52,6 +53,7 @@ export function AppNewImage() {
           actions={
             flow.phase === 'failed' && flow.made ? (
               <>
+                <CrashLogs run={flow.update} />
                 <Button variant="outline" onClick={() => void d.finish()}>
                   <RefreshIcon aria-hidden="true" />
                   {t('apps.deployAgain')}

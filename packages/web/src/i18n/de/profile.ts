@@ -152,6 +152,7 @@ export default {
   'profile.setAPassword': "Passwort festlegen",
   'profile.setChangingItSignsYou': "Festgelegt: Eine Änderung meldet dich überall sonst ab",
   'profile.setPassword': "Passwort festlegen",
+  'profile.setPasswordProof': "Ein Passwort ist ein neuer Weg in deinen Account. Bestätige, dass du es bist.",
   'profile.setUp': "Einrichten",
   'profile.setUpTwoStepSign': "2FA einrichten",
   'profile.signingInWithYourPassword': "Bei der Anmeldung mit Passwort fragt Vigil zusätzlich nach den sechs Ziffern aus deiner Authenticator-App.",

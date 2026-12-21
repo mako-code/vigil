@@ -7,6 +7,8 @@
  *   const r = useResource('App', id)
  *   r.item      the list's row (from the store, there at once: draw the header from it, the morph target)
  *   r.full      the full record once read (undefined until then); r.fault why it could not be read
+ *   r.gone      Core answered that it is not there or not theirs, and the list does not have it either: the page draws
+ *               <NotHere of={r} /> (pages/NotFound) in place of itself
  *   r.busy      what runs on it now ({ Deploy: true }), r.save(config) a partial config saved, r.refetch()
  */
 import { useContext, useEffect, useMemo, useRef, useState } from 'react';
@@ -105,9 +107,11 @@ export function useResource<T extends ResourceType>(type: T, id: string) {
     r.mutate((cur) => (cur ? { ...cur, ...next } : cur));
     return next;
   };
+  const refused = r.fault?.kind === 'notFound' || r.fault?.kind === 'forbidden';
   return {
     full,
     fault: r.fault,
+    gone: refused && !full && !item,
     loading: r.loading,
     refetch,
     mutate: r.mutate,

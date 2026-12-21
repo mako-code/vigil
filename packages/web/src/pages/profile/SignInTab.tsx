@@ -19,7 +19,7 @@ import { Columns, Section } from '../../components/page';
 import { Notice } from '../../components/Notice';
 import { t } from '../../i18n';
 import { act, Tile } from '../settings/kit';
-import { focusWanting, HowRows, Wants, type Me } from './parts';
+import { focusWanting, hasKey, HowRows, Reauth, Wants, type Me, type Proof } from './parts';
 import { Passkeys, type PasskeyRow } from './passkeys';
 import { Providers, type MyIdentities } from './providers';
 import { SignInAgain } from '../../components/SignInAgain';
@@ -184,6 +184,8 @@ function Password({ me, onChanged }: { me: Me; onChanged: () => void }) {
   const [next, setNext] = useState('');
   const [again, setAgain] = useState('');
   const [working, setWorking] = useState(false);
+  /** a first password, for an account with a code or a key: asked for one before it is set */
+  const [proving, setProving] = useState(false);
   // Change password always acts (the primary button is never disabled); a press with something
   // missing says what, under its field, and goes to the first one
   const [tried, setTried] = useState(false);
@@ -211,10 +213,14 @@ function Password({ me, onChanged }: { me: Me; onChanged: () => void }) {
       focusWanting(e.currentTarget as HTMLFormElement);
       return;
     }
+    if (!me.has_password && (me.totp_enabled || hasKey(me))) return setProving(true);
+    await send();
+  };
+  const send = async (proof: Proof = {}) => {
     setWorking(true);
     // through /auth/password: every other session ends, this one keeps going with a fresh cookie
     const r = await act(
-      () => auth.post('password', { current: current || undefined, password: next }),
+      () => auth.post('password', { ...proof, current: current || undefined, password: next }),
       me.has_password ? t('profile.passwordChanged') : t('profile.passwordSet'),
     );
     setWorking(false);
@@ -225,6 +231,7 @@ function Password({ me, onChanged }: { me: Me; onChanged: () => void }) {
       setTried(false);
       onChanged();
     }
+    return !!r;
   };
   return (
     <Section
@@ -277,6 +284,17 @@ function Password({ me, onChanged }: { me: Me; onChanged: () => void }) {
           </Button>
         </div>
       </form>
+      <Reauth
+        open={proving}
+        title={t('profile.setAPassword')}
+        body={t('profile.setPasswordProof')}
+        confirm={t('profile.setPassword')}
+        hasPassword={false}
+        hasTotp={!!me.totp_enabled}
+        hasKey={hasKey(me)}
+        onClose={() => setProving(false)}
+        onConfirm={send}
+      />
     </Section>
   );
 }

@@ -30,6 +30,7 @@ import { ALERT_GROUPS, ALERT_WORDS } from '../lib/alert-words';
 import { TextField } from '../components/ConfigForm';
 import {
   FlowMore,
+  FlowGate,
   FlowPage,
   FlowResult,
   FlowSteps,
@@ -78,6 +79,14 @@ function destination(kind: Kind, p: Params): string {
 type Answer = { ok: boolean; message: string; ms: number; status?: number; sig: string };
 
 export function NotificationChannelNew() {
+  return (
+    <FlowGate type="NotificationChannel" page={{ title: t('alerter.newNotificationChannel'), sub: t('alerter.whereAlertsGoAndWhich') }}>
+      <ChannelFlow />
+    </FlowGate>
+  );
+}
+
+function ChannelFlow() {
   const asked = useQuery().get('kind') as Kind | null;
   /** the kind the flow opens on: the one `?kind=` asks for when it is one, else Slack */
   const first: Kind = asked && ALERTER_KINDS.some((k) => k.value === asked) ? asked : 'Slack';

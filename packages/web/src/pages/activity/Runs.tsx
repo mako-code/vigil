@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useDebouncedValue } from '@/etro/hooks/use-debounced-value';
 import { Button } from '@/etro/ui/button';
 import { SearchInput } from '@/etro/ui/search-input';
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/Table';
+import { ScrollCue, Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/Table';
 import { HistoryIcon } from '@/etro/ui/icons';
 import { read } from '../../lib/api';
 import { useValue } from '../../lib/signal';
@@ -230,24 +230,28 @@ export function RunsTab({ counts }: { counts: ReturnType<typeof useDayCounts> })
             </span>
           ) : null}
         </div>
-        {/* on a phone the chips are one row that scrolls sideways, the next chip cut at the card's edge */}
-        <div
-          className="flex flex-wrap items-center gap-1.5 max-sm:-mx-4 max-sm:-my-1 max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:px-4 max-sm:py-1 max-sm:[&>*]:shrink-0"
-          role="group"
-          aria-label={t('activity.showWithTodaySCounts')}
-        >
-          <CountChip pressed={outcome === 'running'} onPress={() => setOutcome('running')} count={running}>
-            {t('activity.running')}
-          </CountChip>
-          <CountChip pressed={outcome === 'failed'} onPress={() => setOutcome('failed')} count={failedToday}>
-            {t('activity.failed')}
-          </CountChip>
-          {kinds.map(([it, n]) => (
-            <CountChip key={it} pressed={kind === it} onPress={() => setKind(it)} count={n}>
-              {kindsWord(it)}
-            </CountChip>
-          ))}
-        </div>
+        {/* on a phone the chips are one row that scrolls sideways: the edge with more wears the tables' cue */}
+        <ScrollCue box="[data-chips]" lines className="max-sm:-mx-4 max-sm:-my-1">
+          <div data-chips="" className="max-sm:overflow-x-auto">
+            <div
+              className="flex flex-wrap items-center gap-1.5 max-sm:w-max max-sm:flex-nowrap max-sm:px-4 max-sm:py-1"
+              role="group"
+              aria-label={t('activity.showWithTodaySCounts')}
+            >
+              <CountChip pressed={outcome === 'running'} onPress={() => setOutcome('running')} count={running}>
+                {t('activity.running')}
+              </CountChip>
+              <CountChip pressed={outcome === 'failed'} onPress={() => setOutcome('failed')} count={failedToday}>
+                {t('activity.failed')}
+              </CountChip>
+              {kinds.map(([it, n]) => (
+                <CountChip key={it} pressed={kind === it} onPress={() => setKind(it)} count={n}>
+                  {kindsWord(it)}
+                </CountChip>
+              ))}
+            </div>
+          </div>
+        </ScrollCue>
       </div>
       {matching.fault ? (
         <div className="p-3">

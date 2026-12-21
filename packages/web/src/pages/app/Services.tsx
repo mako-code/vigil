@@ -364,6 +364,7 @@ function Services(p: { r: Read<AppServices>; app: any; perm: Perm; canExec: bool
         app={p.app}
         services={list.map((x) => x.service)}
         service={runFor ?? undefined}
+        canType={shell}
       />
     </>
   );
@@ -678,6 +679,7 @@ export function ServiceBoard(p: { app: any; info: any; canExec: boolean; service
         app={p.app}
         services={list.map((x) => x.service)}
         service={runFor ?? undefined}
+        canType={shell}
       />
     </section>
   );

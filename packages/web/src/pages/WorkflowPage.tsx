@@ -50,6 +50,7 @@ import { Overview } from './workflow/Overview';
 import { StepsTab } from './workflow/Steps';
 import { TriggersTab } from './workflow/Triggers';
 import { lower, t } from '../i18n';
+import { NotHere } from './NotFound';
 
 const TABS = ['overview', 'steps', 'triggers', 'runs', 'settings'] as const;
 
@@ -223,6 +224,7 @@ export function WorkflowPage({ id }: { id: string }) {
     );
   else if (tab === 'settings') body = <Settings c={c} save={r.save} />;
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the header is drawn at once from the list and never replaced: a row flying into it needs it to stay */}

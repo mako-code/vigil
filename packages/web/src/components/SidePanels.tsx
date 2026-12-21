@@ -11,7 +11,7 @@
 import { useEffect, useMemo, useState, type MouseEvent, type ReactNode } from 'react';
 import { buttonVariants } from '@/etro/ui/button';
 import { cn } from '@/etro/lib/utils';
-import type { TargetType } from '@vigil/shared';
+import { alertRecordPath, type TargetType } from '@vigil/shared';
 import { openStream, type StreamHandle } from '../lib/live';
 import { A } from '../lib/router';
 import { read } from '../lib/api';
@@ -100,18 +100,21 @@ export function RowTile({ icon: I, tone, label }: { icon: Icon; tone?: 'fail' | 
   );
 }
 
-/** A row of a side list: its tile, what it is, a quiet line under it; the whole row is a link. */
+/** A row of a side list: its tile, what it is, why when there is more to say, a quiet line under it; the whole row is a link. */
 export function SideRow({
   href,
   lead,
   over,
   title,
+  body,
   line,
 }: {
   href: string;
   lead: ReactNode;
   over?: ReactNode;
   title: ReactNode;
+  /** why, in full */
+  body?: ReactNode;
   line?: ReactNode;
 }) {
   return (
@@ -120,6 +123,7 @@ export function SideRow({
       <span className="grid min-w-0 flex-1 gap-0.5">
         {over ? <span className="text-meta text-muted-foreground">{over}</span> : null}
         <span className="break-words text-foreground">{title}</span>
+        {body ? <span className="text-pretty wrap-anywhere text-muted-foreground">{body}</span> : null}
         {line ? <span className="break-words text-meta text-muted-foreground">{line}</span> : null}
       </span>
     </A>
@@ -128,14 +132,15 @@ export function SideRow({
 
 /**
  * One open alert as a row, in the words and icon every alert row has: its type's icon on a tile in its level's tone,
- * what happened, then where and for how long; a press opens the alerts. `over`: a line over it (an alert of something
+ * what happened, the alert's own words of why, then where and for how long; a press opens that alert. `over`: a line over it (an alert of something
  * else that matters here: "On its server"); `here`: the alert is on the page's own thing, so its name is not said again.
  */
 export function AlertRow({ alert: a, over, here }: { alert: any; over?: string; here?: boolean }) {
   useValue(tick);
+  const said = alertSaid(a, (x) => ALERT_WORDS[x]);
   return (
     <SideRow
-      href="/alerts"
+      href={alertRecordPath(a)}
       lead={
         <RowTile
           icon={alertIcon(a.type, a.target?.type)}
@@ -144,7 +149,8 @@ export function AlertRow({ alert: a, over, here }: { alert: any; over?: string; 
         />
       }
       over={over}
-      title={alertSaid(a, (x) => ALERT_WORDS[x]).title}
+      title={said.title}
+      body={said.body}
       line={[here ? '' : a.target_name, a.ts ? span(now() - a.ts) : ''].filter(Boolean).join(' · ')}
     />
   );
