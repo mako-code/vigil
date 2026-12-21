@@ -13,6 +13,7 @@ import { read, setExecutionGate, write } from '../api.ts';
 import {
   activeBreakGlass,
   breakGlassOf,
+  ownBreakGlass,
   checkBreakGlass,
   checkPolicy,
   decide,
@@ -134,7 +135,7 @@ export function registerApprovals() {
   // a protected environment's change waits, unless whoever makes it has a break-glass window open
   setSecretChangeGate(({ env, user, items }) => {
     if (!env.protected) return 'apply';
-    const bg = breakGlassOf(user);
+    const bg = ownBreakGlass(user);
     if (!bg) return 'pending';
     noteBypass(bg, user, { type: 'SecretEnvironment', id: env.id, name: env.name }, 'SetSecrets', {
       names: items.map((i) => secretKey(i.path, i.name)),

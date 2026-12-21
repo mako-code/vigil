@@ -176,7 +176,7 @@ export class Interpolator {
             return null;
           }
         }
-        if (top) this.used.set(ref, { secret_id: '', env_id: '', digest: '', source: 'core' });
+        this.used.set(top ? ref : secretKey('/', ref), { secret_id: '', env_id: '', digest: '', source: 'core' });
         return { value: own, is_secret: true, secrets: own ? [own] : [] };
       }
       const given = this.overlay?.get(ref);

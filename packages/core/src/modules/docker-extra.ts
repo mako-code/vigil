@@ -12,7 +12,16 @@
  *
  * BrowseVolume, ReadVolumeFile, InspectNetwork and CountContainers live in servers.ts.
  */
-import type { ContainerListItem, ContainerStats, FleetContainer, FleetContainerStats, Resource, User, VolumeListItem } from '@vigil/shared';
+import type {
+  ContainerListItem,
+  ContainerStats,
+  FleetContainer,
+  FleetContainerStats,
+  Resource,
+  ResourceType,
+  User,
+  VolumeListItem,
+} from '@vigil/shared';
 import { read } from '../api.ts';
 import { agent, connectionSummary, dockerOff, isConnected } from '../agents.ts';
 import { containersOn } from '../monitor.ts';
@@ -32,6 +41,10 @@ function serverFor(p: Record<string, unknown>, user: User, specific?: 'Inspect' 
   require_(user, { type: 'Server', id: s.id }, 'View', specific);
   return s;
 }
+
+/** The resource something belongs to, for someone who may see that resource. */
+const ownerFor = <T extends { type: string; id: string }>(user: User, o: T | undefined): T | undefined =>
+  o && can(user, { type: o.type as ResourceType, id: o.id }, 'View') ? o : undefined;
 
 /** Connected servers the person may read, optionally only those named. */
 function readableServers(user: User, only?: string[]): Resource<'Server'>[] {
@@ -253,7 +266,7 @@ export function registerDockerExtra() {
     for (const s of allResources('Server')) {
       if (only && !only.has(s.id)) continue;
       if (!can(ctx.user, { type: 'Server', id: s.id }, 'View')) continue;
-      rows.push(...portsOf(s, containersOn(s.id)));
+      rows.push(...portsOf(s, containersOn(s.id)).map((r) => ({ ...r, owner: ownerFor(ctx.user, r.owner) })));
     }
     // a swarm publishes its services' ports on every node of the routing mesh: listed when one of its servers is asked for
     for (const sw of allResources('Swarm')) {
@@ -323,7 +336,7 @@ export function registerDockerExtra() {
       volume: v ?? null,
       containers: users.map((u) => {
         const item = cs.find((x) => x.id === u.id || x.name === u.name);
-        return { ...u, owner: item ? ownerOn(item, s.id) : undefined };
+        return { ...u, owner: ownerFor(ctx.user, item && ownerOn(item, s.id)) };
       }),
     };
   });
