@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // .github/workflows/ci.yml, run on this machine: every job's steps in the same order with the same commands, against a
-// clean checkout of one commit.
+// clean checkout of one commit. The native AMD64 gate requires a disposable GitHub host and is reported as skipped.
 //
 //   npm run ci                          every job (checks, suite, go, images) on HEAD
 //   npm run ci -- --job suite           one job (checks | suite | go | images; the flag can repeat)
@@ -88,6 +88,9 @@ const KNOWN = {
   images: [
     { uses: 'actions/checkout', do: 'worktree' },
     { uses: 'docker/setup-buildx-action', do: 'none' },
+    // The shipped Compose file binds the host Docker socket and /var/lib/vigil on a fresh GitHub VM.
+    { uses: 'sigstore/cosign-installer', do: 'github-only' },
+    { run: 'bash scripts/verify-install.sh vigil-core:ci 0.0.0-ci', do: 'github-only' },
     // built in the dind (load: its own image store), tagged with this run's names; no GitHub cache here
     {
       uses: 'docker/build-push-action',
@@ -308,9 +311,9 @@ const main = async () => {
       const cond = s.if.replace(/^\$\{\{\s*|\s*\}\}$/g, '').trim();
       const wanted = cond === 'failure()' ? failed : cond === 'always()' ? true : !failed;
       const command = s.do === 'verbatim' ? s.run.trim() : s.do; // a keyword (worktree, node, npm-ci, none) or a script
-      if (!wanted) {
+      if (!wanted || s.do === 'github-only') {
         rows.push({ job: job.name, label: s.label, command, result: 'skipped', ms: 0 });
-        if (cond !== 'failure()') console.log(`- ${job.name} › ${s.label}  skipped`);
+        if (cond !== 'failure()') console.log(`- ${job.name} › ${s.label}  skipped${s.do === 'github-only' ? ' (GitHub only)' : ''}`);
         continue;
       }
       const logFile = join(logs, `${id}-${String(n + 1).padStart(2, '0')}.log`);
@@ -375,6 +378,7 @@ const main = async () => {
     node: `Node ${process.versions.node} (ci.yml: ${wfEnv.NODE_VERSION})`,
     go: 'the Go toolchain (agent/go.mod)',
     none: "the dind's own builder",
+    'github-only': 'requires a disposable GitHub AMD64 runner',
     'npm-ci': 'npm ci --no-audit --no-fund',
   };
   const md = [
@@ -383,7 +387,7 @@ const main = async () => {
     `- Commit: \`${wt.sha}\` ${subject}`,
     `- Run: ${started.toISOString()} on ${process.platform}/${process.arch}, Node ${process.versions.node}, Docker for the suite and images: \`${DIND}\``,
     `- Jobs: ${want.map((id) => jobs[id].name).join('; ')}`,
-    `- Result: **${fails.length ? `${fails.length} step${fails.length > 1 ? 's' : ''} failed` : 'every step passed'}** in ${secs(total)}`,
+    `- Result: **${fails.length ? `${fails.length} step${fails.length > 1 ? 's' : ''} failed` : 'all local steps passed'}** in ${secs(total)}`,
     ...(testSummary ? [`- Tests reported ${testSummary}`] : []),
     `- Full output of every step: \`${logs}\``,
     '',
@@ -417,7 +421,9 @@ const main = async () => {
   mkdirSync(join(ROOT, '.reports/ci'), { recursive: true });
   const report = join(ROOT, '.reports/ci', `${wt.short}.md`);
   writeFileSync(report, md);
-  console.log(`ci: ${fails.length ? `${fails.length} failed` : 'all passed'} in ${secs(total)}; report ${report.replace(ROOT + '/', '')}`);
+  console.log(
+    `ci: ${fails.length ? `${fails.length} failed` : 'all local steps passed'} in ${secs(total)}; report ${report.replace(ROOT + '/', '')}`,
+  );
   process.exit(fails.length ? 1 : 0);
 };
 
