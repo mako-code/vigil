@@ -722,12 +722,14 @@ export function planKomodo(s: KomodoSnapshot, v: VigilView): Plan {
     for (const st of stagesOf(k)) {
       let kept = false;
       for (const e of executionsOf(st)) {
-        if (str(e?.execution?.type) === 'None') continue;
-        const m = mapExecution(s, e?.execution ?? {}, undefined);
-        if (m.skip) warnings.push(m.skip);
+        // The preview only needs the call kind. Resolving each target here scans entire resource lists for unused params.
+        const type = str(e?.execution?.type, 100);
+        if (type === 'None') continue;
+        const mapping = executionMapping(type);
+        if ('skip' in mapping) warnings.push(mapping.skip);
         else {
           kept = true;
-          if (m.pattern) warnings.push({ code: 'callPattern', params: { call: str(e?.execution?.type, 100) } });
+          if (type.startsWith('Batch')) warnings.push({ code: 'callPattern', params: { call: type } });
         }
       }
       if (kept) stagesKept++;
@@ -1228,14 +1230,19 @@ export const EXECUTION_MAP: Record<string, CallMap | null> = {
   RemoveSwarmSecrets: null,
 };
 
+function executionMapping(type: string): CallMap | { skip: ImportWarning } {
+  const mapped = Object.hasOwn(EXECUTION_MAP, type) ? EXECUTION_MAP[type] : undefined;
+  return mapped ?? { skip: { code: 'callNotMapped', params: { call: type || '?' } } };
+}
+
 /**
  * One Komodo execution as a Vigil call step's call and params, or why it is left out. `r` undefined: planning (the
  * targets are assumed to come over; only calls with no counterpart are said). Pure.
  */
 export function mapExecution(s: KomodoSnapshot, e: { type?: unknown; params?: any }, r: Resolver | undefined): Mapped {
   const type = str(e?.type, 100);
-  const m = Object.hasOwn(EXECUTION_MAP, type) ? EXECUTION_MAP[type] : undefined;
-  if (!m) return { skip: { code: 'callNotMapped', params: { call: type || '?' } } };
+  const m = executionMapping(type);
+  if ('skip' in m) return m;
   const p = (e.params && typeof e.params === 'object' ? e.params : {}) as Record<string, unknown>;
   const params: Record<string, unknown> = { ...(m.extra ?? {}) };
   for (const f of m.pass ?? []) {
