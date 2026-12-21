@@ -328,7 +328,7 @@ const safe = (t) =>
     .split(/(`[^`]*`)/)
     .map((part, i) => (i % 2 ? part : part.replace(/</g, '&lt;').replace(/>/g, '&gt;')))
     .join('');
-const cell = (t) => safe(t).replace(/\|/g, '\\|').replace(/\n+/g, ' ');
+const cell = (t) => safe(t).replaceAll('\\', '\\\\').replaceAll('|', '\\|').replace(/\n+/g, ' ');
 
 /**
  * What a call answers, in a few words, from its OpenAPI 200 schema (openapi.ts): a named type as itself (`Update`,
@@ -608,7 +608,7 @@ export function genCli() {
     '',
     '| Command | |',
     '|---|---|',
-    ...cmds.map((c) => `| [\`${c.usage.replace(/\|/g, '\\|')}\`](#${heads.get(c).anchor}) | ${cell(c.text)} |`),
+    ...cmds.map((c) => `| [\`${c.usage.replaceAll('\\', '\\\\').replaceAll('|', '\\|')}\`](#${heads.get(c).anchor}) | ${cell(c.text)} |`),
     '',
   ];
   for (const c of cmds) {

@@ -20,6 +20,7 @@
  *       access: Operate                   # View: read them and their runs; Operate: also deploy them
  *       values: { names: [MIGRATION_TOKEN] }   # values it may hand a deploy, sealed; this deploy only unless `store`
  */
+import { trimTrailing } from './trim.ts';
 import { z } from 'zod';
 import { refMatches, refPatternProblem } from './deploy-safety.ts';
 import { matchesPattern, patternProblem } from './text.ts';
@@ -158,7 +159,7 @@ const str = (x: unknown): string =>
 
 /** The issuer address a rule's tokens carry: its own (no trailing slash), or the CI system's public one. */
 export function ciIssuerUrl(issuer: CiIssuer, issuer_url: string | undefined): string {
-  const own = (issuer_url ?? '').trim().replace(/\/+$/, '');
+  const own = trimTrailing((issuer_url ?? '').trim(), '/');
   return own || CI_ISSUER_URL[issuer];
 }
 /** Where an issuer publishes its signing keys. */

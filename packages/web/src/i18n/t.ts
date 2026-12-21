@@ -83,7 +83,9 @@ export function addWords(m: Messages) {
 const loading = new Map<string, Promise<void>>();
 function loadArea(l: Locale, area: string): Promise<void> {
   if (here[l].has(area)) return Promise.resolve();
-  const load = l === 'en' ? EN_AREAS[area] : OTHER_AREAS[l][area];
+  const loaders = l === 'en' ? EN_AREAS : OTHER_AREAS[l];
+  if (!Object.hasOwn(loaders, area)) return Promise.resolve();
+  const load = loaders[area];
   if (!load) return Promise.resolve();
   const k = `${l}:${area}`;
   let p = loading.get(k);

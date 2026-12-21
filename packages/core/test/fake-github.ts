@@ -25,7 +25,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { spawn, execFileSync } from 'node:child_process';
-import { createHmac, createPublicKey, generateKeyPairSync, randomBytes, randomUUID, verify, type KeyObject } from 'node:crypto';
+import { createHmac, createPublicKey, generateKeyPairSync, randomBytes, randomInt, randomUUID, verify, type KeyObject } from 'node:crypto';
 import { exportJWK, SignJWT, type JWK } from 'jose';
 import { openSealedBox, sealedBoxKeyPair } from '@vigil/shared/node/sealed-box';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
@@ -65,7 +65,7 @@ interface Token {
 const b64uJson = (s: string) => JSON.parse(Buffer.from(s, 'base64url').toString('utf8'));
 const alnum = (n: number) => {
   const abc = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
-  return [...randomBytes(n)].map((b) => abc[b % abc.length]).join('');
+  return Array.from({ length: n }, () => abc[randomInt(abc.length)]).join('');
 };
 
 export class FakeGithub {

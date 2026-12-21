@@ -179,7 +179,7 @@ for (const [at, shippedIn] of parts) {
     body = texts.map((t) => t.body).join('\n\n');
   } else if (STANDARD[entry.license]) {
     const pkg = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
-    const author = typeof pkg.author === 'string' ? pkg.author.replace(/\s*<[^>]*>/, '') : pkg.author?.name;
+    const author = typeof pkg.author === 'string' ? pkg.author.split('<', 1)[0].trimEnd() : pkg.author?.name;
     notices = author ? [`Copyright (c) ${author}`] : [];
     body = STANDARD[entry.license];
   } else fail(`${name}@${entry.version} has no licence file and no standard text for "${entry.license}" here`);

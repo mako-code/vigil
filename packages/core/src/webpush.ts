@@ -7,6 +7,7 @@
  * Why no package: the whole of it is an ECDH, two HKDFs, one AES-GCM and one ECDSA signature, all in node:crypto;
  * a package would bring its own HTTP client and key handling for the 120 lines below.
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import {
   createCipheriv,
   createDecipheriv,
@@ -22,7 +23,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const b64u = (b: Uint8Array) => Buffer.from(b).toString('base64url');
-export const fromB64u = (s: string) => Buffer.from(s.replace(/=+$/, ''), 'base64url');
+export const fromB64u = (s: string) => Buffer.from(trimTrailing(s, '='), 'base64url');
 
 /** A browser's subscription, as PushSubscription.toJSON() gives it. */
 export interface PushTarget {

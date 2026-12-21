@@ -175,7 +175,9 @@ export class VigilClient {
   private wsImpl?: VigilClientOptions['WebSocket'];
 
   constructor(o: VigilClientOptions) {
-    this.url = o.url.replace(/\/+$/, '');
+    let end = o.url.length;
+    while (end && o.url[end - 1] === '/') end--;
+    this.url = o.url.slice(0, end);
     this.key = o.key;
     this.secret = o.secret;
     this.extra = o.headers ?? {};

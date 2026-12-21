@@ -2,6 +2,7 @@
  * Text helpers both ends need: `${{ secrets.NAME }}` interpolation with secret redaction, KEY=value env parsing,
  * line lists, command joining, and name matching for batch executions (wildcards and \\regex\\).
  */
+import { trimTrailing } from './trim.ts';
 import { linearRegex, type LinearRegex } from './linear-regex.ts';
 
 export interface Interpolated {
@@ -21,7 +22,7 @@ export interface Interpolated {
  * secrets match it too. `$${{ … }}` is compose's escaped `$`: text, never a reference.
  */
 const VAR =
-  /(?<!\$)\$\{\{\s*secrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\[\s*(['"])((?:\/[A-Za-z0-9_.-]+)*\/?[A-Za-z_][A-Za-z0-9_.-]*)\2\s*\])\s*\}\}/g;
+  /(?<!\$)\$\{\{\s*secrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\[\s*(['"])((?:\/(?:[A-Za-z0-9_.-]+\/)*)?[A-Za-z_][A-Za-z0-9_.-]*)\2\s*\])\s*\}\}/g;
 /** Where a command wrapper puts the compose command: `sops exec-env .env.enc '${{ command }}'` (never a secret). */
 export const WRAPPER_COMMAND = '${{ command }}';
 /** What every reference starts with: text without it holds none (a quick test before the regex). */
@@ -258,7 +259,7 @@ export function parseEnv(text: string): { key: string; value: string }[] {
     if (at <= 0) continue;
     const key = line.slice(0, at).trim();
     let value = line.slice(at + (at === colon ? 2 : 1)).trim();
-    const hash = value.search(/\s+#/);
+    const hash = value.search(/\s#/);
     if (hash > 0 && !/^["']/.test(value)) value = value.slice(0, hash).trim();
     out.push({ key, value });
   }
@@ -379,11 +380,13 @@ export function resourceNameProblem(_type: string, name: string): string {
 /** A safe name for folders, compose projects and container names. */
 export function slugify(name: string): string {
   return (
-    name
-      .toLowerCase()
-      .replace(/[^a-z0-9_.-]+/g, '-')
-      .replace(/^-+|-+$/g, '')
-      .slice(0, 63) || 'unnamed'
+    trimTrailing(
+      name
+        .toLowerCase()
+        .replace(/[^a-z0-9_.-]+/g, '-')
+        .replace(/^-+/, ''),
+      '-',
+    ).slice(0, 63) || 'unnamed'
   );
 }
 
@@ -662,7 +665,7 @@ export function reachWords(error: unknown, locale: 'en' | 'de' = 'en'): string {
         .replace('{mine}', mine!) + (todo!.startsWith('upgrade this agent') ? w.agent : w.core)
     );
   }
-  const at = e.match(/\s((?:\[[^\]]+\]|[\w.-]+):\d+)\b/)?.[1] ?? e.match(/(?:\[[^\]]+\]|[\w.-]+):\d+/)?.[0];
+  const at = e.match(/\s((?:\[[^\[\]]+\]|[\w.-]+):\d+)\b/)?.[1] ?? e.match(/(?:\[[^\[\]]+\]|(?<![\w.-])[\w.-]+):\d+/)?.[0];
   const where = at ? w.at.replace('{where}', at) : '';
   const say = (s: string) => s.replace('{at}', where).replace('{where}', at ?? '');
   if (/ECONNREFUSED/.test(e)) return locale === 'de' && !at ? 'Nichts antwortet' : say(w.refused);
@@ -670,7 +673,7 @@ export function reachWords(error: unknown, locale: 'en' | 'de' = 'en'): string {
   if (/EHOSTUNREACH|ENETUNREACH/.test(e)) return say(w.unreach);
   if (/ENOTFOUND|EAI_AGAIN/.test(e)) {
     // a name nobody could look up: say which
-    const host = e.match(/(?:ENOTFOUND|EAI_AGAIN)\s+(\[[^\]]+\]|[\w.-]+)/)?.[1];
+    const host = e.match(/(?:ENOTFOUND|EAI_AGAIN)\s+(\[[^\[\]]+\]|[\w.-]+)/)?.[1];
     return host ? w.noAddressFor.replace('{host}', host) : w.noAddress;
   }
   if (/ECONNRESET|EPIPE|socket hang up/i.test(e)) return say(w.cut);
@@ -696,7 +699,7 @@ export function plainError(text: string | undefined, locale: 'en' | 'de' = 'en')
  */
 export function plainErrorsIn(text: string | undefined, locale: 'en' | 'de' = 'en'): string {
   return String(text ?? '').replace(
-    /(?:connect\s+|getaddrinfo\s+)?\b(E[A-Z_]{4,})\b(?:\s+(?:\[[^\]]+\]|[\w.-]+:\d+|[\w-]+(?:\.[\w-]+)+))?/g,
+    /(?:connect\s+|getaddrinfo\s+)?\b(E[A-Z_]{4,})\b(?:\s+(?:\[[^\[\]]+\]|[\w.-]+:\d+|[\w-]+(?:\.[\w-]+)+))?/g,
     (m, _code, at: number) => {
       const w = reachWords(m, locale);
       if (!w || w === m.replace(/^connect\s+/, '')) return m;

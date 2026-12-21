@@ -9,6 +9,7 @@
  * Also the exports (ExportAllResources, ExportResources) and the plan of files someone sends (PlanBlueprintFiles,
  * what `vigil plan` and the blueprint-plan GitHub Action ask).
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve as resolvePath } from 'node:path';
 import { isMap, isScalar, isSeq, type Document, type Pair } from 'yaml';
@@ -604,7 +605,7 @@ function exportDocs(user: User, o: ExportOptions & { secrets?: boolean }): Expor
   }
   return docs;
 }
-const schemaUrl = () => core.config.public_url.replace(/\/+$/, '');
+const schemaUrl = () => trimTrailing(core.config.public_url, '/');
 /** A role's document with what it says by default left out. */
 function roleDoc(r: { kind: 'Role'; name: string; config: Obj }): Obj {
   const c = r.config as {

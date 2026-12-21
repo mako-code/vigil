@@ -249,7 +249,7 @@ const list = (xs: string[]) => (xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1
 /** a tag a pattern would take, for the sentence: `v*` → v1.2.3 */
 export function exampleTag(p: string): string {
   if (!isPattern(p)) return p;
-  const prefix = p.replace(/[*?[].*$/, '');
+  const prefix = p.split(/[*?[]/, 1)[0]!;
   return /^v$/i.test(prefix) || prefix === '' ? `${prefix || 'v'}1.2.3` : `${prefix}1.2.3`;
 }
 

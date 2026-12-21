@@ -164,6 +164,10 @@ test('batch patterns run in linear time, and a regex means what RegExp says it m
     const ms = performance.now() - t0;
     assert.ok(ms < 50, `${p} took ${Math.round(ms)} ms`);
   }
+  // Check nested repetition without feeding it to the backtracking engine.
+  const nested = linearRegex('^(a*)*b$');
+  assert.equal(nested.test('a'.repeat(1024)), false);
+  assert.equal(nested.test('aaab'), true);
   // against RegExp itself, on what people write (a comma separates patterns, so none has one)
   const pats = [
     '^web-.*$',
@@ -186,7 +190,7 @@ test('batch patterns run in linear time, and a regex means what RegExp says it m
     '^[^]$',
     'a{',
     '^(a|)b$',
-    '^(a*)*b$',
+
     '\\x41',
     '[\\d-z]',
     '[a-]',

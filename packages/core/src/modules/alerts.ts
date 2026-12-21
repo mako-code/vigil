@@ -16,6 +16,7 @@
  * Browser (Web Push to the browsers people turn it on in: browser-push.ts).
  * A Custom alerter may carry a body template: JSON with {{field}} placeholders (renderAlertTemplate), checked on save.
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import { alertAudienceAllows, hasAlertAudience } from '../alert-audience.ts';
 import { activeBreakGlass } from '../approvals.ts';
 import type {
@@ -498,7 +499,7 @@ const sentence = (s: unknown) => {
 };
 
 function linkFor(alert: Alert): string {
-  return core.config.public_url.replace(/\/+$/, '') + alertPath(alert);
+  return trimTrailing(core.config.public_url, '/') + alertPath(alert);
 }
 
 /**

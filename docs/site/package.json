@@ -13,6 +13,7 @@
     "check": "node scripts/check.mjs"
   },
   "devDependencies": {
+    "parse5": "8.1.1",
     "vitepress": "1.6.4"
   }
 }

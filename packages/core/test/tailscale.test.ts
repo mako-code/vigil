@@ -61,7 +61,7 @@ while true; do sleep 0.05; done
   try {
     assert.deepEqual(await status(core), { state: 'ready', url: 'https://vigil.test.ts.net:9443' });
     assert.equal(readFileSync(join(dir, 'args'), 'utf8').trim(), 'serve --https=9443 ' + core.url);
-    assert.ok(!core.output().includes('login.example.org'));
+    assert.doesNotMatch(core.output(), /login\.example\.org/i);
     const other = await core.as('reader', 'reader-password-1');
     assert.equal((await other.read('GetCoreInfo')).tailscale, undefined);
     // Serve reaches Core from 127.0.0.1. With no VIGIL_TRUSTED_PROXIES, Core still reads each client's

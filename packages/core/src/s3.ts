@@ -7,6 +7,7 @@
  * never followed (a body is never sent on to another address). Bodies are signed by their hash. Errors say what S3 said,
  * never the keys.
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
 import net from 'node:net';
@@ -18,7 +19,7 @@ import { PassedOn } from './passed-on.ts';
 
 export type S3Settings = VolumeBackupS3;
 
-const s3Endpoint = (c: S3Settings) => (c.endpoint || `https://s3.${c.region || 'us-east-1'}.amazonaws.com`).replace(/\/+$/, '');
+const s3Endpoint = (c: S3Settings) => trimTrailing(c.endpoint || `https://s3.${c.region || 'us-east-1'}.amazonaws.com`, '/');
 
 /** What is wrong with S3 settings, in words, or undefined. Pure. */
 export function s3Problem(c: Partial<S3Settings> | null | undefined): string | undefined {

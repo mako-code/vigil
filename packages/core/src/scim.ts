@@ -20,6 +20,7 @@
  *
  * Every change is a `scim.*` event in the audit log with the connection as its actor.
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import { Hono, type Context } from 'hono';
 import { createHash, randomBytes } from 'node:crypto';
 import type { ResourceTarget, ScimConnection, User } from '@vigil/shared';
@@ -83,7 +84,7 @@ const rowToConnection = (r: ConnectionRow): ScimConnection => ({
   users: managedCount(r.id),
   manage_all: !!r.manage_all,
 });
-const scimBaseUrl = () => `${core.config.public_url.replace(/\/+$/, '')}/scim/v2`;
+const scimBaseUrl = () => `${trimTrailing(core.config.public_url, '/')}/scim/v2`;
 
 export function registerScim() {
   read(
@@ -494,7 +495,7 @@ function httpToScim(e: unknown): ScimError {
 // ------------------------------------------------------------------ discovery
 const SERVICE_PROVIDER_CONFIG = () => ({
   schemas: ['urn:ietf:params:scim:schemas:core:2.0:ServiceProviderConfig'],
-  documentationUri: `${core.config.public_url.replace(/\/+$/, '')}/docs/security/scim`,
+  documentationUri: `${trimTrailing(core.config.public_url, '/')}/docs/security/scim`,
   patch: { supported: true },
   bulk: { supported: false, maxOperations: 0, maxPayloadSize: 0 },
   filter: { supported: true, maxResults: PAGE_MAX },

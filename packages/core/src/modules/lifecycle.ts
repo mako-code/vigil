@@ -10,6 +10,7 @@
  *
  * DeactivateUser, ReactivateUser and DeleteUser are with the other user calls (users-admin.ts).
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import type { ResourceTarget } from '@vigil/shared';
 import { read, write } from '../api.ts';
 import { audit } from '../audit.ts';
@@ -41,7 +42,7 @@ export function registerLifecycle() {
         `Invited ${invitation.username}${invitation.admin ? ' as an admin' : ''}: the link works once, until ${new Date(invitation.expires_at).toISOString()}`,
       );
       // the link is shown this once: Core keeps only the token's hash
-      return { invitation, token, link: `${core.config.public_url.replace(/\/+$/, '')}/invite/${token}` };
+      return { invitation, token, link: `${trimTrailing(core.config.public_url, '/')}/invite/${token}` };
     },
     {
       summary:

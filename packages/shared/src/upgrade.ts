@@ -156,7 +156,7 @@ export function composeOf(labels: Record<string, string> | null | undefined): Up
 
 /** A channel read's failure in Vigil's own terms (the registry's words stay beside it as a detail). */
 export function channelErrorCode(message: string): 'private' | 'unreachable' | 'other' {
-  if (/gave no token for .*\((401|403)\)|asks for a login|\b(401|403)\b/.test(message)) return 'private';
+  if (/asks for a login|\b(401|403)\b/.test(message)) return 'private';
   if (/could not reach|timed? ?out|ENOTFOUND|ECONNREFUSED|EAI_AGAIN|did not answer/i.test(message)) return 'unreachable';
   return 'other';
 }

@@ -43,7 +43,7 @@ type Frame =
   | { kind: 'hd'; delim: string; tabs: boolean };
 
 const REF_AT =
-  /\$\{\{\s*secrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\[\s*(['"])((?:\/[A-Za-z0-9_.-]+)*\/?[A-Za-z_][A-Za-z0-9_.-]*)\2\s*\])\s*\}\}/y;
+  /\$\{\{\s*secrets\s*(?:\.\s*([A-Za-z_][A-Za-z0-9_]*)|\[\s*(['"])((?:\/(?:[A-Za-z0-9_.-]+\/)*)?[A-Za-z_][A-Za-z0-9_.-]*)\2\s*\])\s*\}\}/y;
 
 const inArithmetic = (ref: string) =>
   `${secretRef(ref)} stands inside arithmetic ($(( )), (( )) or $[ ]), where a shell evaluates what a variable holds: take the value into a variable first (N=${secretRef(ref)}) and check it is a number before the arithmetic`;
@@ -64,6 +64,7 @@ export function commandSecrets(script: string): CommandSecrets {
     const base = secretEnvName(ref);
     n = base;
     for (let k = 2; taken.has(n); k++) n = `${base}_${k}`;
+    if (!SECRET_ENV_NAME.test(n)) throw new Error('Invalid secret environment name');
     taken.add(n);
     names.set(ref, n);
     return n;

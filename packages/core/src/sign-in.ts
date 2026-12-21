@@ -17,6 +17,7 @@
  * follow the provider to another address unless it is typed again (as a directory's bind password: an admin who may
  * not see secrets must not read it by pointing the token address at a server of their own).
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import type {
   FirstSignIn,
@@ -156,7 +157,7 @@ export function needProvider(id: unknown): StoredProvider {
 }
 
 /** The address a provider sends people back to: one per provider, registered there exactly. */
-export const redirectUri = (id: string) => `${core.config.public_url.replace(/\/+$/, '')}/auth/sso/${id}/callback`;
+export const redirectUri = (id: string) => `${trimTrailing(core.config.public_url, '/')}/auth/sso/${id}/callback`;
 
 const identityCount = (id: string) =>
   core.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM sign_in_identities WHERE provider_id = ?', id)?.n ?? 0;

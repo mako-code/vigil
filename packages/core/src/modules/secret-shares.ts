@@ -12,6 +12,7 @@
  *                       page and burns nothing.
  *   RevokeSecretShare · ListSecretShares
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import type { ResourceTarget, User } from '@vigil/shared';
@@ -385,7 +386,7 @@ export function registerSecretShares() {
         path,
         expires_at,
         require_sign_in,
-        ...(key ? { key, url: `${core.config.public_url.replace(/\/+$/, '')}${path}#${key}` } : {}),
+        ...(key ? { key, url: `${trimTrailing(core.config.public_url, '/')}${path}#${key}` } : {}),
       };
     },
     {

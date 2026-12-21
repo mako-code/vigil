@@ -9,6 +9,7 @@
  *
  * No reference names an environment: which one a resource reads is its own setting, checked when it is saved.
  */
+import { trimTrailing } from './trim.ts';
 
 /** A secret's name: what `${{ secrets.NAME }}` always took. */
 export const SECRET_NAME = /^[A-Za-z_][A-Za-z0-9_.-]*$/;
@@ -33,7 +34,7 @@ export function secretPathProblem(path: unknown): string | undefined {
 
 /** A folder as it is kept: `/` or `/a/b`. `''` and undefined are the root. Throws on one that is not a folder. */
 export function normSecretPath(path: unknown): string {
-  const p = path === undefined || path === null || path === '' ? '/' : String(path).trim().replace(/\/+$/, '') || '/';
+  const p = path === undefined || path === null || path === '' ? '/' : trimTrailing(String(path).trim(), '/') || '/';
   const problem = secretPathProblem(p);
   if (problem) throw new Error(problem);
   return p;

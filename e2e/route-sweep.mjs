@@ -405,7 +405,7 @@ const md = [
         '|---|---|---|',
         ...report.routes
           .filter((r) => r.status !== 'rendered')
-          .map((r) => `| \`${r.pattern}\` | ${r.status} | ${(r.why ?? '').replace(/\|/g, '\\|')} |`),
+          .map((r) => `| \`${r.pattern}\` | ${r.status} | ${(r.why ?? '').replaceAll('\\', '\\\\').replaceAll('|', '\\|')} |`),
         '',
       ]
     : []),
@@ -421,7 +421,7 @@ const md = [
         '|---|---|---|---|---|',
         ...s.cut_text.map(
           (c) =>
-            `| \`${c.path}\`${c.tab ? ` › ${c.tab}` : ''} | ${c.kind === 'scroll' ? `scrolls sideways, ${c.px}px more` : `cut ${c.axis} by ${c.px}px`} | ${c.text.replace(/\|/g, '\\|')} | \`${c.where}\` | \`${c.by}\` |`,
+            `| \`${c.path}\`${c.tab ? ` › ${c.tab}` : ''} | ${c.kind === 'scroll' ? `scrolls sideways, ${c.px}px more` : `cut ${c.axis} by ${c.px}px`} | ${c.text.replaceAll('\\', '\\\\').replaceAll('|', '\\|')} | \`${c.where}\` | \`${c.by}\` |`,
         ),
         '',
       ]

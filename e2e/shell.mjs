@@ -151,7 +151,7 @@ for (const [lang, theme] of [
   const credit = page.locator('[data-slot=popover-content] a[data-slot=built-with-etro]');
   check(
     (await credit.count()) === 1 &&
-      (await credit.getAttribute('href'))?.startsWith('https://etro.mako-code.dev') &&
+      (await credit.getAttribute('href')) === 'https://etro.mako-code.dev' &&
       /Built with Etro/.test(await credit.innerText()),
     `${lang}: the Built with Etro credit at the foot of the account menu`,
   );

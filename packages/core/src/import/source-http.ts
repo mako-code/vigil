@@ -65,6 +65,7 @@ export function sourceAddress(raw: unknown, fingerprint?: unknown): SourceAddres
     throw new SourceError('address', 'the address carries a username or password: give the key in its own fields');
   if (url.search || url.hash) throw new SourceError('address', 'the address carries a query or a fragment');
   const fp = typeof fingerprint === 'string' && fingerprint.trim() ? normFingerprint(fingerprint) : undefined;
+  if (fp && url.protocol !== 'https:') throw new SourceError('address', 'a certificate fingerprint requires HTTPS');
   return { url, fingerprint: fp };
 }
 
@@ -222,8 +223,8 @@ function connect(
       sock.once('error', () => fail(new SourceError('unreachable', `nothing answers at port ${port}`)));
       return;
     }
-    // the handshake is checked here, so Node checks nothing on its own: a certificate that verifies is taken; one that
-    // does not, only when the person confirmed its fingerprint
+    // Inspect even untrusted certificates so the user can confirm one. Never release the socket
+    // before matching an explicit pin, or (without a pin) verifying both chain and identity.
     const s = tls.connect(
       { host: target.address, port, servername: t.servername, rejectUnauthorized: false, ALPNProtocols: ['http/1.1'] },
       () => {
@@ -231,8 +232,8 @@ function connect(
         const fp = String(cert?.fingerprint256 ?? '').toUpperCase();
         if (!fp) return fail(new SourceError('certificate', 'the source showed no certificate'));
         // a verified chain still has to be for the name that was typed (rejectUnauthorized: false skips that check too)
-        const nameProblem = s.authorized && t.servername ? tls.checkServerIdentity(t.servername, cert) : undefined;
-        if (s.authorized && !nameProblem) return ok(s);
+        const nameProblem = s.authorized ? tls.checkServerIdentity(t.servername ?? target.address, cert) : undefined;
+        if (!t.fingerprint && s.authorized && !nameProblem) return ok(s);
         if (t.fingerprint && t.fingerprint === fp) return ok(s);
         const why = nameProblem ? 'it is for another name' : String(s.authorizationError ?? 'not signed by a known authority');
         const subject = String((cert.subject as { CN?: string } | undefined)?.CN ?? '');
