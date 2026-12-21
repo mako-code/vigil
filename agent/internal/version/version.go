@@ -10,7 +10,7 @@ import (
 )
 
 // Version is set at build time with -ldflags "-X github.com/mako-code/vigil/agent/internal/version.Version=…".
-var Version = "1.1.0"
+var Version = "1.1.1"
 
 var semver = regexp.MustCompile(`^v?(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)(?:-([0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*))?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?$`)
 

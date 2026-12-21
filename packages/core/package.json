@@ -1,6 +1,6 @@
 {
   "name": "@vigil/core",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "license": "MIT",
   "type": "module",
@@ -11,7 +11,7 @@
     "@hono/node-server": "^2.1.12",
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@simplewebauthn/server": "^14.2.0",
-    "@vigil/shared": "1.1.0",
+    "@vigil/shared": "1.1.1",
     "croner": "^11.1.0",
     "hono": "^5.0.3",
     "jose": "^6.3.1",
