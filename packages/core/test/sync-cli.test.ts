@@ -18,11 +18,13 @@ const v = await startCore({ port: 9601 });
 after(() => v.stop());
 const key = await v.write('CreateApiKey', { name: 'fmt-cli' });
 const home = mkdtempSync(join(tmpdir(), 'fmt-cli-home-'));
+// Exercise the interactive default even on CI. The GitHub output tests request annotations explicitly.
+const cliEnv = { ...process.env, GITHUB_ACTIONS: undefined, XDG_CONFIG_HOME: home, NO_COLOR: '1' };
 const vigil = (cwd: string, ...args: string[]) => {
   const r = spawnSync(process.execPath, [CLI, ...args], {
     cwd,
     encoding: 'utf8',
-    env: { ...process.env, XDG_CONFIG_HOME: home, VIGIL_URL: v.url, VIGIL_API_KEY: key.key, VIGIL_API_SECRET: key.secret, NO_COLOR: '1' },
+    env: { ...cliEnv, VIGIL_URL: v.url, VIGIL_API_KEY: key.key, VIGIL_API_SECRET: key.secret },
     timeout: 120_000,
   });
   return { code: r.status, out: r.stdout, err: r.stderr };
@@ -39,7 +41,7 @@ test('vigil validate: offline, problems at file:line:col, GitHub annotations, ex
   const r = spawnSync(process.execPath, [CLI, 'validate'], {
     cwd: dir,
     encoding: 'utf8',
-    env: { ...process.env, XDG_CONFIG_HOME: home, VIGIL_URL: 'http://127.0.0.1:9', NO_COLOR: '1' },
+    env: { ...cliEnv, VIGIL_URL: 'http://127.0.0.1:9' },
   });
   assert.equal(r.status, 1, r.stderr);
   assert.match(r.stdout, /vigil\/apps\/shop\.yaml:4:3 {2}servr: no such app setting\. Did you mean server\?/);
