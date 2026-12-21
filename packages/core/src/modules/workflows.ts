@@ -10,6 +10,7 @@
  * the run view lights up step by step and a loop is seen: a workflow that would start itself, directly or through
  * others, is refused when it is saved and again when it runs, naming the workflows in the circle.
  */
+import { setTimeout as sleep } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -112,20 +113,26 @@ export function resolve(target: ResourceTarget, type: AlertType) {
 }
 
 // ------------------------------------------------------------------ helpers
+/** the process groups of the script steps running now; they end with Core */
+const scriptGroups = new Set<number>();
+function signalGroup(pid: number | undefined, signal: NodeJS.Signals) {
+  if (!pid || !scriptGroups.has(pid)) return;
+  try {
+    process.kill(-pid, signal);
+  } catch {
+    // it is over already
+  }
+}
+process.on('exit', () => scriptGroups.forEach((pid) => signalGroup(pid, 'SIGKILL')));
+
 const now = () => Date.now();
-const pause = (ms: number, signal?: AbortSignal) =>
-  new Promise<void>((res) => {
-    if (signal?.aborted) return res();
-    const t = setTimeout(res, ms);
-    signal?.addEventListener(
-      'abort',
-      () => {
-        clearTimeout(t);
-        res();
-      },
-      { once: true },
-    );
-  });
+/** the longest a timer waits (2^31 - 1 ms, about 24.8 days): asked for more, it fires at once */
+const TIMER_MAX = 2_147_483_647;
+async function pause(ms: number, signal?: AbortSignal) {
+  const until = Date.now() + ms;
+  for (let left = ms; left > 0 && !signal?.aborted; left = until - Date.now())
+    await sleep(Math.min(left, TIMER_MAX), undefined, { signal }).catch(() => {});
+}
 const fmtMs = (ms: number) =>
   ms < 1000
     ? `${ms} ms`
@@ -519,7 +526,10 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
           cwd: dir,
           env,
           stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+          // a group of its own, so a stop reaches what the script started too
+          detached: true,
         });
+        if (child.pid) scriptGroups.add(child.pid);
         const pending = { out: '', err: '' };
         let reported = '';
         const feed = (kind: 'out' | 'err', chunk: string) => {
@@ -549,10 +559,10 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
         child.stdin!.end(JSON.stringify({ url: address.url, key, secret, file, inputs: run.inputs, trigger: run.trigger }));
         let killed: '' | 'timeout' | 'cancel' = '';
         const kill = (why: 'timeout' | 'cancel') => {
-          if (killed || child.exitCode !== null) return;
+          if (killed) return;
           killed = why;
-          child.kill('SIGTERM');
-          setTimeout(() => child.exitCode === null && child.kill('SIGKILL'), 3000).unref();
+          signalGroup(child.pid, 'SIGTERM');
+          setTimeout(() => signalGroup(child.pid, 'SIGKILL'), 3000).unref();
         };
         const timer = timeoutMs ? setTimeout(() => kill('timeout'), timeoutMs) : null;
         const onAbort = () => kill('cancel');
@@ -561,6 +571,7 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
         // close, not exit: every byte of output has arrived
         child.on('close', (c) => {
           if (timer) clearTimeout(timer);
+          if (child.pid) scriptGroups.delete(child.pid);
           ctx.signal.removeEventListener('abort', onAbort);
           for (const k of ['out', 'err'] as const) if (pending[k]) emit(k, pending[k].endsWith('\n') ? pending[k] : `${pending[k]}\n`);
           done({ code: c, killed, report: reported });
@@ -763,7 +774,8 @@ async function runWorkflow(
 
   // a cancel stops the calls that are running (scripts and checkouts stop on the signal) and the steps after
   const onAbort = () => {
-    for (const u of run.live) cancelRunning(u.target, [u.operation]);
+    // only the runs this one started: the same workflow or app may be run by someone else at this moment
+    for (const u of run.live) cancelRunning(u.target, [u.operation], u.id);
   };
   ctx.signal.addEventListener('abort', onAbort);
   try {

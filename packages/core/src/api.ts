@@ -287,7 +287,8 @@ export function callKind(name: string): 'read' | 'write' | 'execute' | undefined
 // ------------------------------------------------------------------ running executions
 const running = new Map<string, { abort: AbortController; target: ResourceTarget; operation: string; run_id: string }>();
 /** busy flags per resource, e.g. { deploying: true } */
-const busy = new Map<string, Record<string, boolean>>();
+/** per target, how many hold each busy word now: two runs of one workflow are both running */
+const busy = new Map<string, Map<string, number>>();
 
 const BUSY_WORD: Record<string, string> = {
   DeployApp: 'deploying',
@@ -315,7 +316,7 @@ const BUSY_WORD: Record<string, string> = {
 
 /** what changes an app's or a sandbox's containers: one of these at a time on one resource (a Stop during a Deploy
  * left the app Exited under a Deploy that said it was running) */
-const LIFECYCLE = new Set(['deploying', 'pulling', 'starting', 'restarting', 'stopping', 'destroying']);
+export const LIFECYCLE = new Set(['deploying', 'pulling', 'starting', 'restarting', 'stopping', 'destroying']);
 const ONE_AT_A_TIME = new Set(['App', 'Sandbox']);
 
 /** the busy word that stops an execution doing `word` on this target now, if any */
@@ -327,7 +328,7 @@ function conflictingWork(target: { type: string; id: string }, word: string): st
 }
 
 export function busyFor(target: { type: string; id: string }) {
-  return busy.get(`${target.type}:${target.id}`) ?? {};
+  return Object.fromEntries([...(busy.get(`${target.type}:${target.id}`)?.keys() ?? [])].map((w) => [w, true])) as Record<string, boolean>;
 }
 /** Hold (or let go of) a busy word on a target for work that runs inside another execution (a deploy's scan). */
 export function markBusy(target: ResourceTarget, word: string, on: boolean) {
@@ -336,11 +337,13 @@ export function markBusy(target: ResourceTarget, word: string, on: boolean) {
 function setBusy(target: ResourceTarget, word: string, on: boolean) {
   if (target.type === 'System') return;
   const key = `${target.type}:${target.id}`;
-  const cur = { ...(busy.get(key) ?? {}) };
-  if (on) cur[word] = true;
-  else delete cur[word];
-  if (Object.keys(cur).length) busy.set(key, cur);
+  const held = busy.get(key) ?? new Map<string, number>();
+  const n = (held.get(word) ?? 0) + (on ? 1 : -1);
+  if (n > 0) held.set(word, n);
+  else held.delete(word);
+  if (held.size) busy.set(key, held);
   else busy.delete(key);
+  const cur = busyFor(target);
   bus.emit({ type: 'action_state', target: target as { type: ResourceType; id: string }, busy: cur });
   // a resource's state reads its busy flags (Deploying, Building…): say the new one now, not at its next container
   // change (an app deployed by the wizard read "Deploying" until something else moved)

@@ -62,9 +62,10 @@ export function registerCoreBackup() {
     const name = `vigil-${new Date().toISOString().replace(/[:.]/g, '-')}.db${encrypt ? ENCRYPTED_EXT : ''}`;
     const file = join(dir, name);
     const plain = encrypt ? join(dir, `.${name}.part`) : file;
+    const sealed = join(dir, `.${name}.sealing.part`);
     // a plain copy a run before left (Core stopped while it was encrypted) goes first
     sweepPlainParts(dir);
-    if (encrypt) writingParts.add(basename(plain));
+    if (encrypt) for (const f of [plain, sealed]) writingParts.add(basename(f));
     ctx.update.stage('Back up the database', `VACUUM INTO ${plain}${encrypt ? ` | encrypt > ${file}` : ''}`);
     try {
       core.db.backup(plain);
@@ -76,15 +77,19 @@ export function registerCoreBackup() {
         await pipeline(
           createReadStream(plain),
           new EncryptStream(key, randomBytes(32), 'core-database'),
-          createWriteStream(file, { mode: 0o600, flags: 'wx' }),
+          createWriteStream(sealed, { mode: 0o600, flags: 'wx' }),
           { signal: ctx.signal },
         );
+        // under its own name only once it is whole: one cut short is no backup, and never counts as one
+        renameSync(sealed, file);
         ctx.update.out(`Encrypted with the backup key ${fingerprint(key.id)}`);
       }
     } finally {
       if (encrypt) {
-        rmSync(plain, { force: true });
-        writingParts.delete(basename(plain));
+        for (const f of [plain, sealed]) {
+          rmSync(f, { force: true });
+          writingParts.delete(basename(f));
+        }
       }
     }
     ctx.update.out(`Wrote ${file} (${(statSync(file).size / 1048576).toFixed(1)} MB)`);
@@ -289,8 +294,8 @@ function keepBackupsPrivate() {
       if ((f.endsWith('.db') || f.endsWith(ENCRYPTED_EXT)) && lstatSync(join(dir, f)).isFile()) keepPrivate(join(dir, f), 0o600);
   }
 }
-/** the plain copy BackupCoreDatabase encrypts from (`.vigil-….db.vgb.part`), there only while it runs */
-const PLAIN_PART = /^\.vigil-[0-9A-Za-z-]+\.db\.vgb\.part$/;
+/** the plain copy BackupCoreDatabase encrypts from (`.vigil-….db.vgb.part`) and what it writes, there only while it runs */
+const PLAIN_PART = /^\.vigil-[0-9A-Za-z-]+\.db\.vgb(\.sealing)?\.part$/;
 /** the plain copies this process is encrypting from now (any other one was left by a Core that stopped) */
 const writingParts = new Set<string>();
 /** Plain copies left by a database backup cut short while it was encrypted are removed. */

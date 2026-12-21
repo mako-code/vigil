@@ -381,7 +381,8 @@ async function inspectByClone(
     throw new HttpError(404, { code: 'err.github.repoOnProviderHasNoBranch2', params: { repo, provider, branch: ref.branch } });
   const branch = ref.branch || remote.head || remote.branches[0] || 'main';
   const dir = `.cache/browse/${createHash('sha1').update(`${provider}/${repo}@${branch}`).digest('hex').slice(0, 16)}`;
-  const g = await agent(server.id).call('git.ensure', { dir, git: { ...git, branch } }, { timeout: 180_000 });
+  // never its submodules: their addresses are whatever the repository says, past guardBrowse, and nothing here reads them
+  const g = await agent(server.id).call('git.ensure', { dir, git: { ...git, branch }, no_submodules: true }, { timeout: 180_000 });
   if (!g.logs.every((l) => l.success)) throw gitFailure(g.logs.find((l) => !l.success)?.stderr ?? '', provider, repo);
   const pattern = `(^|/)((docker-)?compose|app)([.][a-z0-9._-]+)?[.]ya?ml$|(^|/)[.]env([.](example|sample|template|dist))?$|(^|/)([a-z0-9._-]+[.])?(dockerfile|containerfile)([.][a-z0-9_-]+)*$${ref.sync_files ? '|[.](ya?ml|json)$' : ''}`;
   const listing = await agent(server.id).call(
@@ -428,17 +429,10 @@ async function inspectByClone(
   };
 }
 
-/** Browsing with a stored account reads private repositories with its token: admins only. Other users may
- *  browse public repositories on the hosts Vigil knows, never an arbitrary address (SSRF). */
 const KNOWN_HOSTS = ['github.com', 'gitlab.com', 'codeberg.org', 'bitbucket.org', 'gitea.com'];
-function guardBrowse(p: { provider?: string; account?: string; repo?: string }, user: User) {
-  const admin = user.admin || user.super_admin;
-  if (p.account && !admin) throw new HttpError(403, { code: 'err.github.onlyAdminsBrowseRepositoriesWithA' });
-  // the host the read will reach (an address in repo included), never only the provider named
-  const provider = p.repo ? repoTarget(p).provider : p.provider || 'github.com';
-  if (admin) return;
-  // the public hosts, those with an account in the store, and those set up in Core's config (VIGIL_GIT_PROVIDERS)
-  const known = new Set(
+/** The git hosts Vigil knows: the public ones, those with an account in the store, those set up in Core's config (VIGIL_GIT_PROVIDERS). */
+export function knownGitHosts(): Set<string> {
+  return new Set(
     [
       ...KNOWN_HOSTS,
       ...core.db.all<{ domain: string }>('SELECT DISTINCT domain FROM git_accounts').map((r) => r.domain),
@@ -447,7 +441,18 @@ function guardBrowse(p: { provider?: string; account?: string; repo?: string }, 
       .filter(Boolean)
       .map((d) => d.toLowerCase()),
   );
-  if (!known.has(provider.toLowerCase())) throw new HttpError(403, { code: 'err.github.providerIsNotAGitHost', params: { provider } });
+}
+
+/** Browsing with a stored account reads private repositories with its token: admins only. Other users may
+ *  browse public repositories on the hosts Vigil knows, never an arbitrary address (SSRF). */
+function guardBrowse(p: { provider?: string; account?: string; repo?: string }, user: User) {
+  const admin = user.admin || user.super_admin;
+  if (p.account && !admin) throw new HttpError(403, { code: 'err.github.onlyAdminsBrowseRepositoriesWithA' });
+  // the host the read will reach (an address in repo included), never only the provider named
+  const provider = p.repo ? repoTarget(p).provider : p.provider || 'github.com';
+  if (admin) return;
+  if (!knownGitHosts().has(provider.toLowerCase()))
+    throw new HttpError(403, { code: 'err.github.providerIsNotAGitHost', params: { provider } });
 }
 
 function searchRepositories(query: string, token?: string) {

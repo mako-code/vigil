@@ -33,7 +33,7 @@ const conns = new Map<string, Connection>();
 const errors = new Map<string, string>();
 /** when each server's live connection was lost (its card says "last seen"), since Core started */
 const lostAt = new Map<string, number>();
-const dialers = new Map<string, { stop: () => void; address: string }>();
+const dialers = new Map<string, { stop: () => void; address: string; insecure_tls: boolean }>();
 
 /** A version an agent says of itself: kept and shown only when it reads like one. */
 const saidVersion = (v: unknown) => (typeof v === 'string' && /^[0-9A-Za-z][0-9A-Za-z.+_-]{0,63}$/.test(v) ? v : undefined);
@@ -494,6 +494,7 @@ function startDialer(server: Resource<'Server'>) {
   attempt();
   dialers.set(server.id, {
     address,
+    insecure_tls: !!server.config.insecure_tls,
     stop: () => {
       stopped = true;
       if (timer) clearTimeout(timer);
@@ -525,7 +526,7 @@ export function reconcileServer(id: string) {
   if (s.id === localServerId() || conns.get(id)?.kind === 'local') return;
   if (s.config.address) {
     const d = dialers.get(id);
-    if (!d || d.address !== s.config.address.replace(/\/+$/, '')) startDialer(s);
+    if (!d || d.address !== s.config.address.replace(/\/+$/, '') || d.insecure_tls !== !!s.config.insecure_tls) startDialer(s);
   } else stopDialer(id);
 }
 

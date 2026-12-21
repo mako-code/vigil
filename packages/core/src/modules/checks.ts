@@ -38,7 +38,7 @@ import { HttpError } from '../users.ts';
 import { openAlert, raiseAlert, resolveAlert } from './alerts.ts';
 import { ProbeBudget } from './check-budget.ts';
 import { placeOf } from './deploy-safety.ts';
-import { appServerId } from './apps.ts';
+import { appServerId, lastLifecycle } from './apps.ts';
 import { log } from '../log.ts';
 
 type Target = Resource<'App'>;
@@ -137,24 +137,14 @@ function heldWhy(r: Target): string | null {
   }
 }
 
-/** the runs that bring an app up, and those that take it down on purpose */
-const UP_OPS = ['DeployApp', 'StartApp', 'RestartApp', 'RollbackApp'];
-const DOWN_OPS = ['StopApp', 'DestroyApp'];
-const LIFECYCLE = JSON.stringify([...UP_OPS, ...DOWN_OPS]);
-
 /**
  * Why a target's checks wait instead of probing: it was never deployed (and does not run), or the last thing done to
  * it was a stop, a pause or a destroy (someone took it down on purpose). They run again with its next deploy or start.
  */
 function idleWhy(r: Target): string | null {
-  const last = core.db.get<{ operation: string }>(
-    "SELECT operation FROM runs WHERE target_type = ? AND target_id = ? AND success = 1 AND status = 'Complete' AND operation IN (SELECT value FROM json_each(?)) ORDER BY start_ts DESC, rowid DESC LIMIT 1",
-    r.type,
-    r.id,
-    LIFECYCLE,
-  );
-  if (last && DOWN_OPS.includes(last.operation))
-    return `${r.name} was ${/Destroy/.test(last.operation) ? 'taken down' : /Pause/.test(last.operation) ? 'paused' : 'stopped'} on purpose: its checks wait until it runs again`;
+  const last = lastLifecycle(r.id);
+  if (last?.down)
+    return `${r.name} was ${last.operation === 'DestroyApp' ? 'taken down' : 'stopped'} on purpose: its checks wait until it runs again`;
   if (last) return null;
   if ((r.info as { last_deployed_at?: number }).last_deployed_at) return null;
   // an adopted or hand-started one that runs is checked
@@ -169,13 +159,37 @@ function namesSecret(r: Target, c: Check): string | null {
   return names.length ? `${c.name} names the secret ${names.join(', ')}, which a check's address may not hold` : null;
 }
 
+/**
+ * How a check stood when Core stopped, while its target's alert is still open: without it the first probe after a
+ * restart found nothing down, and said a check that still fails had recovered.
+ */
+function remembered(t: CheckTarget, name: string): Pick<State, 'fails' | 'last'> {
+  if (!openAlert(t as ResourceTarget, 'CheckFailing', GROUP_KEY)) return { fails: 0 };
+  const rows = core.db.all<{
+    ts: number;
+    ok: number;
+    ms: number | null;
+    code: number | null;
+    error: string | null;
+    cert_not_after: number | null;
+  }>(
+    'SELECT ts, ok, ms, code, error, cert_not_after FROM check_results WHERE target_type = ? AND target_id = ? AND name = ? ORDER BY ts DESC LIMIT 50',
+    t.type,
+    t.id,
+    name,
+  );
+  if (!rows.length) return { fails: 0 };
+  const passed = rows.findIndex((r) => r.ok);
+  return { fails: passed < 0 ? rows.length : passed, last: { ...rows[0]!, ok: !!rows[0]!.ok } };
+}
+
 // ------------------------------------------------------------------ one run
 /** Probe one check now, keep the result, and open or resolve its alerts. A held check probes nothing. */
 /** `asked`: RunCheck, someone asking now: it probes a target whose schedule waits (never deployed, stopped on purpose) */
 async function runOne(r: Target, c: Check, asked = false): Promise<ProbeResult & { ts: number; shown: string; held?: string }> {
   const t: CheckTarget = { type: r.type as CheckTarget['type'], id: r.id };
   const k = keyOf(t, c.name);
-  const st = states.get(k) ?? { next_at: 0, running: false, fails: 0 };
+  const st = states.get(k) ?? { next_at: 0, running: false, ...remembered(t, c.name) };
   states.set(k, st);
   const { spec, shown, secrets } = specOf(r, c);
   const server = serverOf(r);
@@ -318,11 +332,16 @@ function tick() {
     const server = serverOf(r) ?? '';
     for (const c of r.config.checks) {
       const k = keyOf({ type: r.type as CheckTarget['type'], id: r.id }, c.name);
-      live.add(k);
+      // one turned off is no longer kept: what it failed is forgotten, and its alert closes, as a removed one's
       if (!c.enabled) continue;
+      live.add(k);
       let st = states.get(k);
       if (!st) {
-        st = { next_at: now + Math.random() * Math.min(c.interval_s * 1000, 15_000), running: false, fails: 0 };
+        st = {
+          next_at: now + Math.random() * Math.min(c.interval_s * 1000, 15_000),
+          running: false,
+          ...remembered({ type: r.type as CheckTarget['type'], id: r.id }, c.name),
+        };
         states.set(k, st);
       }
       if (st.running || now < st.next_at) continue;
