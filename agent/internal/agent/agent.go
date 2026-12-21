@@ -4,6 +4,7 @@
 package agent
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -25,6 +26,7 @@ import (
 	"github.com/mako-code/vigil/agent/internal/stats"
 	"github.com/mako-code/vigil/agent/internal/terminals"
 	"github.com/mako-code/vigil/agent/internal/trust"
+	"github.com/mako-code/vigil/agent/internal/volumes"
 )
 
 const (
@@ -43,11 +45,13 @@ type Agent struct {
 	Guard     *paths.Guard
 	Terminals *terminals.Terminals
 	Msb       *msb.Host
+	volumes   *volumes.Volumes
 
 	gitAccounts      []Provider
 	registryAccounts []Provider
 	handlersOnce     sync.Once
 	handlers         rpc.Handlers
+	running          running
 
 	mu       sync.RWMutex
 	identity *keys.Identity
@@ -75,6 +79,7 @@ func New(c *config.Config, log *slog.Logger) (*Agent, error) {
 	// no call reads, writes, clones into or removes the keys folder
 	paths.Protect(c.KeysDir)
 	a.Guard = &paths.Guard{Root: c.RootDir, Keys: c.KeysDir, Allowed: c.AllowedPaths}
+	a.volumes = volumes.New(a.engine, c.HelperImage, a.backupDir(), c.RootDir)
 	a.Msb = &msb.Host{Bin: c.MsbBin, Hypervisor: c.MsbHypervisor}
 	a.Terminals = terminals.New(terminals.Settings{DefaultCommand: c.DefaultTerminalCommand, DisableTerminals: c.DisableTerminals, DisableContainerTerminals: c.DisableContainerTerminals, Docker: c.Docker, Msb: func() string { return msb.Find(c.MsbBin) }})
 	a.gitAccounts = ParseProviders(c.GitProviders, "github.com", "VIGIL_GIT_PROVIDERS", log)
@@ -128,6 +133,18 @@ func (a *Agent) Identity() *keys.Identity {
 	defer a.mu.RUnlock()
 	return a.identity
 }
+
+// StartLeft starts again what a backup or a restore of an agent that was killed left stopped. Call it before Handlers
+// is served.
+func (a *Agent) StartLeft(ctx context.Context) {
+	if a.engine != nil {
+		a.volumes.StartLeft(ctx, a.log)
+	}
+}
+
+// Wait waits (at most within) for the calls still running: one whose connection ended has things to put right first,
+// such as the containers a backup stopped. It says whether all of them ended.
+func (a *Agent) Wait(within time.Duration) bool { return a.running.wait(within) }
 
 // Close ends the terminals and lets the engine's connections go.
 func (a *Agent) Close() {
@@ -302,7 +319,11 @@ func (a *Agent) build() rpc.Handlers {
 			}
 		}
 	}
-	return a.withSecrets(h)
+	h = a.withSecrets(h)
+	for m, fn := range h {
+		h[m] = a.running.counted(fn)
+	}
+	return h
 }
 
 func merge(hs ...rpc.Handlers) rpc.Handlers {

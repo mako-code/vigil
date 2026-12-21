@@ -104,7 +104,7 @@ func (a *Agent) moreHandlers() rpc.Handlers {
 	c := a.Config
 	sw := &swarm.Swarm{D: a.engine}
 	imgs := &scan.Images{Docker: a.engine, Scanner: c.ScannerImage, CacheVolume: c.ScannerCacheVolume, Root: c.RootDir, Keys: c.KeysDir}
-	vols := &volumes.Volumes{D: a.engine, Helper: c.HelperImage, Dir: a.backupDir()}
+	vols := a.volumes
 	h := rpc.Handlers{
 		// ---------------------------------------------------------------- swarm
 		"swarm.inspect": func(call *rpc.Call) (any, error) { return raw(call.Ctx, a.engine, "/swarm", "swarm") },

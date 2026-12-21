@@ -833,29 +833,29 @@ type Versions struct {
 }
 
 var versionsMu sync.Mutex
-var versions *Versions
+var versions Versions
 
-// Versions asks the engine once (and `docker compose version --short`), and keeps the answer for the agent's life.
+// Versions asks the engine once (and `docker compose version --short`), and keeps each answer for the agent's life. What
+// did not answer is asked again: an agent often starts before Docker is ready.
 func (d *Client) Versions(ctx context.Context) Versions {
 	versionsMu.Lock()
 	defer versionsMu.Unlock()
-	if versions != nil {
-		return *versions
+	if versions.Version == "" {
+		var sv struct {
+			Version string `json:"Version"`
+		}
+		if d.JSON(ctx, Req{Path: "/version", Timeout: 10 * time.Second}, &sv) == nil {
+			versions.Version = sv.Version
+		}
 	}
-	v := Versions{}
-	var sv struct {
-		Version string `json:"Version"`
+	if versions.Compose == "" {
+		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		cmd := exec.CommandContext(cctx, "docker", "compose", "version", "--short")
+		cmd.Env = proc.CleanEnv()
+		if out, err := cmd.Output(); err == nil {
+			versions.Compose = strings.TrimSpace(string(out))
+		}
 	}
-	if d.JSON(ctx, Req{Path: "/version", Timeout: 10 * time.Second}, &sv) == nil {
-		v.Version = sv.Version
-	}
-	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	cmd := exec.CommandContext(cctx, "docker", "compose", "version", "--short")
-	cmd.Env = proc.CleanEnv()
-	if out, err := cmd.Output(); err == nil {
-		v.Compose = strings.TrimSpace(string(out))
-	}
-	versions = &v
-	return v
+	return versions
 }
