@@ -130,7 +130,7 @@ pages).
 | `@fontsource-variable/jetbrains-mono` | 5.3.1 | OFL-1.1 | web app |
 | `@fontsource-variable/mona-sans` | 5.3.1 | OFL-1.1 | web app |
 | `@hexagon/base64` | 1.1.28 | MIT | Core |
-| `@hono/node-server` | 2.1.12 | MIT | Core |
+| `@hono/node-server` | 2.1.13 | MIT | Core |
 | `@levischuck/tiny-cbor` | 0.2.11 | MIT | Core |
 | `@lezer/common` | 1.5.5 | MIT | web app |
 | `@lezer/highlight` | 1.2.5 | MIT | web app |
@@ -139,9 +139,9 @@ pages).
 | `@lezer/lr` | 1.4.12 | MIT | web app |
 | `@lezer/yaml` | 1.1.0 | MIT | web app |
 | `@marijn/find-cluster-break` | 1.0.4 | MIT | web app |
-| `@modelcontextprotocol/sdk` | 1.32.2 | MIT | Core |
+| `@modelcontextprotocol/sdk` | 1.32.3 | MIT | Core |
 | `@noble/ciphers` | 2.5.0 | MIT | Core, web app |
-| `@noble/hashes` | 2.5.0 | MIT | Core, web app |
+| `@noble/hashes` | 2.5.1 | MIT | Core, web app |
 | `@peculiar/asn1-android` | 2.11.1 | MIT | Core |
 | `@peculiar/asn1-asym-key` | 2.11.1 | MIT | Core |
 | `@peculiar/asn1-cms` | 2.11.1 | MIT | Core |
@@ -174,13 +174,13 @@ pages).
 | `@radix-ui/react-use-layout-effect` | 1.1.6 | MIT | web app |
 | `@radix-ui/utils` | 0.0.5 | MIT | web app |
 | `@simplewebauthn/browser` | 14.2.0 | MIT | web app |
-| `@simplewebauthn/server` | 14.2.0 | MIT | Core |
+| `@simplewebauthn/server` | 14.2.1 | MIT | Core |
 | `@tanstack/react-store` | 0.11.4 | MIT | web app |
 | `@tanstack/react-table` | 9.3.1 | MIT | web app |
-| `@tanstack/react-virtual` | 3.15.0 | MIT | web app |
+| `@tanstack/react-virtual` | 3.15.3 | MIT | web app |
 | `@tanstack/store` | 0.11.3 | MIT | web app |
 | `@tanstack/table-core` | 9.3.1 | MIT | web app |
-| `@tanstack/virtual-core` | 3.21.0 | MIT | web app |
+| `@tanstack/virtual-core` | 3.22.1 | MIT | web app |
 | `@types/react` | 19.3.4 | MIT | web app |
 | `@types/react-dom` | 19.3.0 | MIT | web app |
 | `@vue/reactivity` | 3.5.46 | MIT | docs |
@@ -215,7 +215,7 @@ pages).
 | `cookie-signature` | 1.2.2 | MIT | Core |
 | `cors` | 2.8.6 | MIT | Core |
 | `crelt` | 1.0.7 | MIT | web app |
-| `croner` | 11.1.0 | MIT | Core, web app |
+| `croner` | 11.2.0 | MIT | Core, web app |
 | `cross-spawn` | 7.1.2 | MIT | Core |
 | `csstype` | 3.2.4 | MIT | web app |
 | `debug` | 4.4.3 | MIT | Core |
@@ -238,7 +238,7 @@ pages).
 | `finalhandler` | 2.1.1 | MIT | Core |
 | `focus-trap` | 7.8.0 | MIT | docs |
 | `forwarded` | 0.2.0 | MIT | Core |
-| `framer-motion` | 15.0.2 | MIT | web app |
+| `framer-motion` | 15.0.3 | MIT | web app |
 | `fresh` | 2.0.0 | MIT | Core |
 | `function-bind` | 1.1.2 | MIT | Core |
 | `get-intrinsic` | 1.3.0 | MIT | Core |
@@ -267,8 +267,8 @@ pages).
 | `mime-db` | 1.54.0 | MIT | Core |
 | `mime-types` | 3.0.2 | MIT | Core |
 | `minisearch` | 7.2.0 | MIT | docs |
-| `motion` | 15.0.2 | MIT | web app |
-| `motion-dom` | 15.0.2 | MIT | web app |
+| `motion` | 15.0.3 | MIT | web app |
+| `motion-dom` | 15.0.3 | MIT | web app |
 | `motion-utils` | 15.0.0 | MIT | web app |
 | `ms` | 2.1.3 | MIT | Core |
 | `negotiator` | 1.1.0 | MIT | Core |
@@ -291,7 +291,7 @@ pages).
 | `react-dom` | 19.3.1 | MIT | web app |
 | `react-remove-scroll` | 2.7.2 | MIT | web app |
 | `react-remove-scroll-bar` | 2.3.8 | MIT | web app |
-| `react-resizable-panels` | 4.27.3 | MIT | web app |
+| `react-resizable-panels` | 4.27.5 | MIT | web app |
 | `react-style-singleton` | 2.2.3 | MIT | web app |
 | `reflect-metadata` | 0.2.2 | Apache-2.0 | Core |
 | `require-from-string` | 2.0.2 | MIT | Core |
@@ -318,7 +318,7 @@ pages).
 | `tslib` | 1.14.1 | 0BSD | Core |
 | `tslib` | 2.9.1 | 0BSD | Core, web app |
 | `tsyringe` | 4.10.0 | MIT | Core |
-| `tw-animate-css` | 1.4.0 | MIT | web app |
+| `tw-animate-css` | 1.5.0 | MIT | web app |
 | `type-is` | 2.1.0 | MIT | Core |
 | `unpipe` | 1.0.0 | MIT | Core |
 | `use-callback-ref` | 1.3.3 | MIT | web app |
@@ -330,7 +330,7 @@ pages).
 | `w3c-keyname` | 2.2.8 | MIT | web app |
 | `which` | 2.0.2 | ISC | Core |
 | `wrappy` | 1.0.2 | ISC | Core |
-| `ws` | 8.23.2 | MIT | Core |
+| `ws` | 8.23.3 | MIT | Core |
 | `yaml` | 2.9.1 | ISC | Core, web app |
 | `zod` | 4.6.7 | MIT | Core, web app |
 | `zod-to-json-schema` | 3.25.2 | ISC | Core |
@@ -507,7 +507,7 @@ For:
 - @codemirror/state 6.7.6: Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 - @codemirror/streamparser 6.0.0: Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 - @codemirror/view 6.44.3: Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
-- @hono/node-server 2.1.12: Copyright (c) 2022 - present, Yusuke Wada and Hono contributors
+- @hono/node-server 2.1.13: Copyright (c) 2022 - present, Yusuke Wada and Hono contributors
 - @levischuck/tiny-cbor 0.2.11: Copyright (c) 2025 Levi
 - @lezer/common 1.5.5: Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 - @lezer/highlight 1.2.5: Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
@@ -516,7 +516,7 @@ For:
 - @lezer/lr 1.4.12: Copyright (C) 2018 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 - @lezer/yaml 1.1.0: Copyright (C) 2024 by Marijn Haverbeke <marijnh@gmail.com> and others
 - @marijn/find-cluster-break 1.0.4: Copyright (C) 2024 by Marijn Haverbeke <marijn@haverbeke.berlin>
-- @modelcontextprotocol/sdk 1.32.2: Copyright (c) 2024 Anthropic, PBC
+- @modelcontextprotocol/sdk 1.32.3: Copyright (c) 2024 Anthropic, PBC
 - @peculiar/asn1-android 2.11.1: Copyright (c) 2020
 - @peculiar/asn1-asym-key 2.11.1: Copyright (c) 2023 Peculiar Ventures, LLC
 - @peculiar/asn1-cms 2.11.1: Copyright (c) 2020
@@ -549,13 +549,13 @@ For:
 - @radix-ui/react-use-layout-effect 1.1.6: Copyright (c) 2022 WorkOS
 - @radix-ui/utils 0.0.5: Copyright (c) 2022 WorkOS
 - @simplewebauthn/browser 14.2.0: Copyright (c) 2020 Matthew Miller
-- @simplewebauthn/server 14.2.0: Copyright (c) 2020 Matthew Miller
+- @simplewebauthn/server 14.2.1: Copyright (c) 2020 Matthew Miller
 - @tanstack/react-store 0.11.4: Copyright (c) 2021 Tanner Linsley
 - @tanstack/react-table 9.3.1: Copyright (c) 2016 Tanner Linsley
-- @tanstack/react-virtual 3.15.0: Copyright (c) 2021-present Tanner Linsley
+- @tanstack/react-virtual 3.15.3: Copyright (c) 2021-present Tanner Linsley
 - @tanstack/store 0.11.3: Copyright (c) 2021 Tanner Linsley
 - @tanstack/table-core 9.3.1: Copyright (c) 2016 Tanner Linsley
-- @tanstack/virtual-core 3.21.0: Copyright (c) 2021-present Tanner Linsley
+- @tanstack/virtual-core 3.22.1: Copyright (c) 2021-present Tanner Linsley
 - @vueuse/core 12.8.2: Copyright (c) 2019-PRESENT Anthony Fu<https://github.com/antfu>
 - @vueuse/integrations 12.8.2: Copyright (c) 2019-PRESENT Anthony Fu<https://github.com/antfu>
 - @vueuse/shared 12.8.2: Copyright (c) 2019-PRESENT Anthony Fu<https://github.com/antfu>
@@ -601,7 +601,7 @@ For:
 - side-channel-weakmap 1.0.2: Copyright (c) 2019 Jordan Harband
 - tailwind-merge 3.7.3: Copyright (c) 2021 Dany Castillo
 - toidentifier 1.0.1: Copyright (c) 2016 Douglas Christopher Wilson <doug@somethingdoug.com>
-- tw-animate-css 1.4.0: Copyright (c) 2025 Wombosvideo
+- tw-animate-css 1.5.0: Copyright (c) 2025 Wombosvideo
 - use-callback-ref 1.3.3: Copyright (c) 2017 Anton Korzunov
 - use-sidecar 1.1.3: Copyright (c) 2017 Anton Korzunov
 - use-sync-external-store 1.7.0: Copyright (c) Meta Platforms, Inc. and affiliates.
@@ -767,22 +767,22 @@ For:
 - @vue/runtime-dom 3.5.46: Copyright (c) 2018-present, Yuxi (Evan) You
 - @vue/shared 3.5.46: Copyright (c) 2018-present, Yuxi (Evan) You
 - ajv 8.20.0: Copyright (c) 2015-2021 Evgeny Poberezkin
-- croner 11.1.0: Copyright (c) 2015-2026 Hexagon <github.com/Hexagon>
+- croner 11.2.0: Copyright (c) 2015-2026 Hexagon <github.com/Hexagon>
 - cross-spawn 7.1.2: Copyright (c) 2018 Made With MOXY Lda <hello@moxy.studio>
 - ee-first 1.1.1: Copyright (c) 2014 Jonathan Ong me@jongleberry.com
 - focus-trap 7.8.0: Copyright (c) 2015-2016 David Clark
-- framer-motion 15.0.2: Copyright (c) 2018 Framer B.V.
+- framer-motion 15.0.3: Copyright (c) 2018 Framer B.V.
 - http-errors 2.0.1: Copyright (c) 2014 Jonathan Ong me@jongleberry.com; Copyright (c) 2016 Douglas Christopher Wilson doug@somethingdoug.com
 - jose 6.3.1: Copyright (c) 2018 Filip Skokan
 - mark.js 8.11.1: Copyright (c) 2014–2018 Julian Kühnel
-- motion 15.0.2: Copyright (c) 2024 [Motion](https://motion.dev) B.V.
-- motion-dom 15.0.2: Copyright (c) 2024 [Motion](https://motion.dev) B.V.
+- motion 15.0.3: Copyright (c) 2024 [Motion](https://motion.dev) B.V.
+- motion-dom 15.0.3: Copyright (c) 2024 [Motion](https://motion.dev) B.V.
 - motion-utils 15.0.0: Copyright (c) 2024 [Motion](https://motion.dev) B.V.
 - ms 2.1.3: Copyright (c) 2020 Vercel, Inc.
 - object-assign 4.1.1: Copyright (c) Sindre Sorhus <sindresorhus@gmail.com> (sindresorhus.com)
 - path-to-regexp 8.4.2: Copyright (c) 2014 Blake Embrey (hello@blakeembrey.com)
 - raw-body 3.0.2: Copyright (c) 2013-2014 Jonathan Ong <me@jongleberry.com>; Copyright (c) 2014-2022 Douglas Christopher Wilson <doug@somethingdoug.com>
-- react-resizable-panels 4.27.3: Copyright (c) 2018 Brian Vaughn
+- react-resizable-panels 4.27.5: Copyright (c) 2018 Brian Vaughn
 - require-from-string 2.0.2: Copyright (c) Vsevolod Strukchinsky <floatdrop@gmail.com> (github.com/floatdrop)
 - reselect 5.3.0: Copyright (c) 2015-2018 Reselect Contributors
 - statuses 2.0.2: Copyright (c) 2014 Jonathan Ong <me@jongleberry.com>; Copyright (c) 2016 Douglas Christopher Wilson <doug@somethingdoug.com>
@@ -816,7 +816,7 @@ SOFTWARE.
 For:
 
 - @noble/ciphers 2.5.0: Copyright (c) 2022 Paul Miller (https://paulmillr.com); Copyright (c) 2016 Thomas Pornin <pornin@bolet.org>
-- @noble/hashes 2.5.0: Copyright (c) 2022 Paul Miller (https://paulmillr.com)
+- @noble/hashes 2.5.1: Copyright (c) 2022 Paul Miller (https://paulmillr.com)
 
 ```text
 The MIT License (MIT)
@@ -1538,7 +1538,7 @@ PERFORMANCE OF THIS SOFTWARE.
 
 For:
 
-- ws 8.23.2: Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>; Copyright (c) 2013 Arnout Kazemier and contributors; Copyright (c) 2016 Luigi Pinca and contributors; COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
+- ws 8.23.3: Copyright (c) 2011 Einar Otto Stangvik <einaros@gmail.com>; Copyright (c) 2013 Arnout Kazemier and contributors; Copyright (c) 2016 Luigi Pinca and contributors; COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER
 
 ```text
 Permission is hereby granted, free of charge, to any person obtaining a copy of
