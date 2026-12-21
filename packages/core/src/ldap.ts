@@ -141,8 +141,20 @@ export const normalizeDn = (dn: string) =>
 
 /** The directory's root a DN is under, its trailing dc= parts: `ou=people,dc=example,dc=org` → `dc=example,dc=org`. */
 export function domainOf(dn: string): string {
-  const m = dn.match(/(?:^|,)\s*(dc\s*=(?:\\.|[^,])*(?:,\s*dc\s*=(?:\\.|[^,])*)*)\s*$/i);
-  return m ? m[1] : dn;
+  // Split only at unescaped commas. A non-domain component resets the trailing run.
+  let start = 0;
+  let domain = -1;
+  for (let i = 0; i <= dn.length; i++) {
+    if (dn[i] === '\\' && i + 1 < dn.length) {
+      i++;
+      continue;
+    }
+    if (i !== dn.length && dn[i] !== ',') continue;
+    if (!/^\s*dc\s*=/i.test(dn.slice(start, i))) domain = -1;
+    else if (domain < 0) domain = start;
+    start = i + 1;
+  }
+  return domain < 0 ? dn : dn.slice(domain).trimStart();
 }
 
 /** A DN's first RDN value: `cn=Ops,ou=groups,dc=example,dc=org` → `Ops`. */

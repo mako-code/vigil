@@ -71,4 +71,7 @@ test('domainOf: the trailing dc= parts a DN is under (where nested groups are se
   assert.equal(domainOf('ou=people,dc=example,dc=org'), 'dc=example,dc=org');
   assert.equal(domainOf('OU=Users, DC=ad,DC=corp,DC=com'), 'DC=ad,DC=corp,DC=com');
   assert.equal(domainOf('ou=x,o=corp'), 'ou=x,o=corp');
+  assert.equal(domainOf('ou=team\\,dc=fake, DC = example,dc=org'), 'DC = example,dc=org');
+  assert.equal(domainOf('dc=old,ou=x,dc=a\\,b,dc=org'), 'dc=a\\,b,dc=org');
+  assert.equal(domainOf('dc=old,ou=x'), 'dc=old,ou=x');
 });

@@ -422,32 +422,14 @@ func probeHTTP(ctx context.Context, p Spec, timeoutS int) Result {
 		}
 	}
 	var cert *int64
-	var verifyErr error
 	tr := &http.Transport{
 		Proxy:             nil,
 		DisableKeepAlives: true,
 		DialContext: func(ctx context.Context, network, _ string) (net.Conn, error) {
 			return (&net.Dialer{}).DialContext(ctx, "tcp", net.JoinHostPort(target.Address, port))
 		},
-		TLSClientConfig: &tls.Config{
-			InsecureSkipVerify: true, //nolint:gosec // the chain and the name are checked below when asked; the end date is read either way
-			ServerName:         serverName(u.Hostname()),
-			VerifyConnection: func(cs tls.ConnectionState) error {
-				if len(cs.PeerCertificates) == 0 {
-					return nil
-				}
-				end := cs.PeerCertificates[0].NotAfter.UnixMilli()
-				cert = &end
-				if p.TLSVerify {
-					opts := x509.VerifyOptions{DNSName: u.Hostname(), Intermediates: x509.NewCertPool()}
-					for _, c := range cs.PeerCertificates[1:] {
-						opts.Intermediates.AddCert(c)
-					}
-					_, verifyErr = cs.PeerCertificates[0].Verify(opts)
-				}
-				return nil
-			},
-		},
+		// Let the handshake authenticate the host before net/http can send the URL or Basic Auth.
+		TLSClientConfig: &tls.Config{InsecureSkipVerify: !p.TLSVerify}, // explicit opt-out for self-signed endpoints
 	}
 	client := &http.Client{Transport: tr, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 	req, err := http.NewRequestWithContext(ctx, "GET", u.String(), nil)
@@ -464,14 +446,21 @@ func probeHTTP(ctx context.Context, p Spec, timeoutS int) Result {
 	t0 := time.Now()
 	res, err := client.Do(req)
 	if err != nil {
+		// Expiry monitoring also needs the leaf from a refused handshake.
+		var invalid *tls.CertificateVerificationError
+		if errors.As(err, &invalid) && len(invalid.UnverifiedCertificates) > 0 {
+			end := invalid.UnverifiedCertificates[0].NotAfter.UnixMilli()
+			cert = &end
+		}
 		return fail(ErrorWords(err, timeoutS), nil, nil, cert)
 	}
 	defer res.Body.Close()
+	if res.TLS != nil && len(res.TLS.PeerCertificates) > 0 {
+		end := res.TLS.PeerCertificates[0].NotAfter.UnixMilli()
+		cert = &end
+	}
 	ms := since(t0)
 	code := res.StatusCode
-	if secure && p.TLSVerify && verifyErr != nil {
-		return fail(ErrorWords(verifyErr, timeoutS), ms, &code, cert)
-	}
 	if !StatusPasses(code, p.Expect) {
 		e := p.Expect
 		if e == "" {
@@ -494,11 +483,4 @@ func probeHTTP(ctx context.Context, p Spec, timeoutS int) Result {
 		return fail(`"`+p.Keyword+`" is not on the page`, ms, &code, cert)
 	}
 	return Result{OK: true, MS: ms, Code: &code, CertNotAfter: cert}
-}
-
-func serverName(host string) string {
-	if isIP(strings.Trim(host, "[]")) {
-		return ""
-	}
-	return host
 }

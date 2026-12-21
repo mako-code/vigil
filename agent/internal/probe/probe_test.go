@@ -2,8 +2,11 @@ package probe
 
 import (
 	"context"
+	"net/http"
+	"net/http/httptest"
 	"net/netip"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -103,5 +106,29 @@ func TestStatusPasses(t *testing.T) {
 		if StatusPasses(c.code, c.expect) != c.ok {
 			t.Errorf("%+v", c)
 		}
+	}
+}
+
+func TestTLSVerificationBeforeRequest(t *testing.T) {
+	var requests atomic.Int32
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer server.Close()
+	spec := Spec{URL: strings.Replace(server.URL, "https://", "https://demo:example@", 1), TLSVerify: true}
+	strict := Probe(t.Context(), spec)
+	if strict.OK || strict.Code != nil || strict.Error == nil || requests.Load() != 0 {
+		t.Fatalf("untrusted certificate must stop the request during handshake: requests=%d result=%+v", requests.Load(), strict)
+	}
+	expiry := server.Certificate().NotAfter.UnixMilli()
+	if strict.CertNotAfter == nil || *strict.CertNotAfter != expiry {
+		t.Fatal("strict check lost the certificate expiration")
+	}
+	spec.URL = server.URL
+	spec.TLSVerify = false
+	unchecked := Probe(t.Context(), spec)
+	if !unchecked.OK || requests.Load() != 1 || unchecked.CertNotAfter == nil || *unchecked.CertNotAfter != expiry {
+		t.Fatalf("explicit opt-out should still report expiration: %+v", unchecked)
 	}
 }
