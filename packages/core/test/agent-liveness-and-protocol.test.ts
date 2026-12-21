@@ -7,6 +7,7 @@
  *
  *   node --test packages/core/test/agent-liveness-and-protocol.test.ts
  */
+import { once } from 'node:events';
 import { fileURLToPath } from 'node:url';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
@@ -141,12 +142,28 @@ test('Core sends a single ping per interval to newly enrolled and returning agen
         trust: (pub) => pub === core,
         handlers: { 'system.info': () => ({}) },
       });
-      await until(async () => pings > 0, 5000, 'the first ping');
+      const phase = onboarding_key ? 'after enrollment' : 'on reconnect';
+      await until(
+        async () => pings > 0,
+        5000,
+        () => `the first ping ${phase} (socket state ${ws.readyState})`,
+      );
       await new Promise((resolve) => setTimeout(resolve, 200));
-      assert.equal(pings, 1, onboarding_key ? 'after enrollment' : 'on reconnect');
+      assert.equal(pings, 1, phase);
     } finally {
-      ws.close();
+      if (ws.readyState !== WebSocket.CLOSED) {
+        const closed = once(ws, 'close', { signal: AbortSignal.timeout(5000) });
+        ws.close();
+        await closed;
+      }
     }
+    // A returning agent has disconnected first. Don't race the previous connection's teardown.
+    if (onboarding_key)
+      await until(
+        async () => (await v.read<any>('GetServerState', { server: 'heartbeat' })).connected === false,
+        5000,
+        'Core to record the disconnect',
+      );
   }
 });
 
