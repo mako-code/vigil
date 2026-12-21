@@ -42,6 +42,7 @@
  * modules/commit-poll.ts) asks the repository on a schedule and hands what moved to runHook as a GitEvent of the
  * `poll` provider. A push a poll found and the same push a webhook delivered are one run (takeRef).
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import { workflowRunParams } from './workflow-trigger.ts';
 import { Hono, type Context } from 'hono';
 import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
@@ -1235,7 +1236,7 @@ export function webhookRoutes() {
 /** Every webhook URL a resource has, per provider and action, with how it is signed. */
 function webhookUrls(r: Hookable, branch?: string) {
   const slug = SLUG_OF[r.type];
-  const base = `${core.config.public_url.replace(/\/+$/, '')}/listener`;
+  const base = `${trimTrailing(core.config.public_url, '/')}/listener`;
   const allowed = ACTIONS[slug];
   const actions = allowed === 'branch' ? [ANY_BRANCH, branch || 'main'] : allowed;
   const providers = {} as Record<Provider, Record<string, string>>;

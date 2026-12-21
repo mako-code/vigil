@@ -105,7 +105,20 @@ export function hostPortVariables(
     for (const raw of s.ports) {
       // the ${…} parts are set aside first: their defaults can hold a colon (an address)
       const refs: string[] = [];
-      const masked = raw.replace(/\$\{[^}]*\}|\$[A-Za-z_][A-Za-z0-9_]*/g, (m) => `\u0000${refs.push(m) - 1}\u0000`);
+      if (raw.includes('\u0000')) continue;
+      const mask = (m: string) => `\u0000${refs.push(m) - 1}\u0000`;
+      const chunks: string[] = [];
+      let cursor = 0;
+      for (;;) {
+        const start = raw.indexOf('${', cursor);
+        if (start < 0) break;
+        const end = raw.indexOf('}', start + 2);
+        if (end < 0) break;
+        chunks.push(raw.slice(cursor, start), mask(raw.slice(start, end + 1)));
+        cursor = end + 1;
+      }
+      chunks.push(raw.slice(cursor));
+      const masked = chunks.join('').replace(/\$[A-Za-z_][A-Za-z0-9_]*/g, mask);
       const [spec = '', proto] = masked.split('/');
       const parts = spec.split(':');
       if (parts.length < 2) continue;

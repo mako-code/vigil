@@ -18,6 +18,7 @@
  * Rules are an admin's alone: a rule says who gets in without a password. Every change ends the credentials made under
  * the rule before.
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import { Hono } from 'hono';
 import type { CiIssuer, ResourceTarget } from '@vigil/shared';
 import { CI_ISSUERS, CI_ISSUER_URL, CiTrustConfigSchema, ciWho } from '@vigil/shared';
@@ -322,7 +323,7 @@ export function registerCiTrust() {
     (_p, ctx) => {
       requireAdmin(ctx.user);
       // the addresses are Core's own; the audience is empty until it was told its public URL
-      const base = core.config.public_url.trim().replace(/\/+$/, '');
+      const base = trimTrailing(core.config.public_url.trim(), '/');
       return {
         audience: ciAudience(),
         audience_set: !!ciAudience(),

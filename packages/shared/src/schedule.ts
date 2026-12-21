@@ -104,14 +104,16 @@ export function englishToCron(input: string): string {
     const t = atPart(m[2]);
     return `${t.sec} ${t.m} ${t.h} ${d} * *`;
   }
-  if ((m = s.match(/^(?:every |on )?([a-z ,]+?)(?: at (.+))?$/))) {
-    const names = m[1]
-      .split(/\s*(?:,|and|&)\s*/)
+  const at = s.indexOf(' at ');
+  const weekdays = (at < 0 ? s : s.slice(0, at)).replace(/^(?:every |on )/, '');
+  if (/^[a-z ,]+$/.test(weekdays)) {
+    const names = weekdays
+      .split(/,|and|&/)
       .map((x) => x.trim().replace(/s$/, ''))
       .filter(Boolean);
     const days = names.map((n) => DAYS[n] ?? DAYS[n + 's']);
     if (days.length && days.every((d) => d !== undefined)) {
-      const t = atPart(m[2]);
+      const t = atPart(at < 0 ? undefined : s.slice(at + 4));
       return `${t.sec} ${t.m} ${t.h} * * ${[...new Set(days)].sort().join(',')}`;
     }
   }

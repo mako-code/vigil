@@ -438,7 +438,7 @@ function addImport(abs, code, needMsg) {
   const rel = path.relative(path.dirname(abs), path.join(WEB, 'i18n')).replace(/\\/g, '/');
   const spec = rel.startsWith('.') ? rel : `./${rel}`;
   const want = ['t', ...(needMsg ? ['Msg'] : [])];
-  const re = new RegExp(`import \\{([^}]*)\\} from '${spec.replace(/[.]/g, '\\.')}';`);
+  const re = new RegExp(`import \\{([^}]*)\\} from '${RegExp.escape(spec)}';`);
   const m = re.exec(code);
   if (m) {
     const have = m[1]

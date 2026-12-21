@@ -58,7 +58,7 @@ for (const f of sheets) {
 }
 const imports = code + sheets.map(read).join('\n');
 for (const f of sheets) {
-  const b = basename(f).replace(/\./g, '\\.');
+  const b = RegExp.escape(basename(f));
   if (!new RegExp(`['"/]${b}['"]`).test(imports)) problems.push(`${relative(ROOT, f)}: nothing imports this stylesheet`);
 }
 

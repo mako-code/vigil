@@ -19,7 +19,7 @@
  */
 import { Hono, type Context } from 'hono';
 import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 import {
   generateAuthenticationOptions,
   generateRegistrationOptions,
@@ -224,8 +224,7 @@ const normCode = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
 function newRecoveryCodes(): { plain: string[]; hashed: string[] } {
   const alpha = 'abcdefghjkmnpqrstuvwxyz23456789';
   const plain = Array.from({ length: 10 }, () => {
-    const b = randomBytes(10);
-    const s = [...b].map((x) => alpha[x % alpha.length]).join('');
+    const s = Array.from({ length: 10 }, () => alpha[randomInt(alpha.length)]).join('');
     return `${s.slice(0, 5)}-${s.slice(5)}`;
   });
   return { plain, hashed: plain.map((p) => hashSecret(`recovery:${normCode(p)}`)) };

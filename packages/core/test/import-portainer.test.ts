@@ -128,7 +128,7 @@ test('the preview: stacks, containers, environments, registries and people; noth
   const git = row('GitAccount:github.com|acme-bot');
   assert.deepEqual([git.ask_token, git.warnings[0].code], [true, 'tokenAsked']);
   assert.ok(row('RegistryAccount:r:ghcr.io|acme-bot') && row('RegistryAccount:r:docker.io|acmehub'));
-  assert.ok(!p.rows.some((r: any) => r.id.includes('quay.io')), 'a registry with no sign-in is no account');
+  assert.ok(!p.rows.some((r: any) => r.id.split('|', 1)[0] === 'RegistryAccount:r:quay.io'), 'a registry with no sign-in is no account');
   assert.ok(row('People:all').warnings.some((w: any) => w.code === 'teamsNotImported' && w.params.n === 1));
   // a stack whose text names a secret of Vigil's can only be left out
   assert.deepEqual([row('App:4').choices, row('App:4').warnings[0].code], [['skip'], 'foreignReference']);

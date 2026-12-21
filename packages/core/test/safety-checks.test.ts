@@ -112,6 +112,8 @@ before(async () => {
       '5',
       '-subj',
       '/CN=localhost',
+      '-addext',
+      'subjectAltName=IP:127.0.0.1,DNS:localhost',
     ],
     { stdio: 'ignore' },
   );

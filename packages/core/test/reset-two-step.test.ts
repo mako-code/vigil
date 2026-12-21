@@ -18,13 +18,12 @@
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RUN, startCore, type Vigil } from './helpers.ts';
+import { runHostCommand, RUN, startCore, type Vigil } from './helpers.ts';
 import { base32Decode, Browser, stepNow, totp } from './fake-oidc.ts';
 import { SoftAuthenticator, type SoftKind } from './soft-authenticator.ts';
 
@@ -44,12 +43,12 @@ after(async () => {
 
 /** the command as an operator runs it on the host: Core's own entry point, against the data dir */
 const run = (args: string[], o: { dataDir?: string; script?: string } = {}) =>
-  spawnSync(process.execPath, [o.script ?? MAIN, ...args], {
-    cwd: ROOT,
+  runHostCommand(process.execPath, [o.script ?? MAIN, ...args], {
     // (nothing of this Core's address: the command has no network path, only the folder)
-    env: { ...process.env, VIGIL_DATA_DIR: o.dataDir ?? v.dataDir, VIGIL_URL: '', DOCKER_HOST: 'tcp://127.0.0.1:1' },
-    encoding: 'utf8',
-    timeout: 30_000,
+    ...process.env,
+    VIGIL_DATA_DIR: o.dataDir ?? v.dataDir,
+    VIGIL_URL: '',
+    DOCKER_HOST: 'tcp://127.0.0.1:1',
   });
 const reset = (args: string, o: { dataDir?: string } = {}) => run(['reset-two-step', ...args.split(' ').filter(Boolean)], o);
 
@@ -130,7 +129,7 @@ test('reset-two-step: on the host, with Core running: the app, passkeys, securit
   }
   assert.ok(waits, 'the second step waits after wrong codes');
 
-  const r = reset(name);
+  const r = await reset(name);
   assert.equal(r.status, 0, r.stderr);
   assert.match(
     r.stdout,
@@ -189,7 +188,7 @@ test('reset-two-step: on the host, with Core running: the app, passkeys, securit
   // ---- once more: there is nothing left to reset, nothing changes, and it says so
   const idle = stored(name)!;
   await v.write('ResetUserTwoFactor', { user: name });
-  const none = reset(name);
+  const none = await reset(name);
   assert.equal(none.status, 0, none.stderr);
   assert.match(none.stdout, new RegExp(`^${name} has no two-step sign-in: .*Nothing was changed\\.$`, 'm'));
   assert.equal((await v.read<any[]>('ListActivity', { limit: 50 })).filter((x) => x.operation === 'ResetTwoStepFromShell').length, 1);
@@ -211,7 +210,7 @@ test('reset-two-step: where the security policy asks the person for two-step sig
     assert.deepEqual(locked.data.second_factor, ['passkey'], 'only the key signs in: without it there is no way in');
     assert.equal(stored(name)!.codes, 0, 'and no recovery code: they come with an authenticator app');
 
-    const r = reset(name);
+    const r = await reset(name);
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /1 security key removed\./);
     assert.match(
@@ -242,7 +241,7 @@ test('reset-two-step: an account whose passkey was its only way in is told to ge
   const db = new DatabaseSync(join(v.dataDir, 'vigil.db'));
   db.prepare('UPDATE users SET password_hash = NULL WHERE username = ?').run(name);
   db.close();
-  const r = reset(name);
+  const r = await reset(name);
   assert.equal(r.status, 0, r.stderr);
   assert.match(
     r.stdout,
@@ -256,25 +255,25 @@ test('reset-two-step: what it refuses: a name that does not exist, a service use
   await addApp(dee, name);
   const unchanged = () => assert.deepEqual([stored(name)!.totp_enabled, stored(name)!.codes], [true, 10]);
 
-  const nobody = reset(`${P}nobody-here`);
+  const nobody = await reset(`${P}nobody-here`);
   assert.equal(nobody.status, 1);
   assert.match(nobody.stderr, new RegExp(`^No user ${P}nobody-here in `));
   assert.equal(nobody.stdout, '');
   await v.write('CreateServiceUser', { username: `${P}svc`, description: 'CI' });
-  const svc = reset(`${P}svc`);
+  const svc = await reset(`${P}svc`);
   assert.equal(svc.status, 1);
   assert.match(svc.stderr, /is a service user: it signs in with API keys only/);
   // no name, two names, an option it does not know (reset-password's --admin is not its own)
   for (const bad of ['', `${name} ${P}svc`, `${name} --admin`, `${name} --force`]) {
-    const r = reset(bad);
+    const r = await reset(bad);
     assert.equal(r.status, 1, `"${bad}"`);
     assert.match(r.stderr, /Usage: node packages\/core\/src\/main\.ts reset-two-step <username> \[--data-dir <dir>\]/);
   }
   const empty = mkdtempSync(join(scratch, 'empty-'));
-  const nodb = reset(name, { dataDir: empty });
+  const nodb = await reset(name, { dataDir: empty });
   assert.equal(nodb.status, 1);
   assert.match(nodb.stderr, /No Vigil database in/);
-  assert.match(reset(`${name} --data-dir ${empty}`).stderr, /No Vigil database in/);
+  assert.match((await reset(`${name} --data-dir ${empty}`)).stderr, /No Vigil database in/);
   unchanged();
 
   // a data dir this user cannot read: the command reads nothing and changes nothing
@@ -282,7 +281,7 @@ test('reset-two-step: what it refuses: a name that does not exist, a service use
     const closed = mkdtempSync(join(scratch, 'closed-'));
     chmodSync(closed, 0o000);
     try {
-      const r = reset(name, { dataDir: closed });
+      const r = await reset(name, { dataDir: closed });
       assert.equal(r.status, 1);
       assert.match(r.stderr, /cannot read and write|No Vigil database/);
     } finally {
@@ -311,18 +310,18 @@ test('reset-two-step: through the vigil command, as the image runs it; and vigil
   const eve = await person(name);
   await addApp(eve, name);
   // `vigil reset-two-step <username>` (the image: docker exec -it vigil vigil reset-two-step ada)
-  const r = run(['reset-two-step', name], { script: CLI });
+  const r = await run(['reset-two-step', name], { script: CLI });
   assert.equal(r.status, 0, r.stderr);
   assert.match(r.stdout, new RegExp(`^Two-step sign-in of ${name} is reset: the authenticator app and 10 recovery codes removed\\.`, 'm'));
   assert.deepEqual([stored(name)!.totp_enabled, stored(name)!.codes], [false, 0]);
   assert.equal(await me(eve), null);
   // with --data-dir, and a refusal's exit code comes through
-  assert.match(run(['reset-two-step', name, '--data-dir', v.dataDir], { script: CLI }).stdout, /has no two-step sign-in/);
-  const no = run(['reset-two-step', `${P}nobody-here`], { script: CLI });
+  assert.match((await run(['reset-two-step', name, '--data-dir', v.dataDir], { script: CLI })).stdout, /has no two-step sign-in/);
+  const no = await run(['reset-two-step', `${P}nobody-here`], { script: CLI });
   assert.equal(no.status, 1);
   assert.match(no.stderr, /No user/);
   assert.match(
-    run(['--help'], { script: CLI }).stdout,
+    (await run(['--help'], { script: CLI })).stdout,
     /vigil reset-two-step <username>\s+on Core's host: removes that account's authenticator app/,
   );
 
@@ -330,7 +329,7 @@ test('reset-two-step: through the vigil command, as the image runs it; and vigil
   // (docs/site/security/policies.md). The vigil command used to drop the flag, so the networks stayed as they were
   await v.write('UpdateSecurityPolicy', { policy: { networks: { admin_cidrs: ['127.0.0.0/8', '::1/128'] } } });
   try {
-    const cleared = run(['reset-password', name, '--clear-admin-networks'], { script: CLI });
+    const cleared = await run(['reset-password', name, '--clear-admin-networks'], { script: CLI });
     assert.equal(cleared.status, 0, cleared.stderr);
     assert.match(cleared.stderr, /The security policy's admin networks are empty now/);
     assert.deepEqual((await v.read<any>('GetSecurityPolicy')).policy.networks.admin_cidrs, []);
@@ -357,7 +356,7 @@ test('reset-two-step: with Core stopped, against its data dir; Core starts on wh
     await other.stop();
   }
   try {
-    const r = reset(name, { dataDir });
+    const r = await reset(name, { dataDir });
     assert.equal(r.status, 0, r.stderr);
     assert.match(r.stdout, /1 security key removed\./);
     assert.deepEqual([stored(name, dataDir)!.keys, stored(name, dataDir)!.totp_enabled], [0, false]);

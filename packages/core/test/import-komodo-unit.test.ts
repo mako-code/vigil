@@ -12,6 +12,7 @@ import { mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
+import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { X509Certificate } from 'node:crypto';
 import { EXECUTIONS, IMPORT_LIST_KINDS, IMPORT_WARNINGS } from '@vigil/shared';
 import {
@@ -348,6 +349,7 @@ test('what Vigil has: a server of the same name is matched, a taken name gets an
 test('the source address: no login in it, no query, no metadata or link-local address reached', async () => {
   assert.throws(() => sourceAddress('https://user:pw@komodo.lan'), /username or password/);
   assert.throws(() => sourceAddress('https://komodo.lan/?x=1'), /query/);
+  assert.throws(() => sourceAddress('http://komodo.lan', 'ab'.repeat(32)), /requires HTTPS/);
   assert.throws(() => sourceAddress('ftp://komodo.lan'), /http/);
   assert.equal(sourceAddress('komodo.lan:9120').url.href, 'https://komodo.lan:9120/');
   for (const host of ['169.254.169.254', '[fd00:ec2::254]', 'metadata.google.internal', '[::ffff:169.254.169.254]']) {
@@ -443,6 +445,16 @@ test('a self-signed certificate: refused with its fingerprint, taken only with e
     assert.deepEqual(seen, []);
     assert.deepEqual(await sourceJson(sourceAddress(base, fp.toLowerCase().replace(/:/g, ' ')), req), { version: '2.3.4' });
     assert.deepEqual(seen, ['the-key']);
+    // Trust the issuer temporarily. A confirmed fingerprint still has to match.
+    const previous = getCACertificates();
+    try {
+      setDefaultCACertificates([...previous, cert]);
+      assert.deepEqual(await sourceJson(sourceAddress(base), req), { version: '2.3.4' });
+      await assert.rejects(sourceJson(sourceAddress(base, other), req), /not the one you confirmed/);
+      assert.deepEqual(seen, ['the-key', 'the-key']);
+    } finally {
+      setDefaultCACertificates(previous);
+    }
   } finally {
     srv.closeAllConnections();
     srv.close();

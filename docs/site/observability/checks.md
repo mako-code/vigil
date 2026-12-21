@@ -41,7 +41,7 @@ config:
 | `timeout_s` | seconds a probe may take, 1 to 120 | 10 |
 | `retries` | failures in a row that are forgiven | 1 |
 | `tls_warn_days` | HTTPS: warn this many days before the certificate ends (0: never) | 14 |
-| `tls_verify` | HTTPS: the certificate must be valid for the name (off for a self-signed one) | on |
+| `tls_verify` | HTTPS checks verify the certificate and host name before sending the request. Turn this off only for trusted test endpoints without credentials. | on |
 | `enabled` | off keeps the check without probing | on |
 
 A check's address may use plain values as `${{ secrets.NAME }}`, never a secret: its address shows in its results. A check that names a secret is refused when you save it, and one whose value was made a secret later is held.

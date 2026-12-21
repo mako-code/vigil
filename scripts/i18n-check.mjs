@@ -141,7 +141,7 @@ for (const s of sources) {
 const PORTING = fs.existsSync(path.join(ROOT, 'scripts/i18n/port-pending.txt'));
 for (const k of allow.keys())
   if (!allowUsed.has(k) && !(PORTING && (k.startsWith('@vigil/shared\t') || !fs.existsSync(path.join(ROOT, k.split('\t')[0])))))
-    problems.push(`scripts/i18n/stray-allow.txt: ${k.replace('\t', ' ')}: no longer found (remove the line)`);
+    problems.push(`scripts/i18n/stray-allow.txt: ${k.replaceAll('\t', ' ')}: no longer found (remove the line)`);
 problems.push(...strays);
 // ---------------------------------------------------------------- what a key built at run time can be
 // every execution and every write, as the Updates list names them

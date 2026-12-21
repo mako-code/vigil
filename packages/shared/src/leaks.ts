@@ -12,6 +12,7 @@
  * `scanLeaks` returns matches WITH their values (to make one a secret); `maskLeak` is what may leave Core: the field,
  * the line, and at most the first four characters with the length.
  */
+import { trimTrailing } from './trim.ts';
 import { secretRef } from './text.ts';
 
 /** What a finding is, for the words the UI says ("looks like a … "). */
@@ -235,11 +236,7 @@ function keyValue(line: string, kind: 'compose' | 'env'): { key: string; value: 
   return { key: m[2], value, at };
 }
 
-const upperSnake = (s: string) =>
-  s
-    .replace(/[^A-Za-z0-9]+/g, '_')
-    .replace(/^_+|_+$/g, '')
-    .toUpperCase();
+const upperSnake = (s: string) => trimTrailing(s.replace(/[^A-Za-z0-9]+/g, '_').replace(/^_+/, ''), '_').toUpperCase();
 /** A name the variable store takes (letters, digits, _ . -, not starting with a digit). */
 export const leakSecretName = (s: string): string => {
   const n = upperSnake(s).slice(0, 64);

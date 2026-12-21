@@ -10,13 +10,25 @@
  */
 import { DIND } from './dind.ts';
 import { parseTestResponse, observedTest } from './api-traffic.ts';
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { existsSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 export { RUN, runPort } from './dind.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
+
+/** Let the test process handle idle HTTP socket closures while a host command runs. */
+export function runHostCommand(file: string, args: string[], env: NodeJS.ProcessEnv, input?: string) {
+  return new Promise<{ status: number; stdout: string; stderr: string }>((resolve, reject) => {
+    const child = execFile(file, args, { cwd: ROOT, env, timeout: 30_000, encoding: 'utf8' }, (error, stdout, stderr) => {
+      if (!error) return resolve({ status: 0, stdout, stderr });
+      if (error.killed || typeof error.code !== 'number') return reject(error);
+      resolve({ status: error.code, stdout, stderr });
+    });
+    child.stdin?.end(input);
+  });
+}
 
 /**
  * The Go agent's binary (agent/bin/vigil-agent, as `npm run agent:go` builds it; `pretest` builds it before the suite).

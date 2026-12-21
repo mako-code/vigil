@@ -2,6 +2,7 @@
  * Settings › AI: whether Core's MCP server (/mcp, mcp/server.ts) is on, the address clients connect to, and what
  * runs on it now. Anyone signed in reads it (they make their own key for a client); only an admin turns it off or on.
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import { read, write } from '../api.ts';
 import { core } from '../core.ts';
 import { requireAdmin } from '../permissions.ts';
@@ -19,7 +20,7 @@ export function registerMcp() {
         enabled: mcpEnabled(),
         /** VIGIL_MCP=false: off whatever the switch says */
         env_disabled: !core.config.mcp_enabled,
-        url: `${core.config.public_url.replace(/\/+$/, '')}/mcp`,
+        url: `${trimTrailing(core.config.public_url, '/')}/mcp`,
         tools: MCP_TOOLS.map((t) => ({
           name: t.name,
           title: t.title,

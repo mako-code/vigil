@@ -9,9 +9,9 @@
 //   node e2e/perf-web.mjs <core> <out.json> [--runs 3] [--engines chromium,webkit] [--paths /,/apps] [--lang de] [--no-throttle]
 import { fileURLToPath } from 'node:url';
 import http from 'node:http';
-import { readFileSync, writeFileSync, existsSync } from 'node:fs';
+import { readFileSync, writeFileSync, readdirSync } from 'node:fs';
 import { gzipSync, brotliCompressSync, constants } from 'node:zlib';
-import { join } from 'node:path';
+import { join, relative, sep } from 'node:path';
 import { chromium, webkit } from 'playwright-core';
 import { signInPage } from './sign-in-form.mjs';
 import { vigil } from './api.mjs';
@@ -86,12 +86,19 @@ const PATHS = arg('--paths', '')
   : ['/', '/apps', `/apps/${app.id}`, `/servers/${server.id}`, '/activity', '/settings'];
 const label = (p) => p.replace(app.id, ':id').replace(server.id, ':id');
 
+// Only read regular files found in the build. Request paths never become filesystem paths.
+const assets = new Map();
+for (const entry of readdirSync(DIST, { recursive: true, withFileTypes: true })) {
+  if (!entry.isFile()) continue;
+  const file = join(entry.parentPath, entry.name);
+  assets.set('/' + relative(DIST, file).split(sep).join('/'), file);
+}
 const sizes = new Map();
 function compressed(url) {
-  const path = join(DIST, url.split('?')[0]);
+  const path = assets.get(url.split('?')[0]);
   if (sizes.has(path)) return sizes.get(path);
   let s = null;
-  if (existsSync(path)) {
+  if (path) {
     const b = readFileSync(path);
     s = {
       raw: b.length,

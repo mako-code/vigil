@@ -38,6 +38,7 @@
  * for that one repository (Contents: read): its branches and tags (GET /repos/:o/:r/git/matching-refs/…) and releases
  * (GET /repos/:o/:r/releases). What moved runs as the app's push would, its commit marked the same way.
  */
+import { trimTrailing } from '@vigil/shared/trim';
 import { createHash, createHmac, createPrivateKey, randomBytes, sign } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
@@ -78,7 +79,7 @@ const SYS = { type: 'System' as const, id: '' };
 const now = () => Math.floor(Date.now() / 1000);
 const sha = (s: string | Buffer) => createHash('sha256').update(s).digest('hex');
 const b64u = (x: object) => Buffer.from(JSON.stringify(x)).toString('base64url');
-const trimUrl = (u: string) => u.trim().replace(/\/+$/, '');
+const trimUrl = (u: string) => trimTrailing(u.trim(), '/');
 
 /** What the app asks of every account that installs it, and why. Nothing more: it never writes code. */
 export const APP_PERMISSIONS = { contents: 'read', metadata: 'read', statuses: 'write' } as const;

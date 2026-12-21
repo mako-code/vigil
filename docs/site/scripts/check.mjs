@@ -5,6 +5,7 @@
 //   - a generated page is out of date (docs:gen was not run after a change);
 //   - a YAML or JSON example fails to parse, or a blueprint fails offline validation;
 //   - an internal link or #anchor in any page, or a sidebar entry, leads nowhere.
+import { parseFragment } from 'parse5';
 import { fileURLToPath } from 'node:url';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
@@ -13,6 +14,10 @@ import { GROUPS, INTERNAL } from './env.mjs';
 import { checkExamples } from './examples.mts';
 import { checkClientExamples } from './client-examples.mts';
 import { clientFile } from '../../../scripts/standalone-client.mts';
+
+function headingText(node) {
+  return node.nodeName === '#text' ? node.value : (node.childNodes ?? []).map(headingText).join('');
+}
 
 const site = fileURLToPath(new URL('..', import.meta.url));
 const root = fileURLToPath(new URL('../../../', import.meta.url));
@@ -62,8 +67,7 @@ function anchorsOf(text, page = '') {
       out.add(id[1]);
       continue;
     }
-    const text = m[1]
-      .replace(/<[^>]+>/g, '')
+    const text = headingText(parseFragment(m[1]))
       .replace(/`/g, '')
       .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1');
     let slug = slugify(text);

@@ -7,13 +7,12 @@
 import { fileURLToPath } from 'node:url';
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RESOURCE_TYPES, VERSION } from '@vigil/shared';
 import { parseYamlDocs } from '@vigil/shared/sync-format';
-import { startCore, testDataDir, testPort, type Vigil, agentBin } from './helpers.ts';
+import { runHostCommand, startCore, testDataDir, testPort, type Vigil, agentBin } from './helpers.ts';
 import { parseFrameAncestors, passwordMinLength } from '../src/config.ts';
 import { escapeLabel, metricsAllowed } from '../src/metrics.ts';
 import { core, initCore } from '../src/core.ts';
@@ -121,9 +120,10 @@ let inProcDir = '';
 
 // ================================================================== settings that cannot be read stop Core
 const runMain = (script: string, env: Record<string, string>, args: string[] = [], input?: string) =>
-  spawnSync(process.execPath, [script, ...args], {
-    cwd: ROOT,
-    env: {
+  runHostCommand(
+    process.execPath,
+    [script, ...args],
+    {
       ...process.env,
       VIGIL_DATA_DIR: join(files, 'never'),
       VIGIL_PORT: String(testPort(0)),
@@ -132,11 +132,9 @@ const runMain = (script: string, env: Record<string, string>, args: string[] = [
       ...env,
     },
     input,
-    encoding: 'utf8',
-    timeout: 30_000,
-  });
+  );
 
-test('start-up: a *_FILE that cannot be read, a setting given both ways, or a frame origin that is not one stops Core with its name', () => {
+test('start-up: a *_FILE that cannot be read, a setting given both ways, or a frame origin that is not one stops Core with its name', async () => {
   const tok = secretFile('metrics-token', METRICS_TOKEN);
   const cases: [Record<string, string>, RegExp][] = [
     [
@@ -152,7 +150,7 @@ test('start-up: a *_FILE that cannot be read, a setting given both ways, or a fr
     [{ VIGIL_FRAME_ANCESTORS: 'https://dash.example.com; script-src *' }, /VIGIL_FRAME_ANCESTORS: .* is not an origin/],
   ];
   for (const [env, want] of cases) {
-    const r = runMain(MAIN, env);
+    const r = await runMain(MAIN, env);
     assert.equal(r.status, 1, `${JSON.stringify(env)}: ${r.stdout}${r.stderr}`);
     assert.match(r.stderr, /Core did not start/);
     assert.match(r.stderr, want);
@@ -162,11 +160,11 @@ test('start-up: a *_FILE that cannot be read, a setting given both ways, or a fr
     );
   }
   // the agent the same way (its onboarding key)
-  const a = spawnSync(agentBin(), [], {
-    cwd: ROOT,
-    env: { ...process.env, VIGIL_ONBOARDING_KEY_FILE: join(files, 'no-key'), VIGIL_ROOT_DIR: join(files, 'agent-root'), VIGIL_PORT: '0' },
-    encoding: 'utf8',
-    timeout: 30_000,
+  const a = await runHostCommand(agentBin(), [], {
+    ...process.env,
+    VIGIL_ONBOARDING_KEY_FILE: join(files, 'no-key'),
+    VIGIL_ROOT_DIR: join(files, 'agent-root'),
+    VIGIL_PORT: '0',
   });
   assert.equal(a.status, 1, a.stdout + a.stderr);
   assert.match(a.stderr, /The agent did not start: VIGIL_ONBOARDING_KEY_FILE names .*no-key/);
@@ -439,7 +437,7 @@ test('reset-password: on the host, with Core running: a new password once, sessi
     'g2-rex',
   );
 
-  const r = reset('g2-rex');
+  const r = await reset('g2-rex');
   assert.equal(r.status, 0, r.stderr);
   const pw = /^\s{2}(\S+)$/m.exec(r.stdout)?.[1] ?? '';
   assert.ok(pw.length >= 24, r.stdout);
@@ -454,10 +452,10 @@ test('reset-password: on the host, with Core running: a new password once, sessi
 
   // --admin also makes them an admin, enabled; --stdin takes the password from a pipe (policy applied)
   await v.write('UpdateUserCreateRights', { user: u.id, enabled: false });
-  const short = reset('g2-rex --stdin', 'too-short\n');
+  const short = await reset('g2-rex --stdin', 'too-short\n');
   assert.equal(short.status, 1);
   assert.match(short.stderr, /at least 12 characters/);
-  const given = reset('g2-rex --admin --stdin', 'rex-chosen-password\n');
+  const given = await reset('g2-rex --admin --stdin', 'rex-chosen-password\n');
   assert.equal(given.status, 0, given.stderr);
   assert.ok(!given.stdout.includes('rex-chosen-password'), 'a given password is not printed');
   const rex = await v.read('FindUser', { user: 'g2-rex' });
@@ -472,12 +470,12 @@ test('reset-password: on the host, with Core running: a new password once, sessi
   assert.ok(!JSON.stringify(one).includes('rex-chosen-password') && !JSON.stringify(one).includes(pw), 'no password in the run');
 
   // what it refuses: a user who is not there, a service user, options it does not know, no data
-  assert.match(reset('nobody-here').stderr, /No user nobody-here/);
+  assert.match((await reset('nobody-here')).stderr, /No user nobody-here/);
   await v.write('CreateServiceUser', { username: 'g2-svc', description: 'CI' });
-  assert.match(reset('g2-svc').stderr, /service user/);
-  assert.equal(reset('g2-rex --role admin').status, 1);
+  assert.match((await reset('g2-svc')).stderr, /service user/);
+  assert.equal((await reset('g2-rex --role admin')).status, 1);
   const empty = mkdtempSync(join(files, 'empty-'));
-  assert.match(reset('g2-rex', undefined, empty).stderr, /No Vigil database in/);
+  assert.match((await reset('g2-rex', undefined, empty)).stderr, /No Vigil database in/);
 });
 
 test('reset-password: there is no network way to it, and it needs file access to the data dir', async () => {
@@ -497,7 +495,7 @@ test('reset-password: there is no network way to it, and it needs file access to
   const before = getUserRow(core.db.get<{ id: string }>("SELECT id FROM users WHERE username = 'g2-boss'")!.id)!.password_hash;
   chmodSync(inProcDir, 0o000);
   try {
-    const r = reset('g2-boss', undefined, inProcDir);
+    const r = await reset('g2-boss', undefined, inProcDir);
     assert.equal(r.status, 1);
     assert.match(r.stderr, /cannot read and write|No Vigil database/);
   } finally {

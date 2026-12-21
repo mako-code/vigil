@@ -30,7 +30,8 @@ if (process.argv.includes('--json')) {
 function writeMarkdown() {
   const esc = (s) =>
     String(s ?? '')
-      .replace(/\|/g, '\\|')
+      .replaceAll('\\', '\\\\')
+      .replaceAll('|', '\\|')
       .replace(/\n/g, ' ');
   const typeOf = (p) => {
     if (p.const !== undefined) return `\`${JSON.stringify(p.const)}\``;

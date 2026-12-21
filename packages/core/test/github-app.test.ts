@@ -172,7 +172,14 @@ test('the manifest round trip: the state is checked and bound to the session, th
   // its policy and the Core without a built web app, which sends the browser back with the refusal instead)
   const page = await nav(start.url);
   if (page.status === 200) {
-    assert.match(page.headers.get('content-security-policy') ?? '', new RegExp(`form-action ${fake.base.replace(/[.:/]/g, '\\$&')}`));
+    assert.ok(
+      page.headers
+        .get('content-security-policy')
+        ?.split(';')
+        .some(
+          (directive) => directive.trim().split(/\s+/)[0] === 'form-action' && directive.trim().split(/\s+/).slice(1).includes(fake.base),
+        ),
+    );
     const html = await page.text();
     assert.ok(html.includes(`action="${start.action.replace(/&/g, '&amp;')}"`), 'the form posts to GitHub');
   } else assert.match((await said(page)).error ?? '', /web app is not built/);

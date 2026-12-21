@@ -4,6 +4,7 @@
  * contract both ends share: the shapes, the agent methods, and the small pure helpers (names, ids, which backups a
  * rule's retention lets go, which volumes a rule takes).
  */
+import { trimTrailing } from './trim.ts';
 import type { Log } from './entities.ts';
 import type { ScheduleFormat } from './common.ts';
 import { matchesPattern, patternProblem } from './text.ts';
@@ -159,7 +160,7 @@ export function stampTime(stamp: string): number {
 export function volumePath(path: string, o: { allowTop?: boolean } = {}): string {
   const raw = String(path ?? '');
   if (/[\0\n\r]/.test(raw)) throw new Error('A path in a volume has no NUL or line break in it');
-  const rel = raw.replace(/^\/+/, '').replace(/\/+$/, '');
+  const rel = trimTrailing(raw.replace(/^\/+/, ''), '/');
   if (!rel) {
     if (o.allowTop) return '';
     throw new Error('Name a file or folder in the volume');
