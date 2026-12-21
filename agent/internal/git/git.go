@@ -168,12 +168,14 @@ type Ensure struct {
 	Dir     string
 	Git     Source
 	Reclone bool
-	OnClone *Command
-	OnPull  *Command
-	EnvFile *File
-	Redact  []string
-	Emit    proc.Emit
-	Ctx     context.Context
+	// NoSubmodules leaves submodules out: their addresses are the repository's own, checked by nobody
+	NoSubmodules bool
+	OnClone      *Command
+	OnPull       *Command
+	EnvFile      *File
+	Redact       []string
+	Emit         proc.Emit
+	Ctx          context.Context
 }
 
 var ref = regexp.MustCompile(`^[\w./+@-]{1,200}$`)
@@ -234,6 +236,10 @@ func ensureNow(o Ensure) (Result, error) {
 		ctx = context.Background()
 	}
 	run := func(stage, cwd string, args ...string) proc.Log {
+		if o.NoSubmodules {
+			// a checkout an earlier agent made holds them already, and a fetch would follow those by itself
+			args = append([]string{"-c", "fetch.recurseSubmodules=false", "-c", "submodule.recurse=false"}, args...)
+		}
 		return proc.Run("git", args, proc.Options{Stage: stage, Cwd: cwd, Env: env, Emit: o.Emit, Ctx: ctx, Redact: redact})
 	}
 	for _, lock := range []string{"index.lock", "shallow.lock", "HEAD.lock"} {
@@ -251,6 +257,15 @@ func ensureNow(o Ensure) (Result, error) {
 		}
 	}
 	done := func() (Result, error) { return Result{Logs: logs, Path: o.Dir}, nil }
+	// submodules brings them to what the checkout names; false when a step failed. A repository with none has no step.
+	submodules := func(more ...string) bool {
+		if o.NoSubmodules || !exists(filepath.Join(o.Dir, ".gitmodules")) {
+			return true
+		}
+		l := run("Submodules", o.Dir, append([]string{"submodule", "update", "--init", "--recursive"}, more...)...)
+		logs = append(logs, l)
+		return l.Success
+	}
 	switch {
 	case fresh && g.Tag != "":
 		_ = os.RemoveAll(o.Dir)
@@ -276,7 +291,9 @@ func ensureNow(o Ensure) (Result, error) {
 				return done()
 			}
 		}
-		run("Submodules", o.Dir, "submodule", "update", "--init", "--recursive", "--depth", "1")
+		if g.Commit == "" && !submodules("--depth", "1") {
+			return done()
+		}
 	case fresh:
 		_ = os.RemoveAll(o.Dir)
 		if err := os.MkdirAll(filepath.Dir(o.Dir), 0o755); err != nil {
@@ -290,7 +307,11 @@ func ensureNow(o Ensure) (Result, error) {
 		if branch == "" {
 			branch = "main"
 		}
-		l := run("Clone repo", "", "clone", "--depth", depth, "--branch", branch, "--single-branch", "--recurse-submodules", u, o.Dir)
+		args := []string{"clone", "--depth", depth, "--branch", branch, "--single-branch"}
+		if !o.NoSubmodules {
+			args = append(args, "--recurse-submodules")
+		}
+		l := run("Clone repo", "", append(args, u, o.Dir)...)
 		logs = append(logs, l)
 		if !l.Success {
 			return done()
@@ -306,7 +327,9 @@ func ensureNow(o Ensure) (Result, error) {
 		if !co.Success {
 			return done()
 		}
-		run("Submodules", o.Dir, "submodule", "update", "--init", "--recursive")
+		if g.Commit == "" && !submodules() {
+			return done()
+		}
 	default:
 		branch := g.Branch
 		if branch == "" {
@@ -322,7 +345,9 @@ func ensureNow(o Ensure) (Result, error) {
 		if !r.Success {
 			return done()
 		}
-		run("Submodules", o.Dir, "submodule", "update", "--init", "--recursive")
+		if g.Commit == "" && !submodules() {
+			return done()
+		}
 	}
 	if g.Commit != "" {
 		short := g.Commit
@@ -340,6 +365,10 @@ func ensureNow(o Ensure) (Result, error) {
 		}
 		logs = append(logs, co)
 		if !co.Success {
+			return done()
+		}
+		// that commit's submodules, not the branch head's
+		if !submodules() {
 			return done()
 		}
 	}

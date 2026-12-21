@@ -305,6 +305,8 @@ func WatchThenProbe(ctx context.Context, w Watch, v Spec, emit proc.Emit, redact
 					l.say(x.why)
 				}
 			}
+			// never its lines: a container's log is read with Logs, a run with View
+			l.say("What it printed is in its log, on the app's Logs tab.")
 			return l.end(false, fmt.Sprintf("%s, %d s after the deploy", failed.why, int64(math.Round(float64(now-start)/1000))))
 		}
 		var waiting []string
