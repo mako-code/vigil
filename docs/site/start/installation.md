@@ -17,9 +17,7 @@ This page installs Core on one host, then shows how to add the agent to more. It
 
 ## With Docker Compose
 
-Check [GitHub Releases](https://github.com/mako-code/vigil/releases) for available images. If no release is listed, [clone the repository](#from-source) and [build the Core image](#building-the-images) with the included Compose file. The examples below use published images.
-
-This is the way to run Vigil. Make a folder for it and save this as `compose.yaml`:
+Choose a [published version](https://github.com/mako-code/vigil/releases) or [build Core from source](#building-the-images). For a single host, create a folder and save the following as `compose.yaml`:
 
 ```yaml
 services:
@@ -71,7 +69,7 @@ Open `http://localhost:8460`. The sign-in page says where that file is; sign in 
 
 ### Pin a version
 
-`latest` follows every release. To upgrade only when you choose, pin a version with `VIGIL_IMAGE`: `1.1` follows that line's fixes, `1.1.0` stays put.
+`latest` follows every release. To upgrade only when you choose, pin a version with `VIGIL_IMAGE`: `1.1` follows that line's fixes, `1.1.1` stays put.
 
 ```sh
 VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1 docker compose up -d
@@ -82,8 +80,8 @@ A tag is what the registry says it is on the day you pull. A digest names the im
 Each release is signed with cosign and the project's key by the release workflow. Its public key is `cosign.pub` at the root of the repository. To check an image before you run it, with that file beside you:
 
 ```sh
-cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.0
-docker buildx imagetools inspect ghcr.io/mako-code/vigil-core:1.1.0 --format '{{ json .SBOM }}'        # its SBOM
+cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.1
+docker buildx imagetools inspect ghcr.io/mako-code/vigil-core:1.1.1 --format '{{ json .SBOM }}'        # its SBOM
 ```
 
 The signatures are not in a public transparency log, so the check skips it (`--insecure-ignore-tlog=true`); the key is what proves the image came from the release workflow. Each image also carries an SBOM and a provenance attestation.
