@@ -106,9 +106,9 @@ pages).
 
 | Package | Version | Licence | In |
 |---|---|---|---|
-| `@babel/runtime` | 8.1.5 | MIT | web app |
-| `@base-ui/react` | 1.9.0 | MIT | web app |
-| `@base-ui/utils` | 0.5.0 | MIT | web app |
+| `@babel/runtime` | 8.1.8 | MIT | web app |
+| `@base-ui/react` | 1.10.0 | MIT | web app |
+| `@base-ui/utils` | 0.6.0 | MIT | web app |
 | `@codemirror/autocomplete` | 6.20.4 | MIT | web app |
 | `@codemirror/commands` | 6.11.2 | MIT | web app |
 | `@codemirror/lang-javascript` | 6.2.5 | MIT | web app |
@@ -491,9 +491,9 @@ shall terminate as of the date such litigation is filed.
 
 For:
 
-- @babel/runtime 8.1.5: Copyright (c) 2014-present Sebastian McKenzie and other contributors
-- @base-ui/react 1.9.0: Copyright (c) 2019 Material-UI SAS
-- @base-ui/utils 0.5.0: Copyright (c) 2019 Material-UI SAS
+- @babel/runtime 8.1.8: Copyright (c) 2014-present Sebastian McKenzie and other contributors
+- @base-ui/react 1.10.0: Copyright (c) 2019 Material-UI SAS
+- @base-ui/utils 0.6.0: Copyright (c) 2019 Material-UI SAS
 - @codemirror/autocomplete 6.20.4: Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 - @codemirror/commands 6.11.2: Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
 - @codemirror/lang-javascript 6.2.5: Copyright (C) 2018-2021 by Marijn Haverbeke <marijn@haverbeke.berlin> and others
