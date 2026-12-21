@@ -1,11 +1,11 @@
-# Every push and pull request: types, the feature inventory, motion on tokens, the unit suite against a sandboxed
+# Pushes to main and pull requests: types, the feature inventory, motion on tokens, the unit suite against a sandboxed
 # Docker, the web build, the three images built and started (amd64, nothing pushed), and the Go agent.
 name: CI
 
 on:
   push:
-    branches: ['**']
-    tags-ignore: ['**']
+    # A PR already tests its merge with main. A second run on its branch creates duplicate required check names.
+    branches: [main]
   pull_request:
 
 permissions:
@@ -186,6 +186,14 @@ jobs:
           test "$(docker run --rm vigil-cli:ci vigil --version)" = 0.0.0-ci
           docker run --rm vigil-cli:ci sh -ec 'test "$(id -u)" = 1000 && test -w "$HOME" && vigil --version'
           docker run --rm vigil-cli:ci vigil --help | grep 'vigil app deploy' >/dev/null
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+        with:
+          cosign-release: v3.1.4
+      - name: Native AMD64 Compose install and upgrade
+        env:
+          INSTALL_RUNNER: ${{ runner.environment }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/verify-install.sh vigil-core:ci 0.0.0-ci
       - name: Core starts, answers and serves the app
         run: |
           docker run -d --name vigil-ci -p 127.0.0.1:8460:8460 -v /var/run/docker.sock:/var/run/docker.sock \

@@ -244,6 +244,7 @@ async function pollServer(s: Resource<'Server'>) {
   const peer = agent(s.id);
   const snap = snapshots.get(s.id) ?? { containers: [], containers_at: 0, stats_at: 0 };
   snapshots.set(s.id, snap);
+  const beforePoll = snap.containers;
   try {
     const [stats, list] = await Promise.all([
       s.config.collect_stats ? peer.call('system.stats', {}, { timeout: 15_000 }) : Promise.resolve(undefined),
@@ -268,7 +269,8 @@ async function pollServer(s: Resource<'Server'>) {
         core.db.run('INSERT INTO stats (server_id, ts, data) VALUES (?, ?, ?)', s.id, stats.ts, JSON.stringify(compact(stats)));
       }
     }
-    setContainers(s.id, list);
+    // Stats can arrive after a deploy or destroy refreshed the container list. Keep that newer snapshot.
+    if (snap.containers === beforePoll) setContainers(s.id, list);
   } catch (e) {
     // said once when it starts failing (Diagnostics shows it while it lasts), and once when it is read again
     if (!snap.error) log.warn(`Could not read ${s.name}'s stats and containers`, e);

@@ -351,7 +351,16 @@ test('DeployApp, CheckAppForUpdate and DestroyApp take several apps: by a patter
   assert.ok(quiet.success, v.logsOf(quiet));
   const destroyed = await v.run('DestroyApp', { apps: [`${P}many-a`, `${P}many-b`] });
   assert.ok(destroyed.success, v.logsOf(destroyed));
-  assert.equal(await state(`${P}many-b`), 'Down');
+  for (const app of [`${P}many-a`, `${P}many-b`]) {
+    assert.equal(
+      await eventually(
+        () => state(app),
+        (x) => x === 'Down',
+      ),
+      'Down',
+      app,
+    );
+  }
   await assert.rejects(v.execute('DeployApp', { apps: [`${P}nope`] }), /404/);
   for (const n of ['many-a', 'many-b']) await v.write('DeleteApp', { app: `${P}${n}` });
 });
