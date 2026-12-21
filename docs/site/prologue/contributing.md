@@ -166,6 +166,10 @@ Run `npm run release -- 1.0.1 --dry-run` to preview a version change. An unknown
 
 `npm run release -- 1.0.1` sets the version everywhere, commits and tags it; pushing the tag runs the Release workflow (`.github/workflows/release.yml`), which publishes the images to GHCR and makes the GitHub release. It signs the images, the CLI file and the agent's files with the project's key (`cosign.pub` is its public half).
 
+Before anything is published, a native Linux AMD64 runner builds Core from the tag and starts it with the shipped `compose.yaml`. It checks a clean install, then creates accounts on the latest stable GitHub release and upgrades that installation to the candidate. The runner verifies the previous image’s signature and runs it by digest. Both paths check sign-in, the embedded agent through terminal commands, the web app and the docs. The upgrade must preserve the rotated admin password and both account IDs.
+
+If the baseline cannot be verified or either path fails, the image and GitHub release jobs stay blocked. Check **Native AMD64 install and upgrade** in the release run. The **Images build and start** CI job runs the same script before merge. The publication job builds the multi-platform images separately, so still verify the published digests after release.
+
 A release is protected three ways. The publishing workflow refuses a private repository and checks the release environment before signing.
 
 - **The tag must be on `main`.** The workflow's first job refuses a tag on any other commit, before anything is built: push `main` first, then the tag.
