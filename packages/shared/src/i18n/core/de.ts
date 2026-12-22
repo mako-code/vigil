@@ -842,6 +842,7 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'err.sync.tooManyFiles': "Höchstens {max} Dateien und insgesamt 4 MB werden auf einmal geplant",
   'err.sync.envAndTarget': "{name} gibt sowohl eine Umgebung als auch einen Server oder Swarm an. Ein Wert für einen einzelnen Server ist ein Basiswert, darum wird er übersprungen",
   'err.sync.roleNamesMissing': "Die Rolle {name} verweist auf {what}, das es nicht gibt: Dieser Teil wird ausgelassen",
+  'err.sync.groupNamesMissing': "Die Benutzergruppe {name} verweist auf {what}, aber kein Konto heißt so: Dieser Teil wird ausgelassen",
   'err.sync.noSuchEnv': "{name}: Es gibt keine Umgebung {env}; der Wert dort wird übersprungen",
   'err.templateSources.atMostMaxSourcesTemplateSources': "Höchstens {MAX_SOURCES} Template-Quellen",
   'err.templateSources.noSuchTemplateSource': "Keine solche Template-Quelle",

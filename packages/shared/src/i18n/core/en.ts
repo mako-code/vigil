@@ -842,6 +842,7 @@ export const CORE_EN = {
   'err.sync.tooManyFiles': "At most {max} files, and 4 MB in all, are planned at once",
   'err.sync.envAndTarget': "{name} gives both an environment and a server or swarm. A value for one server is a base value, so it is skipped",
   'err.sync.roleNamesMissing': "The role {name} refers to {what}, which is not there: that part is left out",
+  'err.sync.groupNamesMissing': "The user group {name} names {what}, and no account has that name: that part is left out",
   'err.sync.noSuchEnv': "{name}: there is no environment {env}; its value there is skipped",
   'err.templateSources.atMostMaxSourcesTemplateSources': "At most {MAX_SOURCES} template sources",
   'err.templateSources.noSuchTemplateSource': "No such template source",

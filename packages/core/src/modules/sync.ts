@@ -409,6 +409,7 @@ function groupDoc(g: GroupDecl): Obj {
   return o;
 }
 const groupToYaml = (g: GroupDecl) => yamlDocument(groupDoc(g));
+const hasAccount = (u: string) => !!core.db.get('SELECT 1 FROM users WHERE username = ? OR id = ?', u, u);
 const sameGroup = (a: GroupDecl, b: GroupDecl) =>
   canon({ ...a, file: undefined, line: undefined }) === canon({ ...b, file: undefined, line: undefined });
 
@@ -1221,6 +1222,14 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
     for (const g0 of declared.groups) {
       const { file: _f, line: _l, ...g } = g0;
       names.add(g.name);
+      const ghosts = g.users.filter((u) => !hasAccount(u));
+      if (ghosts.length)
+        plan.problems.push({
+          level: 'warning',
+          ...where(g0),
+          code: 'err.sync.groupNamesMissing',
+          params: { name: g.name, what: ghosts.join(', ') },
+        });
       const now_ = cur.get(g.name);
       if (!now_) {
         plan.groupOps.push({ kind: 'Create', g });
@@ -1235,7 +1244,7 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
         continue;
       }
       const { id, ...rest } = now_;
-      if (sameGroup(rest, g)) continue;
+      if (sameGroup(rest, { ...g, users: g.users.filter(hasAccount) })) continue;
       plan.groupOps.push({ kind: 'Update', g, id });
       const a = groupToYaml(rest);
       const b = groupToYaml(g);
@@ -1869,7 +1878,7 @@ async function applyPlan(sync: Resource<'Blueprint'>, plan: Plan, ctx: ExecuteCo
               core.db.get<{ id: string }>('SELECT id FROM users WHERE username = ? OR id = ? ORDER BY (id = ?) DESC LIMIT 1', u, u, u)?.id,
           )
           .filter((x): x is string => !!x);
-        const missing = g.users.filter((u) => !core.db.get('SELECT 1 FROM users WHERE username = ? OR id = ?', u, u));
+        const missing = g.users.filter((u) => !hasAccount(u));
         const data = JSON.stringify({ everyone: g.everyone, users, all: g.all, updated_at: now() });
         const id = o.kind === 'Update' && o.id ? o.id : newId();
         core.db.tx(() => {
@@ -2071,7 +2080,14 @@ function commitPlan(o: {
         d.kind === 'App' && at.config && !('source' in at.config) && config?.source === inferAppSource({ ...config, source: undefined });
       const { source: _said, ...rest } = config ?? {};
       // whether and after what a file deploys its app is the file's alone: Vigil holds neither
-      const own = d.kind === 'App' ? Object.fromEntries(['deploy', 'after'].flatMap((k) => (k in at.value ? [[k, at.value[k]]] : []))) : {};
+      const own: Obj =
+        d.kind === 'App' ? Object.fromEntries(['deploy', 'after'].flatMap((k) => (k in at.value ? [[k, at.value[k]]] : []))) : {};
+      // a name in a group that has no account yet is the file's too: it is reserved for who comes
+      if (d.kind === 'UserGroup' && Array.isArray(at.value.users)) {
+        const [said, held] = [at.value.users.map(String), (d.doc.users as string[] | undefined) ?? []];
+        const users = [...said.filter((u) => held.includes(u) || !hasAccount(u)), ...held.filter((u) => !said.includes(u))];
+        if (users.length) own.users = users;
+      }
       const want = { ...d.doc, ...own, ...(unsaid ? { config: rest } : {}) };
       const edit = { index: at.index, want, defaults: d.defaults ? { config: d.defaults } : {} };
       const moved = o.moved(d.key, at.value);

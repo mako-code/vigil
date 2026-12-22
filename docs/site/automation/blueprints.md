@@ -344,7 +344,7 @@ A `UserGroup` document says who is in the group and what it may do:
 
 See [Permissions](/security/permissions) for what each level allows.
 
-A username the files name that no account has is left out, and the run says so (`no such users: ada`). The name is reserved from then on, in a group's `users` and in a role's `bindings.users` alike: nobody can rename their account to `ada`, sign up as `ada`, or get `ada` from a first sign-in through a provider, because the next apply would put them in the group. Only an admin gives a reserved name to an account, by creating or inviting it (a SCIM connection and directory sign-in count too). That holds for a person who left as well: delete Ada's account and `ada` stays hers in the files until you take the line out. A name is free again once no blueprint's files name it.
+A username the files name that no account has is left out: the plan warns of it at its line, the run says so (`no such users: ada`), and the rest of the group applies. The name is reserved from then on, in a group's `users` and in a role's `bindings.users` alike: nobody can rename their account to `ada`, sign up as `ada`, or get `ada` from a first sign-in through a provider, because the next apply would put them in the group. Only an admin gives a reserved name to an account, by creating or inviting it (a SCIM connection and directory sign-in count too). That holds for a person who left as well: delete Ada's account and `ada` stays hers in the files until you take the line out. A name is free again once no blueprint's files name it.
 
 Vigil learns the names when it reads the files. Name people who have an account already, and take a name out of the files when its person leaves.
 
