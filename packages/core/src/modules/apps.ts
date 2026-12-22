@@ -19,6 +19,7 @@ import type {
   Resource,
   AppDeploySpec,
   AppInfo,
+  AppLeftCopy,
   AppServiceNames,
   AppTagUpdate,
   AppState,
@@ -221,11 +222,79 @@ const appBase = (s: AppLocation) => s.config.checkout_dir || s.info?.deployed_di
 function pinFolder(s: App) {
   if (s.config.source !== 'host' && !s.config.checkout_dir && !s.info.deployed_dir) updateInfo('App', s.id, { deployed_dir: appBase(s) });
 }
+/** What a deploy of the app as `s` has on its place, for when the app is somewhere else. */
+function copyOf(s: App, info: AppInfo): AppLeftCopy {
+  const own = s.config.source !== 'host' && !s.config.checkout_dir;
+  const project = info.deployed_project_name;
+  return {
+    // (a swarm app that names no server keeps its files on the manager it deployed through)
+    server_id: appServerId(s),
+    ...(s.config.swarm_id ? { swarm_id: s.config.swarm_id } : {}),
+    ...(project ? { project } : {}),
+    ...(own && info.deployed_dir ? { dir: info.deployed_dir } : {}),
+    ...(!own && project && s.config.environment.trim() ? { env: { dir: appDirs(s).dir, path: s.config.env_file || '.env' } } : {}),
+  };
+}
+/**
+ * From the moment compose brings it up the project is the app's: a deploy that is cancelled or loses its server from then
+ * on leaves containers its delete must find. Of an app moved while it deployed, that is the copy it leaves.
+ */
+function claimProject(s: App, project: string) {
+  const now = getResource('App', s.id);
+  if (placeOf(now.config) === placeOf(s.config)) {
+    if (!now.info.deployed_project_name) updateInfo('App', s.id, { deployed_project_name: project });
+    return;
+  }
+  const rest = (now.info.left_on ?? []).filter((x) => placeOf(x) !== placeOf(s.config));
+  updateInfo('App', s.id, { left_on: [...rest, copyOf(s, { deployed_project_name: project, deployed_dir: appBase(s) })] });
+}
+/** An app saved with another server or swarm: what it has on the last one stays there, and is no longer what it runs. */
+function noteMove(s: App, prev: App) {
+  if (placeOf(s.config) === placeOf(prev.config)) return;
+  const info = getResource('App', s.id).info;
+  const left = (info.left_on ?? []).filter((x) => placeOf(x) !== placeOf(s.config));
+  const copy = placeOf(prev.config) ? copyOf(prev, info) : {};
+  if (copy.project || copy.dir) left.push(copy);
+  swarmApps.delete(s.id);
+  updateInfo('App', s.id, { ...infoAt({ ...prev, info }, s.config), left_on: left.length ? left : undefined });
+}
+/** The server work on a copy goes to: its own, or its swarm's manager now. */
+const copyServer = (copy: AppLeftCopy) => (copy.swarm_id ? (swarmManagerId(copy.swarm_id) ?? copy.server_id) : copy.server_id);
+/** The copies a moved app left that may still run: where, and how many containers (undefined: the server does not say). */
+function leftCopies(s: App) {
+  return (s.info.left_on ?? []).flatMap((copy) => {
+    const place = copy.swarm_id ? findResource('Swarm', copy.swarm_id) : findResource('Server', copy.server_id ?? '');
+    if (!copy.project || !place) return [];
+    const server = copyServer(copy);
+    const mine = (c: ContainerListItem) =>
+      copy.swarm_id ? c.labels?.['com.docker.stack.namespace'] === copy.project : c.project === copy.project;
+    const containers = server && isConnected(server) ? containersOn(server).filter(mine).length : undefined;
+    return [{ copy, place, containers }];
+  });
+}
+/** Take the containers (or the stack) of a copy down, by its project alone. */
+function downCopy(copy: AppLeftCopy, o: Parameters<typeof byProject>[5]): Promise<Log> {
+  const server = copyServer(copy)!;
+  return copy.swarm_id
+    ? agent(server).call('swarm.stack.remove', { names: [copy.project!] }, { timeout: o.timeout, signal: o.signal })
+    : byProject(server, copy.project!, 'down', ['--remove-orphans'], undefined, o);
+}
 /** Whether an app works in this folder of its server (one under the agent's root), or in one inside it. */
 function worksIn(o: App, folder: string): boolean {
   const dir = o.config.source === 'host' ? o.config.directory : appBase(o);
   // a folder someone gave in full names the agent's root too
   return `/${dir}/`.replace(/\/{2,}/g, '/').includes(`/${folder}/`);
+}
+
+/** Where an app's containers are: the swarm its stack is on, or its server. */
+const placeOf = (c: { server_id?: string; swarm_id?: string }) =>
+  c.swarm_id ? `swarm:${c.swarm_id}` : c.server_id ? `server:${c.server_id}` : '';
+/** What an app has on the place a config names: nothing on a new one, or the copy it left there. */
+function infoAt(s: App, config: App['config']): Pick<AppInfo, 'deployed_project_name' | 'deployed_dir'> {
+  if (placeOf(config) === placeOf(s.config))
+    return { deployed_project_name: s.info.deployed_project_name, deployed_dir: s.info.deployed_dir };
+  const there = s.info.left_on?.find((x) => placeOf(x) === placeOf(config));
+  return { deployed_project_name: there?.project, deployed_dir: there?.dir };
 }
 
 /**
@@ -238,22 +307,30 @@ function appSlots(s: AppLocation) {
   const folder = s.config.source === 'host' ? undefined : appBase(s).replace(/\/+$/, '');
   return { where, project, folder };
 }
-function slotClash(a: ReturnType<typeof appSlots>, b: ReturnType<typeof appSlots>): string | undefined {
+type Slots = { where: string; project?: string; folder?: string };
+function slotClash(a: Slots, b: Slots): string | undefined {
   if (!a.where || a.where !== b.where) return undefined;
-  if (a.project === b.project) return `the compose project ${a.project}`;
+  if (a.project && a.project === b.project) return `the compose project ${a.project}`;
   if (a.folder && a.folder === b.folder) return `the folder ${a.folder}`;
   return undefined;
 }
 /** Refuse an app whose project or folder another app on its server already holds (a clash that was there before is
  * left alone: existing apps keep working, and keep their project). */
 function guardAppSlots(next: { name: string; config: App['config'] }, prev: App | undefined) {
-  const mine = appSlots({ ...next, info: prev?.info });
+  const mine = appSlots({ ...next, info: prev && infoAt(prev, next.config) });
   const before = prev ? appSlots(prev) : undefined;
   for (const o of allResources('App')) {
     if (prev && o.id === prev.id) continue;
-    const theirs = appSlots(o);
-    const clash = slotClash(mine, theirs);
-    if (!clash || (before && slotClash(before, theirs))) continue;
+    // what it left where it was moved from is its own still
+    const left = (o.info.left_on ?? []).flatMap((x): Slots[] => [
+      { where: placeOf(x), project: x.project },
+      { where: `server:${x.server_id}`, folder: x.dir },
+    ]);
+    const clash = [appSlots(o), ...left]
+      .filter((theirs) => !before || !slotClash(before, theirs))
+      .map((theirs) => slotClash(mine, theirs))
+      .find(Boolean);
+    if (!clash) continue;
     throw new HttpError(409, { code: 'err.apps.theAppNameOnThisServer', params: { name: o.name, clash, name2: next.name } });
   }
 }
@@ -510,8 +587,47 @@ function appState(s: App): AppState {
   return 'Unhealthy';
 }
 
-/** A deleted app's containers and the folders Vigil made for it. */
+/** An app's scratch folders (a check of its latest files, its checkout): they held interpolated text. */
+async function removeScratch(server: string, id: string) {
+  for (const dir of [`.cache/validate/${id}`, `.cache/validate/${id}-plan`, `.cache/apps/${id}`])
+    await agent(server)
+      .call('files.remove', { dir }, { timeout: 60_000 })
+      .catch(() => {});
+}
+/** Remove the folder Vigil made for a deleted app, unless another app works in it or left files there. */
+async function removeFolder(s: App, server: string, folder: string) {
+  const used = allResources('App').some(
+    (o) =>
+      o.id !== s.id &&
+      ((appServerId(o) === server && worksIn(o, folder)) || o.info.left_on?.some((x) => x.server_id === server && x.dir === folder)),
+  );
+  if (used) return;
+  await agent(server)
+    .call('files.remove', { dir: folder }, { timeout: 60_000 })
+    .catch((e) => log.error(`Removing ${s.name}'s folder failed`, e));
+}
+
+/** A deleted app's containers and the folders Vigil made for it, also where it ran before it was moved. */
 async function takeDown(s: App) {
+  await takeDownHere(s);
+  for (const copy of s.info.left_on ?? []) {
+    const on = copyServer(copy);
+    if (copy.project && on && isConnected(on))
+      await downCopy(copy, { timeout: 180_000 }).then(
+        (l) => l.success || log.error(`Destroying ${s.name}'s old copy failed: ${l.stderr}`),
+        (e) => log.error(`Destroying ${s.name}'s old copy failed`, e),
+      );
+    const server = copy.server_id;
+    if (!server || !isConnected(server)) continue;
+    await removeScratch(server, s.id);
+    if (copy.env)
+      await agent(server)
+        .call('files.remove', copy.env, { timeout: 60_000 })
+        .catch(() => {});
+    if (copy.dir) await removeFolder(s, server, copy.dir);
+  }
+}
+async function takeDownHere(s: App) {
   const server = appServerId(s);
   swarmApps.delete(s.id);
   if (!server || !isConnected(server)) return;
@@ -524,21 +640,23 @@ async function takeDown(s: App) {
     holds = false;
   }
   if (s.info.deployed_project_name) {
+    const alone = () => byProject(server, projectName(s), 'down', ['--remove-orphans'], undefined, { timeout: 180_000 });
     try {
-      if (s.config.swarm_id) await agent(server).call('swarm.stack.remove', { names: [projectName(s)] }, { timeout: 180_000 });
+      let logs: Log[];
+      if (s.config.swarm_id) logs = [await agent(server).call('swarm.stack.remove', { names: [projectName(s)] }, { timeout: 180_000 })];
       else if (holds && !unapproved(s)) {
         const spec = { ...composeSpec(s, interpolatorFor(s)), write: undefined, command: 'down' as const, args: ['--remove-orphans'] };
-        await agent(server).call('compose.run', spec, { timeout: 180_000 });
-      } else await byProject(server, projectName(s), 'down', ['--remove-orphans'], undefined, { timeout: 180_000 });
+        logs = await agent(server).call('compose.run', spec, { timeout: 180_000 });
+        // whatever its files say now, what it runs is its own
+        if (!logs.every((l) => l.success)) logs = [await alone()];
+      } else logs = [await alone()];
+      const bad = logs.find((l) => !l.success);
+      if (bad) log.error(`Destroying ${s.name}'s containers failed: ${bad.stderr}`);
     } catch (e) {
       log.error(`Destroying ${s.name}'s containers failed`, e);
     }
   }
-  // its scratch folders (a check of its latest files, its checkout) go with it: they held interpolated text
-  for (const dir of [`.cache/validate/${s.id}`, `.cache/validate/${s.id}-plan`, `.cache/apps/${s.id}`])
-    await agent(server)
-      .call('files.remove', { dir }, { timeout: 60_000 })
-      .catch(() => {});
+  await removeScratch(server, s.id);
   // in a folder that stays (files on the host, a clone path), the env file Vigil wrote there from its environment goes
   if (holds && (s.config.source === 'host' || s.config.checkout_dir) && s.config.environment.trim()) {
     try {
@@ -547,14 +665,8 @@ async function takeDown(s: App) {
       // the folder goes with the app below; a .env left in it goes with it
     }
   }
-  // only the folder Vigil chose (never files on the host, never a clone path someone set), and only when no other
-  // app on that server works in it
-  if (s.config.source === 'host' || s.config.checkout_dir) return;
-  const folder = appBase(s);
-  if (allResources('App').some((o) => o.id !== s.id && appServerId(o) === server && worksIn(o, folder))) return;
-  await agent(server)
-    .call('files.remove', { dir: folder }, { timeout: 60_000 })
-    .catch((e) => log.error(`Removing ${s.name}'s folder failed`, e));
+  // only the folder Vigil chose: never files on the host, never a clone path someone set
+  if (s.config.source !== 'host' && !s.config.checkout_dir) await removeFolder(s, server, appBase(s));
 }
 
 defineResourceType('App', {
@@ -615,6 +727,8 @@ defineResourceType('App', {
       missing_files: info.missing_files ?? [],
       last_deployed_at: info.last_deployed_at,
       changed: !!info.latest_commit && !!info.deployed_commit && info.latest_commit !== info.deployed_commit,
+      // where it may still run from before it was moved, and its containers there (none given: the server does not say)
+      left_on: leftCopies(s).map((x) => ({ type: x.place.type, id: x.place.id, containers: x.containers })),
       // the names it was deployed with whose value is another now (the amber "secrets changed since deploy")
       secrets_changed: changedSecrets(s),
       update_held: info.update_held,
@@ -622,6 +736,7 @@ defineResourceType('App', {
   },
   // newer tags found under rules or files saved over since are dropped (the next check finds its own)
   updated: async (s, prev) => {
+    noteMove(s, prev);
     if (tagRuleOf(s) !== tagRuleOf(prev) && (s.info.tag_updates ?? []).length) {
       const digest = s.info.digest_services ?? [];
       updateInfo('App', s.id, { tag_updates: [], services_with_update: digest, update_available: digest.length > 0 });
@@ -678,8 +793,9 @@ async function appLogs(
 const LIFECYCLE_RUNS = JSON.stringify(['DeployApp', 'StartApp', 'RestartApp', 'RollbackApp', 'StopApp', 'DestroyApp']);
 /** The last run that brought an app up or took it down and went well; `down`: it was taken down on purpose. */
 export function lastLifecycle(app_id: string): { operation: string; down: boolean } | undefined {
+  // (taking down what a moved app left elsewhere is no stop of it)
   const last = core.db.get<{ operation: string }>(
-    "SELECT operation FROM runs WHERE target_type = 'App' AND target_id = ? AND success = 1 AND status = 'Complete' AND operation IN (SELECT value FROM json_each(?)) ORDER BY start_ts DESC, rowid DESC LIMIT 1",
+    "SELECT operation FROM runs WHERE target_type = 'App' AND target_id = ? AND success = 1 AND status = 'Complete' AND operation IN (SELECT value FROM json_each(?)) AND json_extract(json_extract(data, '$.other_data'), '$.left_on') IS NULL ORDER BY start_ts DESC, rowid DESC LIMIT 1",
     app_id,
     LIFECYCLE_RUNS,
   );
@@ -1309,11 +1425,8 @@ async function deploy(
   // (images a CI named by digest never move: the server's pull policy decides, as for any deploy)
   if ((ctx.parent === AUTO_UPDATE || ctx.parent === CI_HOOK) && !allByDigest(Object.values(extra.images ?? {}))) spec.force_pull = true;
   pinFolder(s);
-  // from the moment compose brings it up the project is the app's: a deploy that is cancelled or loses its server from
-  // then on leaves containers its delete must find
   const owned = (e: Parameters<typeof ctx.update.onStream>[0]) => {
-    if (e.kind === 'stage' && reachedProject([{ stage: e.stage ?? '' }]) && !getResource('App', s.id).info.deployed_project_name)
-      updateInfo('App', s.id, { deployed_project_name: spec.project });
+    if (e.kind === 'stage' && reachedProject([{ stage: e.stage ?? '' }])) claimProject(s, spec.project);
     ctx.update.onStream(e);
   };
   const ask = (x: AppDeploySpec) => agent(server.id).call('compose.deploy', x, { timeout: 0, signal: ctx.signal, onEvent: owned });
@@ -1383,7 +1496,7 @@ async function deploy(
   // compose up (or the swarm's app deploy) ran on the project with this app's files: what it started is the
   // app's own from now on, whether or not the deploy then passed. A first deploy that fails Verify (a migration that
   // exits 1) leaves the services that run behind; they are the app's, never "Down" (and deleting it takes them down)
-  if (!ok && !s.info.deployed_project_name && reachedProject(r.logs)) updateInfo('App', s.id, { deployed_project_name: spec.project });
+  if (reachedProject(r.logs)) claimProject(s, spec.project);
   // what was deployed, as written (never the interpolated text: secrets stay out of app info)
   const isUi = writtenHere(s);
   let deployed: FileContents[] = [];
@@ -1413,7 +1526,6 @@ async function deploy(
       left_out && !runsAllOf({ ...(extra.before ?? s), info: was }, { files: deployed, commit: r.hash, digests }) ? services : undefined;
     const info: Partial<AppInfo> = {
       latest_file_digests: digests,
-      deployed_project_name: spec.project,
       ...(part
         ? {
             deployed_services: was.deployed_services
@@ -1514,6 +1626,16 @@ async function deploy(
   await refreshContainers(server.id);
   // a swarm app's services are read again at the next poll
   if (s.config.swarm_id) await refreshSwarmApp(getResource('App', s.id)).catch(() => {});
+  // moved from another server: two of it run now
+  if (ok && !extra.rollback)
+    for (const x of leftCopies(getResource('App', s.id)))
+      if (x.containers !== 0)
+        ctx.update.push(
+          noteLog(
+            'Old copy',
+            `${s.name} still runs on ${x.place.name} too${x.containers ? ` (${x.containers} container${x.containers === 1 ? '' : 's'})` : ''}, from before it was moved. Take it down there on the app's Overview, or with DestroyApp and left_on: ${x.place.name}.`,
+          ),
+        );
   if (!ok && verifyFailed(r.logs)) await afterFailedVerify(s, ctx, r.logs, !!extra.noAutoRollback, extra.undo);
   return { commit_hash: r.hash, ...(held_up ? { held: true } : {}) };
 }
@@ -1864,6 +1986,36 @@ async function swarmLifecycle(s: App, server: string, ctx: ExecuteContext, comma
 }
 
 const appParam = (p: { app?: string }) => getResource('App', String(p.app ?? ''));
+
+/**
+ * The copy a moved app left on a server or a swarm (by name or id). Attach there is asked as Destroy asks it, of its last
+ * saver, or of the person who takes it down: nothing of the app's config is used for it.
+ */
+function leftCopy(s: App, on: string, user: User) {
+  const x = leftCopies(s).find((y) => y.place.id === on || y.place.name === on);
+  if (!x) throw new HttpError(409, { code: 'err.apps.noOldCopyThere', params: { name: s.name, on } });
+  const place = { type: x.place.type, id: x.place.id };
+  if (!can(user, place, 'View', 'Attach')) attachStillHolds(s, place, x.place.name);
+  return x;
+}
+/** Take down what a moved app still runs where it was moved from. Its files stay until the app is deleted. */
+async function destroyLeft(s: App, on: string, ctx: ExecuteContext) {
+  const { copy, place } = leftCopy(s, on, ctx.user);
+  noteOnUpdate(ctx.update, { left_on: { type: place.type, id: place.id } });
+  const mark = ctx.update.mark();
+  const l = await downCopy(copy, { timeout: 0, signal: ctx.signal, onEvent: ctx.update.onStream });
+  ctx.update.settle(mark, [l]);
+  if (!l.success) return;
+  const server = copyServer(copy);
+  if (server) await refreshContainers(server);
+  const left = (getResource('App', s.id).info.left_on ?? []).flatMap((x) => {
+    if (placeOf(x) !== placeOf(copy)) return [x];
+    const { project: _down, ...files } = x;
+    return files.dir || files.env ? [files] : [];
+  });
+  updateInfo('App', s.id, { left_on: left.length ? left : undefined });
+  if (copy.dir) ctx.update.push(noteLog('Old copy', `Its files stay on ${place.name}, in ${copy.dir}, until ${s.name} is deleted.`));
+}
 
 /** Read the latest files from the source (UI, host or git) without deploying. */
 async function refreshAppCache(s: App) {
@@ -2640,8 +2792,17 @@ export function registerApps() {
   many('StopApp', (p: Many & { services?: string[]; timeout_s?: number }, ctx) =>
     lifecycle(appParam(p), ctx, 'stop', p.services, waitFor(p.timeout_s)),
   );
-  many('DestroyApp', (p: Many & { services?: string[]; remove_orphans?: boolean; timeout_s?: number }, ctx) =>
-    lifecycle(appParam(p), ctx, 'down', p.services, [...(p.remove_orphans ? ['--remove-orphans'] : []), ...waitFor(p.timeout_s)]),
+  // `left_on`: only what it still runs on the server or swarm it was moved from
+  many(
+    'DestroyApp',
+    (p: Many & { services?: string[]; remove_orphans?: boolean; timeout_s?: number; left_on?: string }, ctx) =>
+      p.left_on !== undefined
+        ? destroyLeft(appParam(p), String(p.left_on), ctx)
+        : lifecycle(appParam(p), ctx, 'down', p.services, [...(p.remove_orphans ? ['--remove-orphans'] : []), ...waitFor(p.timeout_s)]),
+    {
+      check: (p: { app?: string; left_on?: string }, ctx) =>
+        void (p.left_on !== undefined && leftCopy(appParam(p), String(p.left_on), ctx.user)),
+    },
   );
   execute(
     'RunAppService',

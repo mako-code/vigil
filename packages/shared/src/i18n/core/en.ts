@@ -764,6 +764,7 @@ export const CORE_EN = {
   'err.apps.nameTheServiceToRun': "Name the service to run",
   'err.apps.noComposeProjectProjectOnName': "No compose project {project} on {name}",
   'err.apps.noManagerOfNameIsConnected': "No manager of {name, select, none {its swarm} other {{name}}} is connected, and {name2} has no server set",
+  'err.apps.noOldCopyThere': "{name} left no copy on {on} that still runs",
   'err.apps.noServerNamedServer': "No server named {server}",
   'err.apps.noSuchDeployInTheHistory': "No such deploy in the history",
   'err.apps.notRolledBackRefused': "Not rolled back: {refused}",

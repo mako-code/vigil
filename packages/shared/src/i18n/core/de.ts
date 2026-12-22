@@ -764,6 +764,7 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'err.apps.nameTheServiceToRun': "Gib den auszuführenden Service an",
   'err.apps.noComposeProjectProjectOnName': "Kein Compose-Projekt {project} auf {name}",
   'err.apps.noManagerOfNameIsConnected': "Kein Manager {name, select, none {ihres Swarms} other {von {name}}} ist verbunden, und für {name2} ist kein Server festgelegt",
+  'err.apps.noOldCopyThere': "{name} hat auf {on} keine alte Kopie, die noch läuft",
   'err.apps.noServerNamedServer': "Kein Server namens {server}",
   'err.apps.noSuchDeployInTheHistory': "Kein solcher Deploy im Verlauf",
   'err.apps.notRolledBackRefused': "Nicht zurückgerollt: {refused}",

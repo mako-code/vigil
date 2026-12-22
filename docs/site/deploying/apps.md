@@ -335,7 +335,7 @@ Only one deploy, pull, start, stop, restart or destroy runs on an app at a time;
 | `DeployApp` | Deploy | the stages above |
 | `PullApp` | Pull images | pulls without restarting |
 | `StartApp`, `StopApp`, `RestartApp` | Start, Stop, Restart | `docker compose start`, `stop`, `restart` (all services, or the ones named) |
-| `DestroyApp` | Destroy | `docker compose down`; asks first |
+| `DestroyApp` | Destroy | `docker compose down`; asks first. With `left_on`, only what the app still runs [where it was moved from](#moving-an-app) |
 | `RunAppService` | Run service | a one-off `docker compose run` of a service. A command of your own needs **Terminal** on the app too; without one the service's own command runs |
 | `CancelAppServiceRun` | Cancel service run | stops a one-off run that is still going: its run ends cancelled and its container is taken down |
 | `RollbackApp` | Roll back | deploys an earlier release again |
@@ -409,6 +409,18 @@ Adopting needs **Manage** and **Inspect** on the server, and **Attach** to put t
 vigil app adopt web-1 --container api
 vigil app deploy api
 ```
+
+## Moving an app to another server {#moving-an-app}
+
+Change the **Server** (or **Swarm**) in the app's settings, save, and deploy: Vigil starts the app on the new one. It does not stop the old copy by itself, because only you know when the new one has taken over (its volumes and files are not copied).
+
+From the moment you save, the app's **Overview** says "web still runs on web-1" while its old containers are there, and the run that deploys it on the new server says so as well. Press **Take it down there** when you are ready:
+
+```sh
+vigil run DestroyApp web left_on=web-1
+```
+
+This needs **Operate** on the app, as **Destroy** does, and **Attach** on the old server (yours, or that of whoever last saved the app). The old containers and their network go. Volumes and the app's files stay on the old server; **Delete** removes the files there too, and takes down a copy that still runs. An app you move back before that finds its copy as it left it. A [blueprint](/automation/blueprints) that moves an app does the same.
 
 ## Removing an app
 

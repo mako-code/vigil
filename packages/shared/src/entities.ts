@@ -102,6 +102,17 @@ export interface AppTagUpdate {
   why?: string;
   notes?: string;
 }
+/** What a moved app left where it was deployed before: on a server, or as a stack on a swarm (whose files are on a server). */
+export interface AppLeftCopy {
+  server_id?: string;
+  swarm_id?: string;
+  /** its compose project there; none once it was taken down */
+  project?: string;
+  /** the folder Vigil made for it there */
+  dir?: string;
+  /** the env file Vigil wrote in a folder that is not its own */
+  env?: { dir: string; path: string };
+}
 export interface AppInfo extends ResourceSaveInfo {
   adopted_container?: string;
   deployed_version?: string;
@@ -126,6 +137,8 @@ export interface AppInfo extends ResourceSaveInfo {
   deployed_project_name?: string;
   /** the folder its first deploy used on the server (apps/<slug>): a rename keeps it, so nothing is left behind */
   deployed_dir?: string;
+  /** what it left on the servers and swarms it ran on before it was moved */
+  left_on?: AppLeftCopy[];
   /** when what it runs was last changed (its config, or a file of it), and the change its last deploy ran (-1: another) */
   changed_at?: number;
   deployed_change?: number;

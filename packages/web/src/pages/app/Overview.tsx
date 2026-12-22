@@ -6,7 +6,8 @@
  *          reach it (addresses, links, network, volumes)
  *   side   its load (LiveFigures, while something runs), its details and how it deploys ("Change" opens Settings),
  *          which CI jobs may deploy it, its last runs (all of them on the Runs tab)
- * Above both: what waits for approval on it, and an update a vulnerability scan held up.
+ * Above both: what waits for approval on it, what it still runs where it was moved from, and an update a vulnerability
+ * scan held up.
  */
 import { cn } from '@/etro/lib/utils';
 import { useState, type MouseEvent, type ReactNode } from 'react';
@@ -35,6 +36,7 @@ import { appLogSources, type AppServices } from './service-data';
 import { WebhookUrls } from '../../components/WebhookUrls';
 import { imageWords } from '../../components/AppImage';
 import { heldUpOf, ScanHold } from '../../components/ScanHold';
+import { OldCopies } from '../../components/OldCopies';
 import { afterDeployWords, triggerSentence } from '../../components/DeploySafety';
 import { CommitPolling, useCommitPoll } from '../../components/CommitPolling';
 import { TagChips } from '../../components/ListCells';
@@ -456,6 +458,7 @@ export function AppOverview(p: {
     <div className="grid gap-5">
       {/* approvals: what waits on this app, before anything else */}
       <WaitingOn type="App" id={p.app.id} />
+      <OldCopies id={p.app.id} name={p.app.name} copies={p.info.left_on} />
       <ScanHold type="App" id={p.app.id} name={p.app.name} canWrite={p.canWrite} />
       <Columns main={main} side={side} />
     </div>

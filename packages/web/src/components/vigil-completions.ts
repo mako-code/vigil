@@ -89,6 +89,7 @@ const APP_EXTRA: Record<string, Param[]> = {
   DestroyApp: [
     { name: 'services' },
     { name: 'remove_orphans' },
+    { name: 'left_on' },
     {
       name: 'timeout_s',
       get doc() {
