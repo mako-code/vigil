@@ -1157,12 +1157,12 @@
    {
     "text": "Q=${{ secrets.QUOTE }}",
     "kind": "env",
-    "error": "The secret ${{ secrets.QUOTE }} contains a quote, a backslash or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${{ secrets.QUOTE }}', nothing after it), or set it in the compose file's environment"
+    "error": "The secret ${{ secrets.QUOTE }} contains a quote, a backslash, a # after a space or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${{ secrets.QUOTE }}', nothing after it), or set it in the compose file's environment"
    },
    {
     "text": "Q='${{ secrets.QUOTE }}'",
     "kind": "env",
-    "error": "The secret ${{ secrets.QUOTE }} contains a quote, a backslash or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${{ secrets.QUOTE }}', nothing after it), or set it in the compose file's environment"
+    "error": "The secret ${{ secrets.QUOTE }} contains a quote, a backslash, a # after a space or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${{ secrets.QUOTE }}', nothing after it), or set it in the compose file's environment"
    },
    {
     "text": "X=\"open\nY=${{ secrets.DB }}",
