@@ -54,7 +54,9 @@ export function Compose(p: {
   // a conflict the save bar asks about, never written over the draft)
   const ui = useTextDraft(p.isUi ? cfg.compose : undefined);
   const [compare, setCompare] = useState(false);
-  const [checked, setChecked] = useState<{ error?: string; services?: { service_name: string }[] } | null>(null);
+  // what the check said, and of which text: an answer is about the text it read, and goes with it
+  const [check, setCheck] = useState<{ of: string; error?: string; services?: { service_name: string }[] } | null>(null);
+  const checked = check && check.of === ui.value ? check : null;
   const [checking, setChecking] = useState(false);
   // what Core said of the text it saved (a compose file that does not read is saved, and said at once)
   const [warnings, setWarnings] = useState<string[]>([]);
@@ -202,15 +204,14 @@ export function Compose(p: {
   };
 
   const validate = async () => {
-    setChecked(null);
+    const of = ui.value;
+    setCheck(null);
     setChecking(true);
-    const r = await read('ValidateAppCompose', { server: cfg.server_id, contents: ui.value, environment: cfg.environment }).catch(
-      (e: Error) => ({
-        error: e.message,
-      }),
-    );
+    const r = await read('ValidateAppCompose', { server: cfg.server_id, contents: of, environment: cfg.environment }).catch((e: Error) => ({
+      error: e.message,
+    }));
     setChecking(false);
-    setChecked(r as typeof checked);
+    setCheck({ ...(r as object), of });
   };
   const where = p.isUi
     ? t('apps.composeYamlWrittenHereName')

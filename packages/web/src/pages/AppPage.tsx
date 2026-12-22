@@ -677,7 +677,7 @@ function AppView({ id }: { id: string }) {
         from={swarmId ? t('apps.itsSwarm') : t('apps.itsServer')}
       />
     );
-  else if (tab === 'deploys') body = <Deploys app={s} history={history} canWrite={r.canWrite} />;
+  else if (tab === 'deploys') body = <Deploys app={s} state={state} history={history} canWrite={r.canWrite} />;
   else if (tab === 'settings')
     body = (
       <Columns

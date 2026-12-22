@@ -309,6 +309,7 @@ export default {
   'apps.kind': "Typ",
   'apps.labels': "Labels",
   'apps.labelsLine': "Ein Label pro Zeile, z. B. team=platform.",
+  'apps.lastDeployed': "zuletzt deployt",
   'apps.lastDeployFailed': "Letzter Deploy fehlgeschlagen",
   'apps.lastDeployFailedAgo': "letzter Deploy {ago} fehlgeschlagen",
   'apps.lastDeployRolledBackAgo': "letzter Deploy {ago} fehlgeschlagen, zurückgerollt",
