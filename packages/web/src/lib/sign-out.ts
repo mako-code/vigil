@@ -7,15 +7,23 @@ import { hangUp, reconnectNow } from './live';
 import { failed, succeeded } from './outcome';
 import { t } from '../i18n';
 
+/** a Core that takes a request and never answers it is waited for this long */
+const ANSWER_MS = 10_000;
+const within = <T>(answer: Promise<T>, ms: number): Promise<T> => {
+  let timer: ReturnType<typeof setTimeout>;
+  const late = new Promise<never>((_, refuse) => (timer = setTimeout(() => refuse(new Error(t('parts.readUnreachable'))), ms)));
+  return Promise.race([answer, late]).finally(() => clearTimeout(timer));
+};
+
 export async function signOut(again: () => void): Promise<boolean> {
   hangUp();
   try {
-    await auth.logout();
+    await within(auth.logout(), ANSWER_MS);
     succeeded('sign-out');
     return true;
   } catch (e) {
     // only the answer may have been lost on its way
-    if ((await auth.me().catch(() => undefined)) === null) return true;
+    if ((await within(auth.me(), 2000).catch(() => undefined)) === null) return true;
     reconnectNow();
     failed('sign-out', {
       title: t('shell.stillSignedIn'),
