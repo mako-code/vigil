@@ -1017,6 +1017,7 @@ function registerSecretValues() {
     p: { env?: string; target?: unknown; changes?: SecretChangeInput[]; comment?: string; source?: string },
     ctx: ApiContext,
     source?: ChangeSource,
+    generator?: SecretGenerator,
   ) => {
     const env = envOf(p.env);
     const target = targetOf(p.target, ctx.user);
@@ -1030,6 +1031,7 @@ function registerSecretValues() {
         ...(target ? { target: { type: target.type, id: target.id } } : {}),
         is_secret: c.is_secret,
         description: c.description,
+        generator,
       };
       if (c.remove) return { ...base, remove: true };
       if (c.generate) return { ...base, value: generateValue(c.generate === true ? findSecret(path, name)?.generator : c.generate) };
@@ -1089,9 +1091,10 @@ function registerSecretValues() {
       const r = setSecrets(
         { env: p.env, changes: [{ path, name, value, is_secret: p.is_secret !== false, description: p.description }] },
         ctx,
+        undefined,
+        generator,
       );
       const s = findSecret(path, name);
-      if (s && generator) updateSecretMeta(s, { generator });
       return { ...r, id: s?.id ?? null, key: secretKey(path, name) };
     },
     {
@@ -1231,12 +1234,20 @@ function registerSecretValues() {
         const slugs = [...new Set((p.rotation.envs ?? []).map((e) => envOf(e).slug))];
         if (schedule && !scheduleNext(schedule, new Date()))
           throw new HttpError(400, { code: 'err.secrets.rotationSchedule', params: { schedule, error: rotationProblem(schedule) } });
-        // a rotation writes values: whoever sets it may write them in every environment it will
-        for (const e of slugs.length ? slugs.map((x) => envOf(x)) : holding) requireSecret(ctx.user, e, key, 'Manage');
+        // a rotation writes values: whoever sets it may write them in every environment it will, and whoever takes one
+        // out of it decides over that one too
+        const was = s.rotation.schedule ? (s.rotation.envs ?? []) : undefined;
+        const inIt = (l: string[]) => (l.length ? envs.filter((e) => l.includes(e.slug)) : holding);
+        for (const e of new Set([...inIt(slugs), ...(was ? inIt(was.map((x) => x || BASE_ENV)) : [])]))
+          requireSecret(ctx.user, e, key, 'Manage');
         rotation = { schedule, envs: slugs, then: p.rotation.then === 'redeploy' ? 'redeploy' : 'notice' };
         said.push(schedule ? `rotates ${schedule}` : 'no longer rotates');
       }
       const generator = p.generator !== undefined ? normGenerator(p.generator) : undefined;
+      // how the next value is made, wherever one is: every environment with a value, and each it is rotated in
+      if (generator)
+        for (const e of envs)
+          if (holding.includes(e) || s.rotation.envs?.some((x) => (x || BASE_ENV) === e.slug)) requireSecret(ctx.user, e, key, 'Manage');
       if (generator) said.push(`generator ${generator.kind}`);
       if (p.description !== undefined) said.push('description');
       if (p.is_secret !== undefined && !!p.is_secret !== s.is_secret) {

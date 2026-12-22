@@ -136,6 +136,8 @@ export interface ChangeItem {
    */
   is_secret?: boolean;
   description?: string;
+  /** for a name this change makes: how its later values are generated */
+  generator?: Partial<SecretGenerator>;
 }
 
 /** A value at most this long (a certificate chain or a key file fits; a database dump does not). */
@@ -752,7 +754,17 @@ function normalise(env: SecretEnv, items: ChangeItem[]): Normal[] {
     const k = `${path}\u0000${name}\u0000${target_type}\u0000${target_id}`;
     if (seen.has(k)) throw new HttpError(400, { code: 'err.secrets.twiceInOneChange', params: { key: secretKey(path, name) } });
     seen.add(k);
-    return { path, name, value: i.value, remove: !!i.remove, is_secret: i.is_secret, description: i.description, target_type, target_id };
+    return {
+      path,
+      name,
+      value: i.value,
+      remove: !!i.remove,
+      is_secret: i.is_secret,
+      description: i.description,
+      generator: i.generator,
+      target_type,
+      target_id,
+    };
   });
 }
 
@@ -822,12 +834,13 @@ function writeItem(env: SecretEnv, item: Normal, by: string, change_id: string, 
   if (!s) {
     const id = newId();
     core.db.run(
-      'INSERT INTO secrets (id, path, name, is_secret, description, created_at, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO secrets (id, path, name, is_secret, description, generator, created_at, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id,
       item.path,
       item.name,
       item.is_secret === false ? 0 : 1,
       String(item.description ?? '').slice(0, 2000),
+      JSON.stringify(item.generator ?? {}),
       at,
       by,
       at,
@@ -842,7 +855,7 @@ function writeItem(env: SecretEnv, item: Normal, by: string, change_id: string, 
     core.db.run(
       'UPDATE secrets SET deleted_at = NULL, description = ?, generator = ?, rotation = ?, rotated_at = ?, updated_at = ? WHERE id = ?',
       back ? s.description : String(item.description ?? '').slice(0, 2000),
-      JSON.stringify(back ? s.generator : {}),
+      JSON.stringify(back ? s.generator : (item.generator ?? {})),
       JSON.stringify(back ? s.rotation : {}),
       at,
       at,
