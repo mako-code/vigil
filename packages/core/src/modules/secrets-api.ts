@@ -80,6 +80,8 @@ import {
   listSnapshots,
   listVersions,
   makesSecret,
+  stayPlain,
+  envsWithValues,
   markDeleted,
   moveSecret,
   nameOf,
@@ -202,14 +204,9 @@ function mostIn(user: User, env: SecretEnv, grants: SecretGrant[]): { level: Per
     if (rank(g.level) > rank(level)) level = g.level;
     if (g.reveal) reveal = true;
   }
-  // a key does no more than it was made for (permissions.ts: one that reaches only some resources, at most Use inside its reveal paths)
+  // a key does no more than it was made for (permissions.ts: one that reaches only some resources, at most Use)
   const ks = user.key_scope;
   const limited = !!ks && whereLimited(ks.where);
-  const pathsHere = ks?.reveal_paths?.some((x) => {
-    const at = parseSecretPattern(x)?.env;
-    return at === '*' ? !env.protected : at === env.slug;
-  });
-  if (limited && !pathsHere) return { level: 'None', reveal: false };
   if (ks && ks.access === 'View' && rank(level) > rank('View')) level = 'View';
   if (limited && rank(level) > rank('Operate')) level = 'Operate';
   if (neverReveals(user) || (ks && !ks.reveal_paths?.length && readsOnlyInRevealPaths(user))) reveal = false;
@@ -395,10 +392,11 @@ function sourceOf(ctx: ApiContext, p: object): ChangeSource {
   return source === 'ui' || (!ctx.user.key_scope && ctx.session) ? 'ui' : 'api';
 }
 
-/** What a change answers: applied or waiting, and which names (never a value). */
-const resultOut = (r: ReturnType<typeof submitChange>, user: User) => ({
+/** What a change answers: applied or waiting, and which names (never a value); `plain`, the names that stay plain values. */
+const resultOut = (r: ReturnType<typeof submitChange>, user: User, plain: string[] = []) => ({
   status: r.status,
   change_id: r.change?.id ?? null,
+  ...(plain.length ? { plain } : {}),
   ...(r.change ? { change: changesOut([r.change], user, listEnvs())[0] } : {}),
 });
 
@@ -691,12 +689,6 @@ function effectiveValues(user: User, env: SecretEnv, path: string, o: { inherit:
   }
   return { values, secret, secretNames: [...secretNames], skipped: [...ip.missing].filter((n) => !names.has(n) || visible(names.get(n)!)) };
 }
-
-/** The environments that hold a value of a secret, now or in its history. */
-const envsWithValues = (s: SecretRow): SecretEnv[] => {
-  const ids = new Set(listVersions(s.id).flatMap((v) => (v.removed ? [] : [v.env_id])));
-  return listEnvs().filter((e) => ids.has(e.id));
-};
 
 /**
  * Deleting or moving a secret takes its value out of every environment at once, with no draft to approve.
@@ -1042,7 +1034,8 @@ function registerSecretValues() {
       return { ...base, value: c.value };
     });
     requireWriteAll(ctx.user, env, items);
-    return resultOut(submitChange({ env, items, user: ctx.user, source: source ?? sourceOf(ctx, p), comment: p.comment }), ctx.user);
+    const plain = stayPlain(items);
+    return resultOut(submitChange({ env, items, user: ctx.user, source: source ?? sourceOf(ctx, p), comment: p.comment }), ctx.user, plain);
   };
   write(
     'SetSecrets',
@@ -1058,7 +1051,7 @@ function registerSecretValues() {
     ) => setSecrets(p, ctx),
     {
       summary:
-        'One change to an environment: set, generate or remove values of names in folders. Needs Manage on each. In a protected environment the change waits (status "pending", with its `approval_id`) until someone else approves its request. With `target`, the values are for that server or swarm only (base environment). `is_secret: true` makes a name that is plain a secret, with every earlier version of it (Manage wherever it has a value); left out, a new name is a secret and any other stays what it is.',
+        'One change to an environment: set, generate or remove values of names in folders. Needs Manage on each. In a protected environment the change waits (status "pending", with its `approval_id`) until someone else approves its request. With `target`, the values are for that server or swarm only (base environment). `is_secret: true` makes a name that is plain a secret, with every earlier version of it (Manage wherever it has a value); left out, a new name is a secret and any other stays what it is. `plain` in the answer: the names that stay plain values, which everyone with View on them reads.',
       params: {
         env: 'string',
         changes: '[{ path, name, value? | generate? | remove?, is_secret?, description? }]',
@@ -1634,8 +1627,10 @@ function registerHistory() {
       if (!items.length) return { status: 'unchanged', change_id: null };
       // (a name they may not know of is not said)
       const { canRead } = secretListing(ctx.user, [env]);
-      if (items.some((i) => !canRead(env, findSecret(i.path, i.name) ?? { ...i, is_secret: true })))
+      if (items.some((i) => !canRead(env, findSecret(i.path, i.name) ?? { ...i, is_secret: true }))) {
         requireSecret(ctx.user, env, '/', 'Manage', '/**');
+        throw new HttpError(403, { code: 'err.secrets.youNeedLevel', params: { level: 'Manage', key: '/**', env: env.name } });
+      }
       requireWriteAll(ctx.user, env, items);
       // put back into a name that is plain now, a sealed value would be shown
       for (const i of items) if (i.opens) requireReveal(ctx.user, env, secretKey(i.path, i.name));
@@ -1783,12 +1778,13 @@ function registerInOut() {
         path,
         name: nameOf(name),
         value,
-        is_secret: p.is_secret !== false,
+        is_secret: p.is_secret,
         ...(target ? { target: { type: target.type, id: target.id } } : {}),
       }));
       // (a preview of a text with no line it can read says which those are)
       if (!items.length && !(p.dry_run && unread.length)) throw new HttpError(400, { code: 'err.secrets.nothingToChange' });
       requireWriteAll(ctx.user, env, items);
+      const plain = stayPlain(items);
       // what it would do, by name: new, changed (by digest) or the same
       const diff: ImportLine[] = items.map((i) => {
         const s = findSecret(i.path, i.name);
@@ -1810,20 +1806,21 @@ function registerInOut() {
         return {
           status: 'preview' as const,
           changes: diff.map((d): ImportLine => (same.has(d.name) ? { ...d, kind: 'same' } : d)),
+          ...(plain.length ? { plain } : {}),
           unread,
         };
       }
       const r = submitChange({ env, items, user: ctx.user, source: 'import', comment: p.comment });
       const touched = new Set((r.change?.items ?? []).map((i) => i.name));
       return {
-        ...resultOut(r, ctx.user),
+        ...resultOut(r, ctx.user, plain),
         changes: diff.map((d): ImportLine => (touched.has(d.name) ? d : { ...d, kind: 'same' })),
         unread,
       };
     },
     {
       summary:
-        'Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. The values are secrets unless `is_secret: false`: a name that is plain now becomes one, with every earlier version of it (`made_secret`). `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported.',
+        'Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. A new name is a secret unless `is_secret: false`, and any other stays what it is; `plain` names those that stay plain values, which everyone with View on them reads. `is_secret: true` makes them secrets, with every earlier version (`made_secret`). `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported.',
       params: {
         env: 'string',
         path: 'string?',

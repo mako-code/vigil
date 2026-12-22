@@ -71,7 +71,7 @@ GitHub takes letters, digits and underscores, and stores names in capitals. `db_
 
 Plain values are pushed as secrets too.
 
-Two secrets can give the same GitHub name: `api_key` and `API_KEY`, one renamed onto another under **Other names**, or a `TOKEN` in `/shop/api` and one in `/shop/web`. Vigil then pushes **neither**, and shows each as **Name clash** with the other beside it. The synced folder's own secret is the exception: with **With its subfolders**, a `TOKEN` in `/shop` is pushed, and one of the same name in `/shop/api` is shown as **Covered**. What GitHub already has under that name stays as it is, also with **Remove names** on. To solve it, give one of them another name, leave one out, or push the two folders with a sync each and a **Prefix** of their own.
+Two secrets can give the same GitHub name: `api_key` and `API_KEY`, one renamed onto another under **Other names**, or a `TOKEN` in `/shop/api` and one in `/shop/web`. Vigil then pushes **neither**, and shows each as **Name clash** with the other beside it. A folder's own secret wins over those of the same name in the folders under it: with **With its subfolders**, a `TOKEN` in `/shop` is pushed, and one in `/shop/api` is shown as **Covered**. Two folders beside each other stay a clash however deep they are, such as `/shop/api` and `/shop/web/admin`. What GitHub already has under that name stays as it is, also with **Remove names** on. To solve it, give one of them another name, leave one out, or push the two folders with a sync each and a **Prefix** of their own.
 
 ## Pending and Apply
 
@@ -88,7 +88,7 @@ Open a sync (press its row) to see every name and where it stands.
 | **Not from Vigil** | GitHub has it, and Vigil never pushed it | never touches it |
 | **Not a GitHub name** | GitHub would refuse the name | skips it |
 | **Name clash** | several secrets give this name | writes none of them |
-| **Covered** | a nearer folder has a secret of the same name | writes the nearer one |
+| **Covered** | a folder above has a secret of the same name | writes the one above |
 
 **Push N names** pushes what waits; with nothing waiting it says **Nothing to push**, and on a sync that is off it says why it cannot push. Nothing is ever pushed by itself, also not when a value changes in Vigil: the sync shows it as **Changed** until you push.
 

@@ -23,6 +23,8 @@ export interface SecretsCli {
   unlock(): Promise<boolean>;
   table(rows: string[][]): void;
   flags: Record<string, string | boolean>;
+  /** `--as-secret`: what is set is a secret, also under a name that is plain */
+  asSecret: boolean;
   /** `--output json`: the answer as JSON */
   json: boolean;
   /** what follows `--` */
@@ -34,21 +36,27 @@ export interface SecretsCli {
 const USAGE = `Usage:
   vigil secrets list [--env E] [--path /folder] [--recursive]
   vigil secrets get NAME [--env E] [--path /folder]
-  vigil secrets set NAME [--env E] [--path /folder] [--plain]      (the value from stdin, or asked for)
+  vigil secrets set NAME [--env E] [--path /folder] [--plain | --as-secret]      (the value from stdin, or asked for)
   vigil secrets export --env E [--path /folder] [--format dotenv|json|yaml] [--no-inherit] [-o file]
-  vigil secrets import FILE --env E [--path /folder] [--format dotenv|json|yaml] [--plain] [--yes]
+  vigil secrets import FILE --env E [--path /folder] [--format dotenv|json|yaml] [--plain | --as-secret] [--yes]
   vigil secrets run --env E [--path /folder] [--no-inherit] -- <command…>
   vigil secrets share NAME --env E [--path /folder] [--hours 24] [--sign-in]
   vigil secrets history NAME [--env E] [--path /folder]
   vigil secrets rollback NAME --to N [--env E] [--path /folder]`;
 
-/** Everything on stdin, when it is a pipe or a file. */
 /** What is said of names that were plain values and are secrets from now on. */
 const wasPlain = (names: string[], later: boolean) => {
   const one = names.length === 1;
   return `${names.join(', ')} ${one ? 'was a plain value' : 'were plain values'}, shown to everyone who may read ${one ? 'it' : 'them'}. ${one ? 'It' : 'They'} ${later ? 'will be' : one ? 'is' : 'are'} ${one ? 'a secret' : 'secrets'} ${later ? 'with this change' : 'now'}, earlier versions too. If one of those was meant to be secret, replace it: it could be read until now.`;
 };
 
+/** What is said of names that hold a plain value and go on doing so (`keys`, as Core names them). */
+const staysPlain = (keys: string[], how: string) => {
+  const one = keys.length === 1;
+  return `${keys.join(', ')} ${one ? 'is a plain value and stays one' : 'are plain values and stay plain'}: everyone who may see the name${one ? '' : 's'} reads ${one ? 'it' : 'them'}. To make ${one ? 'it a secret' : 'them secrets'}, earlier versions too: ${how}`;
+};
+
+/** Everything on stdin, when it is a pipe or a file. */
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const c of process.stdin) chunks.push(c as Buffer);
@@ -112,6 +120,10 @@ export async function secretsCommand(rest: string[], cli: SecretsCli): Promise<v
     return r.data;
   };
   const needName = () => name ?? die(USAGE);
+  // whether a name is a secret is said only when the person says it: left out, a new name is one and any other stays what it is
+  if (flags.plain && cli.asSecret) die('Say either --plain or --as-secret, not both.');
+  const kind = flags.plain ? { is_secret: false } : cli.asSecret ? { is_secret: true } : {};
+  const where = `--env ${env}${path === '/' ? '' : ` --path ${path}`}`;
 
   switch (sub) {
     case 'list':
@@ -160,9 +172,10 @@ export async function secretsCommand(rest: string[], cli: SecretsCli): Promise<v
         status: string;
         change_id: string | null;
         change?: { approval_id?: string | null; items?: { made_secret?: boolean }[] };
+        plain?: string[];
       }>('SetSecrets', {
         env,
-        changes: [{ path, name, value, is_secret: !flags.plain }],
+        changes: [{ path, name, value, ...kind }],
         source: 'cli',
       });
       if (cli.json) return void console.log(JSON.stringify(r, null, 2));
@@ -176,6 +189,7 @@ export async function secretsCommand(rest: string[], cli: SecretsCli): Promise<v
             : `Set ${name} in ${env}.`,
       );
       if (r.change?.items?.some((i) => i.made_secret)) console.log(cli.amber(wasPlain([name!], r.status === 'pending')));
+      if (r.plain?.length) process.stderr.write(`${staysPlain(r.plain, `vigil secrets set ${name} --as-secret ${where}`)}\n`);
       return;
     }
     case 'export': {
@@ -209,19 +223,25 @@ export async function secretsCommand(rest: string[], cli: SecretsCli): Promise<v
       }
       const format =
         typeof flags.format === 'string' ? flags.format : /\.json$/i.test(file) ? 'json' : /\.ya?ml$/i.test(file) ? 'yaml' : 'dotenv';
-      const params = { env, path, text, format, is_secret: !flags.plain, source: 'cli' };
-      const preview = await must<{ changes: { name: string; kind: string; made_secret?: boolean }[]; unread?: number[] }>('ImportSecrets', {
-        ...params,
-        dry_run: true,
-      });
+      const params = { env, path, text, format, ...kind, source: 'cli' };
+      const preview = await must<{
+        changes: { name: string; key: string; kind: string; made_secret?: boolean }[];
+        plain?: string[];
+        unread?: number[];
+      }>('ImportSecrets', { ...params, dry_run: true });
       const todo = preview.changes.filter((c) => c.kind !== 'same');
       // names and what happens to each, never a value
       cli.table([
         ['NAME', 'IN ' + env.toUpperCase()],
-        ...preview.changes.map((c) => [c.name, c.made_secret ? `${c.kind}, plain until now` : c.kind]),
+        ...preview.changes.map((c) => [
+          c.name,
+          c.made_secret ? `${c.kind}, plain until now` : preview.plain?.includes(c.key) ? `${c.kind}, stays plain` : c.kind,
+        ]),
       ]);
       const made = preview.changes.filter((c) => c.made_secret).map((c) => c.name);
       if (made.length) process.stderr.write(`${wasPlain(made, true)}\n`);
+      if (preview.plain?.length)
+        process.stderr.write(`${staysPlain(preview.plain, `vigil secrets import ${file} --as-secret ${where}`)}\n`);
       // (by number: a line that cannot be read may hold part of a value)
       if (preview.unread?.length)
         process.stderr.write(

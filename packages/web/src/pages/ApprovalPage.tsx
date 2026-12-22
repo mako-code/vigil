@@ -50,6 +50,7 @@ const REASONS = new Set([
   'withdrawn_by_admin',
   'timeout',
   'config_changed',
+  'payload_lost',
   'policy_removed',
   'policy_changed',
   'requester_deactivated',

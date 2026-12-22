@@ -190,7 +190,7 @@ events:
 
 A deploy is any deploy of an app or a sandbox, whoever started it (each app of a `DeployApp` on several is a deploy of its own). An alert is any alert as it opens. The workflow only hears of what whoever last saved it may read. It never starts itself again through what its own run did, a script's calls included (a workflow that deploys on a deploy runs once), and its own alerts never start it.
 
-If Core restarts while a workflow runs, that run ends as failed: the step under way failed, the ones after it did not run. A deploy that was going on failed too, and starts the workflows that listen for one a few seconds after Core is up. When several were cut off at once, the workflows they start run one after another.
+If Core restarts while a workflow runs, that run ends as failed: the step under way failed, the ones after it did not run. A deploy that was going on failed too, and starts the workflows that listen for one a few seconds after Core is up. When several were cut off at once, the workflows they start run one after another. Each waits at most a minute for the one before it, and the ones that wait go on waiting if Core restarts again. When its turn comes, Vigil looks again: a workflow is not started when the app was deployed or rolled back meanwhile, or when the workflow was switched off for that event or deleted. Core's log says which was left out and why.
 
 ## Schedules {#schedules}
 
@@ -313,7 +313,7 @@ A step that deploys, rolls back or destroys a [protected app](/security/approval
 | Fleet report | a script printing every server's load and every app's state | |
 | Webhook handler | a script: on a push, the apps that take it (`ListGitEventTargets`), deployed | on a push |
 | Alert on stopped apps | a script sending a Custom alert for apps that are down | every 10 minutes |
-| When a deploy fails | a script rolling back what failed to deploy | on a failed deploy |
+| When a deploy fails | a script that deploys the app's last good release again (`ListAppDeployHistory`, then `RollbackApp`); it does nothing when there is none, or when the app was rolled back or deployed again already | on a failed deploy |
 
 ## In a blueprint file
 

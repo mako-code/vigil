@@ -24,7 +24,7 @@ export const GROUPS = [
           [
             'VIGIL_PUBLIC_URL',
             'http://localhost:<port>',
-            "The address people, git hosts and agents reach Core at. Webhook addresses, sign-in redirects, passkeys and the GitHub App are built from it. Set it to your https address in production. CI trust needs it set: it is the audience a CI job's token must carry.",
+            "The address people, git hosts and agents reach Core at. Webhook addresses, sign-in redirects, passkeys and the GitHub App are built from it. Set it to your https address in production, with its `https://`: an address without one is taken as `http://`, and Core's log and **Settings › Diagnostics** say so. CI trust needs it set: it is the audience a CI job's token must carry.",
           ],
           [
             'VIGIL_CI_AUDIENCE',

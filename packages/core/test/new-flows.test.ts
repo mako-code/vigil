@@ -39,18 +39,23 @@ const SITE = {
   dev: { 'api/Containerfile': 'FROM busybox:1.37\n' },
 };
 
+/** what a test or a hook may take: past it, it fails and says which */
+const LIMIT = { timeout: 120_000 };
 before(async () => {
   host = await gitHost();
   host.repo('uxb1t/site', SITE);
   v = await startCore({ port: 9478 });
-});
+}, LIMIT);
 after(async () => {
-  await v?.stop();
-  await host?.close();
-});
+  try {
+    await v?.stop();
+  } finally {
+    await host?.close();
+  }
+}, LIMIT);
 
 // ------------------------------------------------------------------ New deployment, New build, New repo
-test('ListPopularImages: each image comes with its tag, ports, variables and data folders', async () => {
+test('ListPopularImages: each image comes with its tag, ports, variables and data folders', LIMIT, async () => {
   const xs = await v.read<any[]>('ListPopularImages');
   assert.ok(xs.length >= 6, `${xs.length} images`);
   assert.equal(new Set(xs.map((x) => x.id)).size, xs.length, 'ids are unique');
@@ -73,7 +78,7 @@ test('ListPopularImages: each image comes with its tag, ports, variables and dat
   );
 });
 
-test('InspectGitRepo reads a plain-http git host: its branches and every Dockerfile, by address or with https: false', async () => {
+test('InspectGitRepo reads a plain-http git host: its branches and every Dockerfile, by address or with https: false', LIMIT, async () => {
   const byAddress = await v.read('InspectGitRepo', { repo: `http://127.0.0.1:${host.port}/uxb1t/site.git` });
   assert.equal(byAddress.provider, `127.0.0.1:${host.port}`);
   assert.equal(byAddress.repo, 'uxb1t/site');
@@ -185,6 +190,7 @@ test(
             execFileSync('docker', args, {
               env: { ...process.env, DOCKER_HOST: DIND },
               stdio: 'ignore',
+              timeout: 60_000,
             });
           } catch {}
         };
@@ -199,7 +205,7 @@ test(
 // ------------------------------------------------------------------ New workflow, sync, alerter
 const AsyncFunction = (async () => {}).constructor as new (...args: string[]) => unknown;
 
-test('workflow templates save as they are, name only real calls, and the fleet report runs as written', async () => {
+test('workflow templates save as they are, name only real calls, and the fleet report runs as written', LIMIT, async () => {
   const templates = await v.read<any[]>('ListWorkflowTemplates');
   assert.ok(templates.length >= 8, 'blank, the call ones, the scripts');
   for (const id of [
@@ -245,7 +251,7 @@ test('workflow templates save as they are, name only real calls, and the fleet r
   await v.write('DeleteWorkflow', { workflow: a.id });
 });
 
-test('an unsaved Custom endpoint gets a signed test; a dead one says why; nothing is recorded', async () => {
+test('an unsaved Custom endpoint gets a signed test; a dead one says why; nothing is recorded', LIMIT, async () => {
   const got: { headers: Record<string, any>; body: string }[] = [];
   const rec: Server = createServer((req, res) => {
     let body = '';
@@ -256,6 +262,8 @@ test('an unsaved Custom endpoint gets a signed test; a dead one says why; nothin
     });
   });
   await new Promise<void>((r) => rec.listen(0, '127.0.0.1', () => r()));
+  // a test that fails before it closes this one ends all the same
+  rec.unref();
   const base = `http://127.0.0.1:${(rec.address() as { port: number }).port}`;
   const key = 'new-flows-signing-key';
   try {
@@ -307,7 +315,7 @@ test('an unsaved Custom endpoint gets a signed test; a dead one says why; nothin
   }
 });
 
-test("an alerter's levels hold back the levels it does not take", async () => {
+test("an alerter's levels hold back the levels it does not take", LIMIT, async () => {
   const got: string[] = [];
   const rec: Server = createServer((req, res) => {
     req.resume();
@@ -317,6 +325,8 @@ test("an alerter's levels hold back the levels it does not take", async () => {
     });
   });
   await new Promise<void>((r) => rec.listen(0, '127.0.0.1', () => r()));
+  // a test that fails before it closes this one ends all the same
+  rec.unref();
   const base = `http://127.0.0.1:${(rec.address() as { port: number }).port}`;
   const all = await v.write('CreateNotificationChannel', {
     name: 't-nf-all',
@@ -394,64 +404,70 @@ function serveRepo(root: string): Promise<Server> {
     });
     cgi.stdout.on('end', () => res.end());
   });
+  srv.unref();
   return new Promise((r) => srv.listen(0, '127.0.0.1', () => r(srv)));
 }
 
-test('InspectGitRepo with sync_files reads a plain-http repository: its sync files, what each declares; a sync made from it shows its pending changes', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'vigil-nf-git-'));
-  const work = join(dir, 'work');
-  const git = (cwd: string, ...args: string[]) =>
-    execFileSync('git', args, {
-      cwd,
-      stdio: 'pipe',
-      env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' },
-    });
-  mkdirSync(join(work, 'vigil'), { recursive: true });
-  writeFileSync(
-    join(work, 'vigil', 'automation.yaml'),
-    `kind: Workflow\nname: t-nf-synced\nconfig:\n  steps:\n    - { call: Sleep, params: { duration_ms: 1 } }\n---\nkind: Workflow\nname: t-nf-synced-2\n`,
-  );
-  // what declares nothing for Vigil: a compose file, someone else's YAML and JSON, and TOML (never read)
-  writeFileSync(join(work, 'vigil', 'compose.yaml'), 'services:\n  web:\n    image: busybox:1.37\n');
-  writeFileSync(join(work, 'package.json'), '{ "name": "x" }\n');
-  writeFileSync(join(work, 'notes.yaml'), 'title: not for Vigil\n');
-  writeFileSync(join(work, 'vigil', 'old.toml'), '${{ secrets.workflow }}\nname = "t-nf-toml"\n');
-  git(dir, 'init', '-q', '-b', 'main', work);
-  git(work, 'add', '.');
-  git(work, 'commit', '-q', '-m', 'resources');
-  git(dir, 'clone', '-q', '--bare', work, join(dir, 'srv', 'ops', 't-nf-sync.git'));
-
-  const srv = await serveRepo(join(dir, 'srv'));
-  const host = `127.0.0.1:${(srv.address() as { port: number }).port}`;
-  let sync: any;
-  try {
-    const i = await v.read<any>('InspectGitRepo', { repo: `http://${host}/ops/t-nf-sync.git`, sync_files: true });
-    assert.equal(i.provider, host);
-    assert.equal(i.repo, 'ops/t-nf-sync');
-    assert.equal(i.https, false, 'cloned over http');
-    assert.ok(i.branches.includes('main'), JSON.stringify(i.branches));
-    // only files that declare something: the compose file, the other YAML and JSON and the TOML are left out
-    assert.deepEqual(i.sync_files, [{ path: 'vigil/automation.yaml', declares: { Workflow: 2 } }]);
-    // without sync_files, nothing changes for the app wizard
-    assert.equal((await v.read<any>('InspectGitRepo', { repo: `http://${host}/ops/t-nf-sync.git` })).sync_files, undefined);
-    // the sync the flow makes from that answer
-    sync = await v.write('CreateBlueprint', {
-      name: 't-nf-sync',
-      config: { git_provider: i.provider, git_https: i.https !== false, repo: i.repo, branch: i.branch, paths: ['vigil'] },
-    });
-    await v.write('RefreshBlueprintPlan', { blueprint: sync.id });
-    const s = await v.read<any>('GetBlueprint', { blueprint: sync.id });
-    assert.ok(!s.info.plan_error, s.info.plan_error);
-    const made = (s.info.resource_changes ?? []).map((d: any) => `${d.kind} ${d.target.type} ${d.name}`).sort();
-    assert.deepEqual(made, ['Create Workflow t-nf-synced', 'Create Workflow t-nf-synced-2']);
-    assert.equal(
-      (await v.read<any[]>('ListWorkflows')).filter((a) => a.name === 't-nf-synced').length,
-      0,
-      'nothing is applied before the sync runs',
+test(
+  'InspectGitRepo with sync_files reads a plain-http repository: its sync files, what each declares; a sync made from it shows its pending changes',
+  LIMIT,
+  async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'vigil-nf-git-'));
+    const work = join(dir, 'work');
+    const git = (cwd: string, ...args: string[]) =>
+      execFileSync('git', args, {
+        cwd,
+        stdio: 'pipe',
+        timeout: 60_000,
+        env: { ...process.env, GIT_AUTHOR_NAME: 't', GIT_AUTHOR_EMAIL: 't@x', GIT_COMMITTER_NAME: 't', GIT_COMMITTER_EMAIL: 't@x' },
+      });
+    mkdirSync(join(work, 'vigil'), { recursive: true });
+    writeFileSync(
+      join(work, 'vigil', 'automation.yaml'),
+      `kind: Workflow\nname: t-nf-synced\nconfig:\n  steps:\n    - { call: Sleep, params: { duration_ms: 1 } }\n---\nkind: Workflow\nname: t-nf-synced-2\n`,
     );
-  } finally {
-    if (sync) await v.write('DeleteBlueprint', { blueprint: sync.id }).catch(() => {});
-    srv.close();
-    rmSync(dir, { recursive: true, force: true });
-  }
-});
+    // what declares nothing for Vigil: a compose file, someone else's YAML and JSON, and TOML (never read)
+    writeFileSync(join(work, 'vigil', 'compose.yaml'), 'services:\n  web:\n    image: busybox:1.37\n');
+    writeFileSync(join(work, 'package.json'), '{ "name": "x" }\n');
+    writeFileSync(join(work, 'notes.yaml'), 'title: not for Vigil\n');
+    writeFileSync(join(work, 'vigil', 'old.toml'), '${{ secrets.workflow }}\nname = "t-nf-toml"\n');
+    git(dir, 'init', '-q', '-b', 'main', work);
+    git(work, 'add', '.');
+    git(work, 'commit', '-q', '-m', 'resources');
+    git(dir, 'clone', '-q', '--bare', work, join(dir, 'srv', 'ops', 't-nf-sync.git'));
+
+    const srv = await serveRepo(join(dir, 'srv'));
+    const host = `127.0.0.1:${(srv.address() as { port: number }).port}`;
+    let sync: any;
+    try {
+      const i = await v.read<any>('InspectGitRepo', { repo: `http://${host}/ops/t-nf-sync.git`, sync_files: true });
+      assert.equal(i.provider, host);
+      assert.equal(i.repo, 'ops/t-nf-sync');
+      assert.equal(i.https, false, 'cloned over http');
+      assert.ok(i.branches.includes('main'), JSON.stringify(i.branches));
+      // only files that declare something: the compose file, the other YAML and JSON and the TOML are left out
+      assert.deepEqual(i.sync_files, [{ path: 'vigil/automation.yaml', declares: { Workflow: 2 } }]);
+      // without sync_files, nothing changes for the app wizard
+      assert.equal((await v.read<any>('InspectGitRepo', { repo: `http://${host}/ops/t-nf-sync.git` })).sync_files, undefined);
+      // the sync the flow makes from that answer
+      sync = await v.write('CreateBlueprint', {
+        name: 't-nf-sync',
+        config: { git_provider: i.provider, git_https: i.https !== false, repo: i.repo, branch: i.branch, paths: ['vigil'] },
+      });
+      await v.write('RefreshBlueprintPlan', { blueprint: sync.id });
+      const s = await v.read<any>('GetBlueprint', { blueprint: sync.id });
+      assert.ok(!s.info.plan_error, s.info.plan_error);
+      const made = (s.info.resource_changes ?? []).map((d: any) => `${d.kind} ${d.target.type} ${d.name}`).sort();
+      assert.deepEqual(made, ['Create Workflow t-nf-synced', 'Create Workflow t-nf-synced-2']);
+      assert.equal(
+        (await v.read<any[]>('ListWorkflows')).filter((a) => a.name === 't-nf-synced').length,
+        0,
+        'nothing is applied before the sync runs',
+      );
+    } finally {
+      if (sync) await v.write('DeleteBlueprint', { blueprint: sync.id }).catch(() => {});
+      srv.close();
+      rmSync(dir, { recursive: true, force: true });
+    }
+  },
+);

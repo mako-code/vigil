@@ -292,6 +292,12 @@ test('secrets that give one GitHub name are both shown and neither is pushed, wh
   // the folder's own wins over the same name further down, as it always did
   await put('/clash', 'CL_NEAR', 'near');
   await put('/clash/api', 'CL_NEAR', 'far');
+  // further down in another folder is not under it
+  await put('/clash/api', 'CL_DEEP', 'api');
+  await put('/clash/web/admin', 'CL_DEEP', 'admin');
+  // under it in each of two folders is
+  await put('/clash/web', 'CL_TREE', 'web');
+  await put('/clash/web/admin', 'CL_TREE', 'admin');
   const rename = { [`CL_STRIPE_${U}`]: `CL_OTHER_${U}` };
   const d = await v.write<Detail>('UpdateSecretSync', { sync: made.id, config: config({ rename }) });
   const rows = d.items.filter((i) => i.name.startsWith('CL_')).map((i) => [i.name, i.source, i.state, i.clashes_with ?? []]);
@@ -306,16 +312,19 @@ test('secrets that give one GitHub name are both shown and neither is pushed, wh
       ...pair('CL_KEY', `/clash/CL_KEY_${U}`, `/clash/cl_key_${U}`),
       ...pair('CL_OTHER', `/clash/CL_OTHER_${U}`, `/clash/CL_STRIPE_${U}`),
       ...pair('CL_TOKEN', `/clash/api/CL_TOKEN_${U}`, `/clash/web/CL_TOKEN_${U}`),
+      ...pair('CL_DEEP', `/clash/api/CL_DEEP_${U}`, `/clash/web/admin/CL_DEEP_${U}`),
+      [`CL_TREE_${U}`, `/clash/web/CL_TREE_${U}`, 'new', []],
+      [`CL_TREE_${U}`, `/clash/web/admin/CL_TREE_${U}`, 'covered', [`/clash/web/CL_TREE_${U}`]],
       [`CL_FINE_${U}`, `/clash/web/CL_FINE_${U}`, 'new', []],
       [`CL_NEAR_${U}`, `/clash/CL_NEAR_${U}`, 'new', []],
       [`CL_NEAR_${U}`, `/clash/api/CL_NEAR_${U}`, 'covered', [`/clash/CL_NEAR_${U}`]],
     ]),
   );
-  assert.equal(d.pending, 2);
+  assert.equal(d.pending, 3);
   const done = await v.write<Detail>('ApplySecretSync', { sync: made.id });
   assert.deepEqual(
     [[...done.run!.written].sort(), done.run!.removed],
-    [[`CL_FINE_${U}`, `CL_NEAR_${U}`], []],
+    [[`CL_FINE_${U}`, `CL_NEAR_${U}`, `CL_TREE_${U}`], []],
     'and nothing pushed before is taken away',
   );
   assert.equal(fake.secretValue(REPO, `CL_NEAR_${U}`), 'near');

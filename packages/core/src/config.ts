@@ -2,8 +2,10 @@
  * Core's settings from the environment (VIGIL_*). A setting that is a secret may instead come from a file:
  * VIGIL_<NAME>_FILE (SECRET_SETTINGS lists them; envOrFile reads them).
  *
- * A value Core cannot honour stops it at start with one line (`wrong`): the variable, what it holds and what it takes.
- * Never the default instead: a typed session limit that is not in force is worse than a Core that says so.
+ * A number, a time, a timezone, a proxy, an origin or a public address Core cannot use never stops it: it goes by the
+ * nearest value it takes, or the default, and says so in its log and in Settings › Diagnostics (`ignore`). What stops it
+ * at start, with one line that names the variable: a port nothing can listen on, a file or a security setting that
+ * cannot be read (a policy, a frame origin, a short metrics token), a push contact that is none, Tailscale set up wrong.
  */
 import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
@@ -95,6 +97,20 @@ export const scanHoldS = () => seconds('SCAN_HOLD_S', 86_400, { min: 1 });
 export const upgradeTimeoutS = () => Math.min(Math.max(seconds('UPGRADE_TIMEOUT_S', 120), 10), 900);
 
 const isHttpUrl = (v: string) => /^https?:$/.test(URL.parse(v)?.protocol ?? '');
+
+/**
+ * The address people reach Core at, as VIGIL_PUBLIC_URL says it. One without http:// or https:// is taken as http: with
+ * https the session cookie would be lost to a browser that comes over http, and a proxy that speaks https in front works
+ * either way. (The Tailscale sidecar speaks nothing but https.) What names no host is as good as not set.
+ */
+function publicAddress(typed: string, port: number, serve: string): string {
+  const unset = `http://localhost:${port}`;
+  if (!typed || isHttpUrl(typed)) return typed || unset;
+  const rest = typed.replace(/^(?:[a-z][a-z0-9+.-]*:?)?\/\//i, '').replace(/^([^/:]+):443(?=\/|$)/, '$1');
+  const guess = `${serve === 'sidecar' ? 'https' : 'http'}://${rest}`;
+  const used = /^(?:\[[0-9a-f:.]+\]|[^\s/?#@:[\]]+)(?::\d+)?(?:\/\S*)?$/i.test(rest) && isHttpUrl(guess) ? guess : unset;
+  return ignore('PUBLIC_URL', typed, 'an http or https address (as https://vigil.example.com)', used);
+}
 
 const isZone = (z: string) => {
   try {
@@ -352,8 +368,6 @@ export function readCoreConfig(over: Partial<CoreConfig> = {}): CoreConfig {
   const port = num('PORT', 8460);
   if (!Number.isInteger(port) || port < 0 || port > 65_535) throw wrong('PORT', String(port), 'a port from 0 to 65535 (as 8460)');
   const publicUrl = env('PUBLIC_URL')?.trim() ?? '';
-  // this one stops Core: with another address no browser can sign in, and nothing would say why
-  if (publicUrl && !isHttpUrl(publicUrl)) throw wrong('PUBLIC_URL', publicUrl, 'an http or https address (as https://vigil.example.com)');
   checkOtherSettings();
   const serve = env('TAILSCALE_SERVE')?.trim() || 'off';
   if (!['off', 'sidecar'].includes(serve) && (!/^[1-9]\d{0,4}$/.test(serve) || Number(serve) > 65535))
@@ -365,7 +379,8 @@ export function readCoreConfig(over: Partial<CoreConfig> = {}): CoreConfig {
     tailscale_serve: serve === 'off' || serve === 'sidecar' ? serve : Number(serve),
     data_dir: resolve(env('DATA_DIR') ?? './data'),
     // an empty VIGIL_PUBLIC_URL (a compose file's `${VIGIL_PUBLIC_URL:-}`) is one that was not set
-    public_url: publicUrl || `http://localhost:${port}`,
+    public_url: publicAddress(publicUrl, port, serve),
+    // (as typed, also without its https://: CI jobs that work ask for exactly that)
     ci_audience: (env('CI_AUDIENCE')?.trim() || publicUrl).replace(/(?<!\/)\/+$/, ''),
     web_dir: resolve(env('WEB_DIR') ?? fileURLToPath(new URL('../../web/dist', import.meta.url))),
     docs_dir: resolve(env('DOCS_DIR') ?? fileURLToPath(new URL('../../../docs/site/.vitepress/dist', import.meta.url))),

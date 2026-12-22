@@ -39,6 +39,7 @@ export default {
   'approvals.closedReason.approved': "It had its approvals.",
   'approvals.closedReason.change_closed': "The secret change it stood for is no longer waiting.",
   'approvals.closedReason.config_changed': "What it asked about changed before it was approved.",
+  'approvals.closedReason.payload_lost': "What it asked for was sealed with a vault key this Core no longer has.",
   'approvals.closedReason.policy_changed': "Its app's policy no longer covers this.",
   'approvals.closedReason.policy_removed': "Its app is no longer protected.",
   'approvals.closedReason.rejected': "An approver turned it down.",

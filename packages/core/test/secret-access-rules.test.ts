@@ -11,6 +11,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { withRegistry } from '../../../scripts/core-registry.mts';
 import { callShapes } from '../src/openapi.ts';
 import { startCore, type Vigil } from './helpers.ts';
@@ -248,7 +249,24 @@ test('a value sent as a secret is sealed, also under a name that was plain, with
   // ImportSecrets, and its preview says which names become secrets
   await set('IMPORTED', 'sar-import-first', { is_secret: false });
   const text = 'IMPORTED=sar-import-live\nSTAYS=sar-stays-2\nBRANDNEW=sar-new\n';
-  const look = await v.write<any>('ImportSecrets', { text, dry_run: true });
+  // unless the import says so: a plain name stays plain, and the answers name it
+  const kept = await v.write<any>('ImportSecrets', { text, dry_run: true });
+  assert.deepEqual(
+    [kept.changes.map((c: any) => [c.name, c.kind, !!c.made_secret]), kept.plain],
+    [
+      [
+        ['IMPORTED', 'changed', false],
+        ['STAYS', 'same', false],
+        ['BRANDNEW', 'new', false],
+      ],
+      ['/IMPORTED', '/STAYS'],
+    ],
+  );
+  const same = await v.write<any>('ImportSecrets', { text: 'STAYS=sar-stays-2\n' });
+  assert.deepEqual([same.status, same.plain, await at('STAYS')], ['unchanged', ['/STAYS'], [false, 'sar-stays-2']]);
+  assert.deepEqual((await set('STAYS', 'sar-stays-2')).plain, ['/STAYS']);
+  assert.equal((await set('WASPLAIN', 'sk_live_sar_two')).plain, undefined);
+  const look = await v.write<any>('ImportSecrets', { text, is_secret: true, dry_run: true });
   assert.deepEqual(
     look.changes.map((c: any) => [c.name, c.kind, !!c.made_secret]),
     [
@@ -258,7 +276,7 @@ test('a value sent as a secret is sealed, also under a name that was plain, with
     ],
   );
   assert.deepEqual(await at('IMPORTED'), [false, 'sar-import-first'], 'a preview changes nothing');
-  await v.write('ImportSecrets', { text });
+  await v.write('ImportSecrets', { text, is_secret: true });
   assert.deepEqual(
     [await at('IMPORTED'), await at('STAYS')],
     [
@@ -387,6 +405,89 @@ test('a waiting change is not applied to another secret that took its name', asy
   const adm2 = await v.as('adm2', 'adm2-Passw0rd-xyz');
   await assert.rejects(adm2.write('ApproveRequest', { id: pending.change.approval_id }), /409/);
   assert.equal((await admin('RevealSecret', { ...at, env: 'prod' })).status, 404);
+});
+
+test('an approval does to a name what its request said: it never makes a plain value elsewhere a secret, nor shows one', async () => {
+  const adm2 = await v.as('adm2', 'adm2-Passw0rd-xyz');
+  const ask = async (name: string, o: object = {}) => (await set(name, 'sar-asked', o, 'prod')).change.approval_id as string;
+  const kind = async (name: string) => (await v.read<any>('GetSecret', { name })).is_secret;
+  const refused = async (id: string) => {
+    assert.equal((await v.read<any>('GetApprovalRequest', { id })).changed, true);
+    await assert.rejects(adm2.write('ApproveRequest', { id }), /409.*changed since/);
+    assert.equal((await v.read<any>('GetApprovalRequest', { id })).status, 'stale');
+  };
+  // new when it was asked for, and made a plain value in other environments since
+  const said = await ask('LATER', { is_secret: true });
+  const unsaid = await ask('LATER_TOO');
+  for (const name of ['LATER', 'LATER_TOO']) for (const env of ['base', 'staging']) await set(name, 'sar-shown', { is_secret: false }, env);
+  await refused(said);
+  await refused(unsaid);
+  assert.equal(await kind('LATER'), false);
+  assert.equal((await v.read<any>('GetSecret', { name: 'LATER' })).values.staging.value, 'sar-shown');
+  // a secret when it was asked for, and made plain since: the value would be shown
+  await set('OPENED', 'sar-hidden');
+  const opened = await ask('OPENED');
+  await v.write('UpdateSecretSettings', { name: 'OPENED', is_secret: false });
+  await refused(opened);
+  // plain all along: it stays so, and one that said it makes a secret does
+  await set('BOTH', 'sar-shown', { is_secret: false });
+  await adm2.write('ApproveRequest', { id: await ask('BOTH') });
+  assert.deepEqual([await kind('BOTH'), (await v.read<any>('GetSecret', { name: 'BOTH' })).values.prod.value], [false, 'sar-asked']);
+  await v.write('SetSecrets', { env: 'prod', changes: [{ name: 'BOTH', value: 'sar-live', is_secret: true }] });
+  const makes = (await v.read<any[]>('ListApprovalRequests', { status: 'pending' })).find((r) => /BOTH is a secret now/.test(r.summary));
+  // one Vigil 1.1.4 left waiting did not say it
+  const db = new DatabaseSync(join(v.dataDir, 'vigil.db'));
+  db.exec('PRAGMA busy_timeout = 5000');
+  const row = db.prepare('SELECT items FROM secret_changes WHERE id = ?').get(makes.change_id) as { items: string };
+  const items = (x: string) => db.prepare('UPDATE secret_changes SET items = ? WHERE id = ?').run(x, makes.change_id);
+  items(row.items.replace(',"made_secret":true', ''));
+  assert.equal((await v.read<any>('GetApprovalRequest', { id: makes.id })).changed, true);
+  items(row.items);
+  db.close();
+  await adm2.write('ApproveRequest', { id: makes.id });
+  assert.equal(await kind('BOTH'), true);
+});
+
+test('a leak made a secret under a name that is plain in another environment needs Manage there too', async () => {
+  const kim = await person('kim');
+  const token = `ghp_${'aB3dE6gH9jK2mN5pQ8sT1vW4yZ7bC0eF3hJ6'}`;
+  const app = await v.write<any>('CreateApp', {
+    name: 'leaky',
+    config: { server_id: ids.seen, compose: 'services: {}\n', environment: `GH_TOKEN=${token}\n`, secret_environment: 'staging' },
+  });
+  await v.write('GrantOnResource', {
+    user_target: { type: 'User', id: ids.kim },
+    resource_target: { type: 'App', id: app.id },
+    permission: 'Manage',
+  });
+  await v.write('GrantOnResource', {
+    user_target: { type: 'User', id: ids.kim },
+    resource_target: { type: 'Server', id: ids.seen },
+    permission: { level: 'View', specific: ['Attach'] },
+  });
+  await v.write('SetSecretGrant', { subject: { type: 'User', id: ids.kim }, pattern: 'staging:/**', level: 'Manage' });
+  await v.write('CreateSecretEnvironment', { name: 'Dev', slug: 'dev' });
+  await set('GH_TOKEN', 'sar-plain-dev', { is_secret: false }, 'dev');
+  const at = app.leaks[0];
+  const make = { target: { type: 'App', id: app.id }, field: at.field, line: at.line, col: at.col, rule: at.rule, name: 'GH_TOKEN' };
+  const r = await kim('MakeSecretFromFinding', make);
+  assert.equal(r.status, 403, r.text);
+  assert.match(r.json.error, /Manage on \/GH_TOKEN in Dev/);
+  assert.equal((await v.read<any>('GetSecret', { name: 'GH_TOKEN' })).is_secret, false);
+  assert.equal((await admin('MakeSecretFromFinding', make)).status, 200);
+  assert.equal((await v.read<any>('GetSecret', { name: 'GH_TOKEN' })).is_secret, true);
+});
+
+test('whoever manages only the names at the root is told of no other by a restore', async () => {
+  const roo = await person('roo');
+  await v.write('SetSecretGrant', { subject: { type: 'User', id: ids.roo }, pattern: 'staging:/*', level: 'Manage' });
+  const ts = Date.now();
+  await new Promise((r) => setTimeout(r, 20));
+  await v.write('SetSecrets', { env: 'staging', changes: [{ path: `/${FOLDER}`, name: NAME, value: 'x' }] });
+  const r = await roo('RestoreEnvironment', { env: 'staging', ts });
+  assert.equal(r.status, 403);
+  assert.match(r.json.error, /Manage on \/\*\* in Staging/);
+  assert.deepEqual(leaked(r.text, '', [NAME, FOLDER]), []);
 });
 
 test('a secret made in a protected environment keeps the generator it was made with', async () => {

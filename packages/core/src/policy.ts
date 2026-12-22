@@ -289,15 +289,16 @@ export const twoStepWidened = (was: SecurityPolicy['two_step'], next: SecurityPo
 export const twoStepCounts = (policy: Pick<SecurityPolicy, 'two_step'> = securityPolicy()): TwoStepCounts =>
   policy.two_step.required === 'off' ? 'any' : (policy.two_step.counts ?? 'any');
 
-/** groups renamed while the environment's policy named them: the name it says, and the group that had it */
+/** groups renamed while the environment's policy named them: the name it says, and the groups that had it */
 const RENAMED_KV = 'policy_groups_renamed';
+type Renamed = Record<string, string[]>;
 /**
  * The ids of the groups a policy names: each by its id, or (as VIGIL_SECURITY_POLICY can only say it) by its name, also
  * the one it had before a rename.
  */
 const namedGroups = (named: string[]): string[] => {
-  const renamed = core.db.kvGet<Record<string, string>>(RENAMED_KV) ?? {};
-  const groups = [...named, ...named.flatMap((n) => (Object.hasOwn(renamed, n) ? [renamed[n]] : []))];
+  const renamed = core.db.kvGet<Renamed>(RENAMED_KV) ?? {};
+  const groups = [...named, ...named.flatMap((n) => (Object.hasOwn(renamed, n) ? renamed[n]! : []))];
   return core.db
     .all<{ id: string }>(
       'SELECT id FROM user_groups WHERE id IN (SELECT value FROM json_each(?)) OR name IN (SELECT value FROM json_each(?))',
@@ -328,8 +329,10 @@ export function refuseWhilePolicyNames(g: { id: string; name: string }) {
  */
 export function noteGroupRename(g: { id: string; name: string }) {
   const t = securityPolicy().two_step;
-  if (t.required === 'groups' && t.groups.includes(g.name))
-    core.db.kvSet(RENAMED_KV, { ...core.db.kvGet<object>(RENAMED_KV), [g.name]: g.id });
+  if (t.required !== 'groups' || !t.groups.includes(g.name)) return;
+  const renamed = core.db.kvGet<Renamed>(RENAMED_KV) ?? {};
+  const had = Object.hasOwn(renamed, g.name) ? renamed[g.name]! : [];
+  core.db.kvSet(RENAMED_KV, { ...renamed, [g.name]: [...new Set([...had, g.id])] });
 }
 
 /** Save a checked policy. Returns the record and what changed. */

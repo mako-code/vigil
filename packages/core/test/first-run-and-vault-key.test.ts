@@ -15,10 +15,11 @@ import { DIND } from './dind.ts';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync } from 'node:fs';
+import { randomBytes } from 'node:crypto';
+import { chmodSync, existsSync, readdirSync, readFileSync, rmSync, statSync, copyFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
-import { RUN, testDataDir, testPort } from './helpers.ts';
+import { RUN, startCore, testDataDir, testPort } from './helpers.ts';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
 const P = `sd-${RUN}-`;
@@ -383,4 +384,26 @@ test('RotateVaultKey: refused when the key comes from VIGIL_VAULT_KEY (Core cann
   assert.ok(!existsSync(join(dir, 'keys', 'vault.key')));
   assert.equal((await call('RevealSecret', { name: 'SD_ENV' })).value, 'sd-env-secret');
   await c.stop();
+});
+
+test('with VIGIL_VAULT_KEY, a keys/vault.key left from before that Core cannot read is left out, and Core starts', async () => {
+  const dir = testDataDir(0);
+  const own = { VIGIL_LOCAL_AGENT: 'false', VIGIL_VAULT_KEY: randomBytes(32).toString('base64') };
+  let v = await startCore({ dataDir: dir, keep: true, env: { VIGIL_LOCAL_AGENT: 'false' } });
+  try {
+    await v.write('SetSecrets', { changes: [{ name: 'OLD', value: 'sealed-before' }] });
+    await v.stop();
+    chmodSync(join(dir, 'keys', 'vault.key'), 0);
+    v = await startCore({ dataDir: dir, keep: true, env: own });
+    assert.match(v.output(), /vault\.key cannot be read: left out \(EACCES/);
+    // it may still open what does not open now, so nothing is replaced
+    assert.match(v.output(), /holds no vault key Core can read, so Core replaces no key/);
+    await v.stop();
+    chmodSync(join(dir, 'keys', 'vault.key'), 0o600);
+    v = await startCore({ dataDir: dir, keep: true, env: own });
+    assert.equal((await v.write<any>('RevealSecret', { name: 'OLD' })).value, 'sealed-before');
+  } finally {
+    await v.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test, type TestContext } from 'node:test';
 import type { Run } from '@vigil/shared';
-import { createActivity } from '../src/lib/activity.ts';
+import { createActivity, lacksOutput } from '../src/lib/activity.ts';
 
 function open(t: TestContext, getRun: (id: string) => Promise<Run> = async () => assert.fail('unexpected GetRun')) {
   t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 50_000 });
@@ -143,6 +143,59 @@ test('opening a running job picks up its full log for streaming, without overwri
   await old;
   assert.equal(activity.running()[deploy.id], failed);
   assert.equal(activity.active(), 0);
+});
+
+const step = { stage: 'Verify', command: '', success: true, start_ts: 5000 };
+const { logs: _logs, ...ended } = done;
+/** lets what waits on answers go on, then the clock */
+const pass = async (t: TestContext, ms: number) => {
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+  t.mock.timers.tick(ms);
+  for (let i = 0; i < 20; i++) await Promise.resolve();
+};
+
+test('a run’s end is read again when Core did not answer, and one that could not be read says its output may lack', async (t) => {
+  const whole = { ...done, logs: [{ ...step, stdout: 'a\nb\n', stderr: '', end_ts: 5001 }] };
+  for (const [fails, shown] of [
+    [2, 'a\nb\n'],
+    [9, 'a\n'],
+  ] as const) {
+    let left = 0;
+    const activity = createActivity(async () => {
+      if (left-- > 0) throw new Error('no answer');
+      return whole;
+    });
+    if (!fails || fails === 2) t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 50_000 });
+    const here = { ...deploy, logs: [{ ...step, stdout: 'a\n', stderr: '' }] };
+    activity.receive(here);
+    left = 1;
+    await activity.detail(deploy.id).catch(() => {});
+    left = fails;
+    activity.follow(ended, [{ ...step, end_ts: 5001, out: 4, err: 0 }]);
+    await pass(t, 500);
+    await pass(t, 1000);
+    if (fails > 2) assert.equal(activity.running()[deploy.id]?.status, 'InProgress');
+    await pass(t, 1500);
+    const run = activity.running()[deploy.id]!;
+    assert.deepEqual([run.status, run.logs[0]?.stdout, lacksOutput(run)], ['Complete', shown, fails > 2]);
+  }
+});
+
+test('a run asked for again while it is read is read once more: the first answer may be from before a lost connection', async (t) => {
+  const first = Promise.withResolvers<Run>();
+  const now = { ...deploy, logs: [{ ...step, stdout: 'a\nb\n', stderr: '' }] };
+  let reads = 0;
+  const activity = open(t, async () => (++reads === 1 ? first.promise : now));
+  activity.receive(deploy);
+  const opened = activity.detail(deploy.id);
+  const again = activity.detail(deploy.id);
+  first.resolve({ ...deploy, logs: [{ ...step, stdout: 'a\n', stderr: '' }] });
+  await Promise.all([opened, again]);
+  await pass(t, 500);
+  assert.equal(activity.running()[deploy.id]?.logs[0]?.stdout, 'a\nb\n');
+  assert.equal(reads, 2);
+  await pass(t, 5000);
+  assert.equal(reads, 2);
 });
 
 test('historic detail reads do not announce a new result or keep the output in the live store', async (t) => {

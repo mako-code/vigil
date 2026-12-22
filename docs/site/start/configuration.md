@@ -29,7 +29,7 @@ Setting both forms, or naming a file that cannot be read, stops Core (or the age
 
 Switches read `1`, `true`, `yes` or `on` as on, anything else as off.
 
-Core's times in seconds (the names that end in `_S`) take a number, `1800`, or one with its unit: `90s`, `30m`, `12h`, `7d`. A number, a time or a timezone Core cannot read is not used: Core goes by the default, or the nearest value the setting takes, and says so in its log at start and in **Settings › Diagnostics**. See [Core does not use a setting](/operations/troubleshooting#core-does-not-use-a-setting).
+Core's times in seconds (the names that end in `_S`) take a number, `1800`, or one with its unit: `90s`, `30m`, `12h`, `7d`. A number, a time, a timezone or a public address Core cannot read is not used as it is: Core goes by the default, or the nearest value the setting takes, and says so in its log at start and in **Settings › Diagnostics**. See [Core does not use a setting](/operations/troubleshooting#core-does-not-use-a-setting).
 
 ## Core {#core}
 
@@ -42,7 +42,7 @@ Core reads these at start. Set them in its container's environment (compose.yaml
 | `VIGIL_PORT` | 8460 | The port Core listens on, for the web app, the API, webhooks and agents. |
 | `VIGIL_BIND` | 0.0.0.0 | The address Core listens on. Defaults to 127.0.0.1 with Tailscale Serve enabled. |
 | `VIGIL_TAILSCALE_SERVE` | off | An HTTPS port (usually 443) for [Tailscale Serve](/start/installation#tailscale) on the host: Core starts Serve and trusts loopback as a proxy, so it sees each device’s address. Use `sidecar` with the Tailscale Compose file. Both keep Vigil sign-in. |
-| `VIGIL_PUBLIC_URL` | http://localhost:&lt;port&gt; | The address people, git hosts and agents reach Core at. Webhook addresses, sign-in redirects, passkeys and the GitHub App are built from it. Set it to your https address in production. CI trust needs it set: it is the audience a CI job's token must carry. |
+| `VIGIL_PUBLIC_URL` | http://localhost:&lt;port&gt; | The address people, git hosts and agents reach Core at. Webhook addresses, sign-in redirects, passkeys and the GitHub App are built from it. Set it to your https address in production, with its `https://`: an address without one is taken as `http://`, and Core's log and **Settings › Diagnostics** say so. CI trust needs it set: it is the audience a CI job's token must carry. |
 | `VIGIL_CI_AUDIENCE` | `VIGIL_PUBLIC_URL`, when that is set | The audience a CI job's token must carry for CI trust, when it is not the public URL. With neither set, no CI trust rule is saved and no token is taken. |
 | `VIGIL_DATA_DIR` | ./data (/var/lib/vigil in the image) | Where Core keeps its database, keys, backups, apps' folders and git checkouts. Mount it at the same path inside and outside Core's container. |
 | `VIGIL_WEB_DIR` | packages/web/dist | The built web app Core serves. |

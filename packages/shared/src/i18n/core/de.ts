@@ -238,6 +238,7 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'err.approvals.notYours': "Nur wer die Anfrage gestellt hat oder ein Admin kann sie zurückziehen",
   'err.approvals.onlyApproverGroup': "{name} ist die einzige Gruppe, die für {kind, select, app {die App {target}} other {die Secret-Umgebung {target}}} freigibt. Wähle in der Freigabe-Regel zuerst eine andere Gruppe, dann kannst du die Gruppe löschen.",
   'err.approvals.protectionWaits': "Das Lockern des Schutzes von {name} wartet auf Freigabe: Jemand anderes entscheidet das nach der aktuellen Regel (Anfrage {id})",
+  'err.approvals.payloadLost': "Worum es in dieser Anfrage geht, wurde mit einem Vault-Schlüssel versiegelt, den dieser Core nicht mehr hat, deshalb wurde die Anfrage geschlossen: Stell sie neu.",
   'err.approvals.requesterGone': "Die anfragende Person darf das nicht mehr tun",
   'err.approvals.requiredRange': "Die Zahl der nötigen Freigaben muss zwischen 1 und {max} liegen",
   'err.approvals.unknownCover': "Eine Regel kann nur Folgendes abdecken: {covers}",

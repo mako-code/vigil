@@ -123,6 +123,34 @@ test('overlapping snapshots and live output use per-stage stdout and stderr offs
   for (const phrase of ['☕ ready ✅', 'same step', 'warning', 'last step']) assert.equal(text.split(phrase).length, 2, phrase);
 });
 
+test('a Core of 1.1, which sends the run whole, is followed line by line: a step that did not stream holds nothing up', async (t) => {
+  const { calls, text, result } = await follow(t, (_n, res, socket) => {
+    const send = (e: object) => socket.send(JSON.stringify({ t: 'event', e }));
+    const whole = (done: boolean, ...out: string[]) =>
+      send({ type: 'run', run: { ...snapshot('', done), logs: out.map((x) => ({ ...log(x), end_ts: done ? 9 : 0 })) } });
+    res.end(JSON.stringify(snapshot('first\n')));
+    setTimeout(() => {
+      // the second step was pushed with the run, and no line of it came by itself
+      whole(false, 'first\n', 'pushed\n');
+      for (const [offset, line] of [
+        [0, 'live 1\n'],
+        [7, 'live 2\n'],
+      ] as const)
+        send({ type: 'update_log', id: 'one', stage: 'Wait', stream: 'out', log_index: 2, offset, text: line });
+      send({ type: 'update_log', id: 'one', stage: 'Wait', stream: 'out', log_index: 0, offset: 6, text: 'late\n' });
+      whole(true, 'first\nlate\n', 'pushed\n', 'live 1\nlive 2\n');
+    }, 200).unref();
+  });
+  assert.equal(result.status, 'success');
+  // the run's end came whole: nothing is read again
+  assert.equal(calls, 1);
+  const lines = ['first', 'pushed', 'live 1', 'live 2', 'late'];
+  assert.deepEqual(
+    text.match(/first|pushed|live \d|late/g)?.filter((x) => lines.includes(x)),
+    lines,
+  );
+});
+
 test('the run deadline cancels a pending status request without changing the timeout result', async (t) => {
   let requested = false;
   await assert.rejects(

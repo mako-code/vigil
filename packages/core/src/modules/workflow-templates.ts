@@ -312,8 +312,18 @@ if (!down.length) {
 if (trigger.kind !== 'event' || trigger.on !== 'deploy_failed') {
   log('Not started by a failed deploy: nothing to roll back.');
 } else if (trigger.target.type === 'App') {
-  const u = await vigil.executeAndWait('RollbackApp', { app: trigger.target.id });
-  log(\`\${trigger.target.name}: \${u.success ? 'rolled back' : 'the rollback failed too'}\`);
+  // the history holds the deploys that went well, newest first
+  const app = trigger.target.id;
+  const [last] = await vigil.read('ListAppDeployHistory', { app, limit: 1 });
+  const failed = await vigil.read('GetRun', { id: trigger.run });
+  if (!last) {
+    log(\`\${trigger.target.name}: no earlier deploy went well, so there is nothing to roll back to\`);
+  } else if (last.ts >= failed.start_ts) {
+    log(\`\${trigger.target.name}: rolled back or deployed again already\`);
+  } else {
+    const u = await vigil.executeAndWait('RollbackApp', { app, history_id: last.id });
+    log(\`\${trigger.target.name}: \${u.success ? 'rolled back' : 'the rollback failed too'}\`);
+  }
 }
 `,
           900,

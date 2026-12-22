@@ -245,7 +245,7 @@ test('export -o writes a file only its owner can read, also over one that was re
   assert.equal((await open()).status, 404);
 });
 
-test('set and import make a secret of a name that was plain, and say so; --plain does not', async () => {
+test('set and import leave a plain name plain and say so; --as-secret makes it a secret', async () => {
   const at = ['--env', 'staging', '--path', '/kinds'];
   const listed = async (name: string) => {
     const s = (await v.read<any>('ListStoredSecrets', { path: '/kinds' })).secrets.find((x: any) => x.name === name);
@@ -255,13 +255,42 @@ test('set and import make a secret of a name that was plain, and say so; --plain
   const same = await cli(['secrets', 'set', 'CLI_KIND', '--plain', ...at], { stdin: 'changeme-2' });
   assert.doesNotMatch(same.out, /was a plain value/);
   assert.deepEqual(await listed('CLI_KIND'), [false, 'changeme-2']);
-  const set = await cli(['secrets', 'set', 'CLI_KIND', ...at], { stdin: 'sk_live_cli_kind' });
+  const kept = await cli(['secrets', 'set', 'CLI_KIND', ...at], { stdin: 'changeme-3' });
+  assert.match(kept.out, /^Set CLI_KIND in staging\.\n$/);
+  assert.match(
+    kept.err,
+    /\/kinds\/CLI_KIND is a plain value and stays one.*: vigil secrets set CLI_KIND --as-secret --env staging --path \/kinds/,
+  );
+  assert.deepEqual(await listed('CLI_KIND'), [false, 'changeme-3']);
+  assert.match((await cli(['secrets', 'set', 'CLI_KIND', '--plain', '--as-secret', ...at], { stdin: 'x' })).err, /not both/);
+  // --secret is the API key's, as everywhere
+  const keyed = await cli(['secrets', 'set', 'CLI_KIND', '--key', key.key, '--secret', key.secret, ...at], {
+    stdin: 'changeme-3',
+    env: { VIGIL_API_KEY: '', VIGIL_API_SECRET: '' },
+  });
+  assert.match(keyed.out, /already has that value/, keyed.err);
+  const set = await cli(['secrets', 'set', 'CLI_KIND', '--as-secret', ...at], { stdin: 'sk_live_cli_kind' });
   assert.match(set.out, /CLI_KIND was a plain value.*It is a secret now, earlier versions too/);
   assert.deepEqual(await listed('CLI_KIND'), [true, undefined]);
   await cli(['secrets', 'set', 'CLI_KIND_2', '--plain', ...at], { stdin: 'changeme' });
   const src = join(tmp, 'kinds.env');
+  // a file read in again as it was changes nothing, neither the value nor what it is
+  writeFileSync(src, 'CLI_KIND_2=changeme\n');
+  const again = await cli(['secrets', 'import', src, ...at, '--yes']);
+  assert.match(again.out, /CLI_KIND_2\s+same, stays plain[\s\S]*Nothing to change/);
+  assert.match(again.err, /\/kinds\/CLI_KIND_2 is a plain value and stays one.*--as-secret/);
+  writeFileSync(src, 'CLI_KIND_2=other\nCLI_KIND_3=new-one\n');
+  const mixed = await cli(['secrets', 'import', src, ...at, '--yes']);
+  assert.match(mixed.out, /CLI_KIND_2\s+changed, stays plain/);
+  assert.deepEqual(
+    [await listed('CLI_KIND_2'), await listed('CLI_KIND_3')],
+    [
+      [false, 'other'],
+      [true, undefined],
+    ],
+  );
   writeFileSync(src, 'CLI_KIND_2=sk_live_cli_kind_2\n');
-  const done = await cli(['secrets', 'import', src, ...at, '--yes']);
+  const done = await cli(['secrets', 'import', src, ...at, '--as-secret', '--yes']);
   assert.match(done.out, /CLI_KIND_2\s+changed, plain until now/);
   assert.match(done.err, /CLI_KIND_2 was a plain value.*It will be a secret with this change/);
   assert.deepEqual(await listed('CLI_KIND_2'), [true, undefined]);

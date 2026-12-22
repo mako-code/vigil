@@ -707,6 +707,13 @@ export function listVersions(secret_id: string, env_id?: string, target?: { type
     ...args,
   );
 }
+
+/** The environments that hold a value of a secret, now or in its history. */
+export const envsWithValues = (s: SecretRow): SecretEnv[] => {
+  const ids = new Set(listVersions(s.id).flatMap((v) => (v.removed ? [] : [v.env_id])));
+  return listEnvs().filter((e) => ids.has(e.id));
+};
+
 export function versionOf(secret_id: string, env_id: string, version: number, target_type = '', target_id = ''): VersionRow | undefined {
   return core.db.get<VersionRow>(
     'SELECT * FROM secret_versions WHERE secret_id = ? AND env_id = ? AND target_type = ? AND target_id = ? AND version = ?',
@@ -885,6 +892,8 @@ const PUTS_BACK: ReadonlySet<ChangeSource> = new Set(['rollback', 'revert', 'res
 interface Normal extends ChangeItem {
   target_type: StoredTarget;
   target_id: string;
+  /** in a waiting change: whether its name was a plain value when it was asked for (Vigil 1.1.4 and older did not say) */
+  was_plain?: boolean;
 }
 function normalise(env: SecretEnv, items: ChangeItem[]): Normal[] {
   if (!Array.isArray(items) || !items.length) throw new HttpError(400, { code: 'err.secrets.nothingToChange' });
@@ -918,6 +927,12 @@ function normalise(env: SecretEnv, items: ChangeItem[]): Normal[] {
     };
   });
 }
+
+const isPlain = (i: Pick<ChangeItem, 'path' | 'name'>) => findSecret(i.path, i.name)?.is_secret === false;
+
+/** The names of a change that hold a plain value and go on doing so, because nobody said otherwise: whoever has View reads them. */
+export const stayPlain = (items: ChangeItem[]): string[] =>
+  items.filter((i) => !i.remove && i.is_secret === undefined && isPlain(i)).map((i) => secretKey(i.path, i.name));
 
 /** Whether a value set as a secret goes to a name that is plain now: the name is made a secret with it. */
 export const makesSecret = (s: SecretRow | undefined, i: Pick<ChangeItem, 'is_secret' | 'remove'>) =>
@@ -1096,7 +1111,7 @@ export function submitChange(o: {
   const noted = (m: ChangeMeta): ChangeMeta => (o.note ? { ...m, note: o.note } : m);
   const metas = planned.map((p) => noted(p.meta));
   if (!o.apply && gate({ env: o.env, user: o.user, source: o.source, items: metas }) === 'pending') {
-    const text = JSON.stringify(planned.map((p) => p.item));
+    const text = JSON.stringify(planned.map((p) => ({ ...p.item, was_plain: isPlain(p.item) })));
     core.db.run(
       'INSERT INTO secret_changes (id, ts, user_id, env_id, summary, status, draft, draft_digest, items, comment, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id,
@@ -1173,10 +1188,34 @@ function openDraft(c: { id: string; env_id: string; draft: string; draft_digest:
  * Whether the ground under one line of a waiting change moved: the value it would replace is another now, or the name is
  * another secret's (the one it was asked for was deleted, or moved away).
  */
-export function movedSince(m: ChangeMeta, env_id: string): boolean {
+function movedSince(m: ChangeMeta, env_id: string): boolean {
   const s = findSecret(m.path, m.name);
   if (m.secret_id && s && s.id !== m.secret_id) return true;
   return ((s ? currentVersion(s.id, env_id, m.target_type, m.target_id) : undefined)?.version ?? 0) !== m.prev_version;
+}
+/**
+ * Whether a waiting line would now do to its name what its change did not say: make a plain value a secret in every
+ * environment, or show a value that was entered for a secret because the name was made plain since.
+ */
+function kindMoved(i: Normal, metas: ChangeMeta[]): boolean {
+  if (i.remove || i.is_secret === false || !isPlain(i)) return false;
+  if (i.is_secret) return !metas.some((m) => m.made_secret && m.path === i.path && m.name === i.name);
+  return i.was_plain === false;
+}
+/** Whether the ground under a waiting change moved, in any of its lines. */
+export function pendingChangeMoved(id: string): boolean {
+  const row = core.db.get<ChangeDbRow>('SELECT * FROM secret_changes WHERE id = ?', id);
+  if (!row || row.status !== 'pending') return true;
+  const metas = json<ChangeMeta[]>(row.items, []);
+  if (metas.some((m) => movedSince(m, row.env_id))) return true;
+  // (a draft that does not open says so itself when it is applied)
+  let items: Normal[];
+  try {
+    items = openDraft(row);
+  } catch {
+    return false;
+  }
+  return items.some((i) => kindMoved(i, metas));
 }
 
 /**
@@ -1194,6 +1233,8 @@ export function applyPendingChange(id: string, by: User, o: { expect_digest?: st
   for (const m of metas) {
     if (movedSince(m, env.id)) throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(m.path, m.name) } });
   }
+  const other = items.find((i) => kindMoved(i, metas));
+  if (other) throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(other.path, other.name) } });
   const at = now();
   // the note it was asked with stays on the lines it writes
   const note = metas.find((m) => m.note)?.note;

@@ -99,7 +99,7 @@ test('a Wait step takes milliseconds or 1s, from an input too, says how long, an
   ] as const) {
     const u = await nap(given);
     assert.ok(u.success, v.logsOf(u));
-    assert.ok(u.end_ts - u.start_ts >= (given === '1s' ? 1000 : given === '' || given === '-5' ? 0 : 20));
+    assert.ok(u.end_ts - u.start_ts >= (given === '1s' ? 1000 : said === '0 ms' ? 0 : 20));
     assert.match(v.logsOf(u), new RegExp(`Sleep ${said}[\\s\\S]*Waited ${said}[\\s\\S]*went on`));
   }
   for (const bad of ['soon', '5 parsecs']) {

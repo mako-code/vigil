@@ -41,6 +41,7 @@ export default {
   'approvals.closedReason.approved': "Alle nötigen Freigaben lagen vor.",
   'approvals.closedReason.change_closed': "Die zugehörige Secret-Änderung wartet nicht mehr.",
   'approvals.closedReason.config_changed': "Was angefragt wurde, hat sich vor der Freigabe geändert.",
+  'approvals.closedReason.payload_lost': "Was angefragt wurde, ist mit einem Vault-Schlüssel versiegelt, den dieser Core nicht mehr hat.",
   'approvals.closedReason.policy_changed': "Die Freigabe-Richtlinie der App umfasst das nicht mehr.",
   'approvals.closedReason.policy_removed': "Die App ist nicht mehr geschützt.",
   'approvals.closedReason.rejected': "Eine freigebende Person hat sie abgelehnt.",

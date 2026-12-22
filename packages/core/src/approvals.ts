@@ -85,7 +85,7 @@ import {
   closePendingChange,
   findEnv,
   getChange,
-  movedSince as lineMoved,
+  pendingChangeMoved,
   summaryOf,
   type ChangeRow,
   type SecretEnv,
@@ -93,7 +93,7 @@ import {
 import { getUpdate } from './updates.ts';
 import { asSeenFrom, CI_KEY_PREFIX, getUser, HttpError, storedData, SYSTEM_USER, userForCiKey, userForKey } from './users.ts';
 import { ciRuleMakers } from './ci-trust.ts';
-import { isSealedStored } from './vault.ts';
+import { isSealedStored, storedOpens } from './vault.ts';
 import { log } from './log.ts';
 
 /** An hour and a minute, as this Core counts them: a test may make them shorter, nothing makes them longer. */
@@ -196,10 +196,12 @@ export function policyFor(t: { type: string; id: string }): ApprovalPolicy | und
 }
 /**
  * Refuses to delete a group that is the only one left to approve something: nobody could approve there any more, nor
- * replace the policy, since that needs its approval too.
+ * replace the policy, since that needs its approval too. (Nothing waits in a secret environment that is not protected,
+ * and one that is gone has no policy.)
  */
 export function refuseWhileOnlyApprovers(g: { id: string; name: string }) {
   const only = listPolicies().find((p) => {
+    if (p.target.type === SECRET_ENV && !findEnv(p.target.id)?.protected) return false;
     const there = p.approver_groups.filter((x) => groupRow(x.id));
     return there.length === 1 && there[0].id === g.id;
   });
@@ -423,10 +425,12 @@ function payloadOf(r: Pick<RequestRow, 'id' | 'payload'>): Payload {
   try {
     return json<Payload>(openValue(r.payload, payloadPurpose(r.id)), NO_PAYLOAD);
   } catch {
-    // sealed with a key this Core does not have: nobody to carry it out as, so it is asked for again
+    // sealed with a key this Core does not have (`payloadLost`)
     return NO_PAYLOAD;
   }
 }
+/** Whether what a request asked for was sealed with a vault key this Core does not have: it cannot be carried out any more. */
+const payloadLost = (r: Pick<RequestRow, 'id' | 'payload'>) => r.payload !== '{}' && !storedOpens(r.payload, payloadPurpose(r.id));
 const dropPayload = (id: string) => void core.db.run("UPDATE approval_requests SET payload = '{}' WHERE id = ?", id);
 /** Rotating the vault key (modules/vault-rotate.ts): every payload sealed again, in the caller's transaction. */
 export function resealApprovals(re: Reseal) {
@@ -520,16 +524,9 @@ function approvalsThatCount(r: RequestRow): ApprovalDecision[] {
   });
 }
 
-/** Whether the ground moved under a waiting secret change: it is no longer waiting, or a value it would replace changed since. */
-function secretChangeMoved(id: string): boolean {
-  const c = getChange(id);
-  if (!c || c.status !== 'pending') return true;
-  return c.items.some((m) => lineMoved(m, c.env_id));
-}
-
 /** The target is no longer what the request asked about. */
 function movedSince(r: RequestRow): boolean {
-  if (r.kind === 'secret_change') return !r.change_id || secretChangeMoved(r.change_id);
+  if (r.kind === 'secret_change') return !r.change_id || pendingChangeMoved(r.change_id);
   // the protection it asked to weaken is no longer the one in force (tightened, weakened by another request, gone)
   if (r.kind === PROTECTION) return !sameHex(standingDigest(r.salt, standingOf({ type: r.target_type, id: r.target_id })), r.digest);
   const res = findResource('App', r.target_id);
@@ -821,6 +818,10 @@ function createAppRequest(a: Asked): RequestRow {
   const ci = user.key_scope?.ci;
   for (const p of pendingOn({ type: 'App', id: r.id })) {
     if (p.operation !== name || p.requested_by !== user.id || p.origin !== a.origin || movedSince(p)) continue;
+    if (payloadLost(p)) {
+      close(p, 'stale', 'payload_lost', undefined);
+      continue;
+    }
     if (sameHex(paramsDigest(p.salt, name, run), p.payload_digest)) return p;
     // a CI job that asks again (a retry, a re-run of the job, the next poll) is the same run asking for the
     // same thing: its sealed boxes differ every time they are made, so they are left out of what is compared. The
@@ -1028,6 +1029,11 @@ export async function decide(id: string, user: User, decision: 'approve' | 'reje
     throw new HttpError(409, { code: 'err.approvals.changedSinceRequest' });
   }
 
+  if (payloadLost(r)) {
+    close(r, 'stale', 'payload_lost', undefined);
+    throw new HttpError(409, { code: 'err.approvals.payloadLost' });
+  }
+
   const before = r.decisions;
   const required = policyFor({ type: r.target_type, id: r.target_id })?.required ?? 1;
   // one transaction: the request read again, still waiting and still about this config, then the decision and, with
@@ -1069,6 +1075,11 @@ export async function decide(id: string, user: User, decision: 'approve' | 'reje
     else await writeApproved(r);
   } catch (e) {
     undo();
+    // the values it would write were sealed with a key this Core does not have
+    if (r.kind === 'secret_change' && e instanceof HttpError && e.code === 'err.secrets.draftKeyIsGone') {
+      close(rowOf(id)!, 'stale', 'payload_lost', undefined);
+      throw new HttpError(409, { code: 'err.approvals.payloadLost' });
+    }
     // the ground moved under it (a value a secret change replaces changed, the config was saved in the same breath)
     const moved = e instanceof HttpError && (r.kind === 'secret_change' ? e.status === 409 : e.code === 'err.approvals.noSuchApproval');
     if (moved) {
@@ -1481,8 +1492,10 @@ export function holdProtection(
       p.requested_by === user.id &&
       sameHex(paramsDigest(p.salt, operation, params), p.payload_digest) &&
       !movedSince(p)
-    )
-      throw new ApprovalPending({ id: p.id, status: 'pending' }, name, 'err.approvals.protectionWaits');
+    ) {
+      if (!payloadLost(p)) throw new ApprovalPending({ id: p.id, status: 'pending' }, name, 'err.approvals.protectionWaits');
+      close(p, 'stale', 'payload_lost', undefined);
+    }
   }
   const salt = randomBytes(32).toString('hex');
   const ip = currentWriteIp();

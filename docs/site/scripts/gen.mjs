@@ -742,7 +742,7 @@ export function genConfig() {
     '',
     'Switches read `1`, `true`, `yes` or `on` as on, anything else as off.',
     '',
-    "Core's times in seconds (the names that end in `_S`) take a number, `1800`, or one with its unit: `90s`, `30m`, `12h`, `7d`. A number, a time or a timezone Core cannot read is not used: Core goes by the default, or the nearest value the setting takes, and says so in its log at start and in **Settings › Diagnostics**. See [Core does not use a setting](/operations/troubleshooting#core-does-not-use-a-setting).",
+    "Core's times in seconds (the names that end in `_S`) take a number, `1800`, or one with its unit: `90s`, `30m`, `12h`, `7d`. A number, a time, a timezone or a public address Core cannot read is not used as it is: Core goes by the default, or the nearest value the setting takes, and says so in its log at start and in **Settings › Diagnostics**. See [Core does not use a setting](/operations/troubleshooting#core-does-not-use-a-setting).",
     '',
   ];
   for (const g of ENV_GROUPS) {

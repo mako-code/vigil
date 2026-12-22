@@ -74,12 +74,14 @@
  *                                           `--recursive`: its subfolders too)
  *   vigil secrets get NAME [--env E]        one value, and nothing else, on stdout (for `$(…)`); it is recorded
  *   vigil secrets set NAME [--env E]        set a value: read from stdin, or asked for without echo; never an
- *                                           argument (`--plain`: not a secret; `--path /folder`: where)
+ *                                           argument (`--path /folder`: where). A new name is a secret, or a plain
+ *                                           value with `--plain`; any other stays what it is (`--as-secret`: make it one)
  *   vigil secrets export --env E [-o file]  a folder's values as dotenv, json or yaml (`--format`); `-o` writes a
  *                                           file only you can read (mode 0600); recorded with every name (`--no-inherit`: this
  *                                           folder's names only, not the ones of the folders above)
  *   vigil secrets import FILE --env E       set many values from a .env, json or yaml file: one change, shown
- *                                           first (names only) and asked about (`--yes`: do not ask)
+ *                                           first (names only) and asked about (`--yes`: do not ask); `--plain` and
+ *                                           `--as-secret` as for set
  *   vigil secrets run --env E -- <command…> run a command with the folder's values in its environment only; what it
  *                                           prints is passed on with those values masked (`--no-inherit` as for export)
  *   vigil secrets share NAME --env E        a link that shows the value once (`--hours`, at most the policy's 24;
@@ -174,7 +176,7 @@ const flags: Record<string, string | boolean> = {};
 const args: string[] = [];
 /** every option some command takes: one that none does is a slip of the hand, never passed over in silence */
 const KNOWN_FLAGS = new Set(
-  `access address admin allow-http audience blueprint clear-admin-networks code comment commit container covers data-dir decidable
+  `as-secret access address admin allow-http audience blueprint clear-admin-networks code comment commit container covers data-dir decidable
   dry-run env expires fingerprint folder follow format from groups hand-over help hours if-changed image images insecure into json key
   key-file markdown-file masked mine name no-inherit no-tty no-wait oidc only output password-stdin path pattern plain profile
   project quiet recursive ref required resources revoke-keys rule run secret server sign-in skip source-key split status stdin tags
@@ -223,6 +225,7 @@ for (let i = 0; i < argv.length; i++) {
         'yes',
         'insecure',
         'plain',
+        'as-secret',
         'no-inherit',
         'recursive',
         'sign-in',
@@ -1682,6 +1685,7 @@ async function main() {
         unlock: () => unlockSecrets({ required: true }),
         table,
         flags,
+        asSecret: !!flags['as-secret'],
         json: asJson(),
         command,
         dim: c.dim,

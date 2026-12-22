@@ -191,7 +191,8 @@ export async function startCore(o: {
         proc.kill('SIGTERM');
       });
     }
-    if (clean) rmSync(dataDir, { recursive: true, force: true });
+    // (an agent on its way out may write one more file as the folder goes)
+    if (clean) rmSync(dataDir, { recursive: true, force: true, maxRetries: 20, retryDelay: 100 });
   }
 
   const call =

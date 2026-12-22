@@ -42,6 +42,25 @@ test('everyone may use the unprotected environments (the default grant), never a
   assert.equal(m.production.level, 'None');
 });
 
+test('a key for chosen resources may use what its person may, and changes nothing', async () => {
+  const app = await v.write<any>('CreateApp', { name: `sui-app-${RUN}`, config: { server_id: 'local', compose: 'services: {}\n' } });
+  const k = await v.write<any>('CreateApiKey', { name: 'sui key', access: 'Manage', resources: [{ type: 'App', id: app.id }] });
+  const read = async (name: string) =>
+    (
+      await fetch(`${v.url}/api/v1/${name}`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-api-key': k.key, 'x-api-secret': k.secret },
+        body: '{}',
+      })
+    ).json() as any;
+  const m = Object.fromEntries((await read('ListSecretEnvironments')).environments.map((e: any) => [e.slug, e.may]));
+  assert.deepEqual(
+    [m.base, m.staging, m.production.level],
+    [{ level: 'Operate', reveal: false }, { level: 'Operate', reveal: false }, 'None'],
+  );
+  await v.write('DeleteApp', { app: app.id });
+});
+
 test('a grant that names a folder of an environment counts for that environment, Reveal with it', async () => {
   await v.write('SetSecretGrant', { subject: { type: 'User', id: miaId }, pattern: 'production:/shop/**', level: 'Manage', reveal: true });
   const m = await may(mia);

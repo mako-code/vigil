@@ -41,7 +41,7 @@ export default {
   'diagnostics.fixCompose': "Install the Docker Compose plugin on {name}: apps deploy with it.",
   'diagnostics.fixConnect': "Check that the agent on {name} runs and that it and Core can reach each other.",
   'diagnostics.fixEngine': "Check that {engine} runs on {name} and that the agent can open {socket}.",
-  'diagnostics.fixForwarder': "If this is your reverse proxy, set VIGIL_TRUSTED_PROXIES to {address}: until then everyone behind it counts as one address, and wrong sign-ins lock them out together. If you run no proxy, someone sent the header themselves.",
+  'diagnostics.fixForwarder': "If this is your reverse proxy, add {address} to VIGIL_TRUSTED_PROXIES (several are separated by commas): until then everyone behind it counts as one address, and wrong sign-ins lock them out together. If you run no proxy, someone sent the header themselves.",
   'diagnostics.fixOthersOpen': "Enter their tokens, passwords and addresses again: the vault key that sealed them is not here.",
   'diagnostics.fixReach': "Check {domain} from Core's host: its DNS, a proxy or a firewall in the way.",
   'diagnostics.fixSecretsOpen': "Enter these secrets again: the vault key that sealed them is not here. If you still have it, put it into keys/old in Core's data directory and restart Core.",
