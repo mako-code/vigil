@@ -1001,6 +1001,16 @@ function openDraft(c: { id: string; env_id: string; draft: string; draft_digest:
 }
 
 /**
+ * Whether the ground under one line of a waiting change moved: the value it would replace is another now, or the name is
+ * another secret's (the one it was asked for was deleted, or moved away).
+ */
+export function movedSince(m: ChangeMeta, env_id: string): boolean {
+  const s = findSecret(m.path, m.name);
+  if (m.secret_id && s && s.id !== m.secret_id) return true;
+  return ((s ? currentVersion(s.id, env_id, m.target_type, m.target_id) : undefined)?.version ?? 0) !== m.prev_version;
+}
+
+/**
  * A waiting change applied, as it was asked for. `expect_digest` is the draft digest whoever approved it saw: another
  * draft is refused. So is one whose ground moved: a value it would replace was changed since it was asked for.
  */
@@ -1013,10 +1023,7 @@ export function applyPendingChange(id: string, by: User, o: { expect_digest?: st
   const items = openDraft(row);
   const metas = json<ChangeMeta[]>(row.items, []);
   for (const m of metas) {
-    const s = findSecret(m.path, m.name);
-    const cur = s ? currentVersion(s.id, env.id, m.target_type, m.target_id) : undefined;
-    if ((cur?.version ?? 0) !== m.prev_version)
-      throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(m.path, m.name) } });
+    if (movedSince(m, env.id)) throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(m.path, m.name) } });
   }
   const at = now();
   // the note it was asked with stays on the lines it writes

@@ -613,6 +613,7 @@ export const CORE_EN = {
   'err.secrets.changeHasNoDraft': "That change has no draft left to apply",
   'err.secrets.changeIsNotWaiting': "That change is no longer waiting: it was {status, select, applied {applied} rejected {rejected} withdrawn {withdrawn} other {decided}}",
   'err.secrets.changeIsStale': "{key} was changed after this change was asked for, so it no longer says what it would replace. Ask for it again.",
+  'err.secrets.changedSecretGone': "The secret this change wrote as {key} is gone, so the change cannot be undone. Another secret may have that name now.",
   'err.secrets.confirmWithSlug': "Deleting an environment destroys every value in it. Confirm with its slug: confirm = \"{slug}\"",
   'err.secrets.coreCannotOpenTheStoredToken': "Core cannot open the stored token of {account}: it was sealed with another vault key (keys/vault.key or VIGIL_VAULT_KEY). Enter the token again in Settings.",
   'err.secrets.dataKeyUnreadable': "The data key of this environment cannot be read",

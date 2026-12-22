@@ -613,6 +613,7 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'err.secrets.changeHasNoDraft': "Diese Änderung hat keinen Entwurf mehr, der sich übernehmen ließe",
   'err.secrets.changeIsNotWaiting': "Diese Änderung wartet nicht mehr, sie wurde schon {status, select, applied {übernommen} rejected {abgelehnt} withdrawn {zurückgezogen} other {entschieden}}",
   'err.secrets.changeIsStale': "{key} wurde geändert, nachdem diese Änderung beantragt wurde, deshalb beschreibt sie nicht mehr, was sie ersetzen würde. Beantrage sie neu.",
+  'err.secrets.changedSecretGone': "Das Secret, das diese Änderung als {key} geschrieben hat, gibt es nicht mehr. Deshalb kannst du die Änderung nicht rückgängig machen. Den Namen kann inzwischen ein anderes Secret haben.",
   'err.secrets.confirmWithSlug': "Das Löschen einer Umgebung zerstört alle Werte darin. Bestätige mit ihrem Slug: confirm = \"{slug}\"",
   'err.secrets.coreCannotOpenTheStoredToken': "Core kann das gespeicherte Token von {account} nicht öffnen: Es wurde mit einem anderen Vault-Schlüssel versiegelt (keys/vault.key oder VIGIL_VAULT_KEY). Gib das Token in den Einstellungen erneut ein.",
   'err.secrets.dataKeyUnreadable': "Der Datenschlüssel dieser Umgebung lässt sich nicht lesen",

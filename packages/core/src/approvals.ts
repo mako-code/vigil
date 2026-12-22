@@ -82,10 +82,10 @@ import { groupIdsOf, hasCapability } from './roles.ts';
 import {
   applyPendingChange,
   closePendingChange,
-  currentVersion,
   findEnv,
-  findSecret,
   getChange,
+  movedSince as lineMoved,
+  summaryOf,
   type ChangeRow,
   type SecretEnv,
 } from './secret-store.ts';
@@ -470,10 +470,7 @@ function approvalsThatCount(r: RequestRow): ApprovalDecision[] {
 function secretChangeMoved(id: string): boolean {
   const c = getChange(id);
   if (!c || c.status !== 'pending') return true;
-  return c.items.some((m) => {
-    const s = findSecret(m.path, m.name);
-    return ((s ? currentVersion(s.id, c.env_id, m.target_type, m.target_id) : undefined)?.version ?? 0) !== m.prev_version;
-  });
+  return c.items.some((m) => lineMoved(m, c.env_id));
 }
 
 /** The target is no longer what the request asked about. */

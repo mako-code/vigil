@@ -1481,8 +1481,10 @@ function registerHistory() {
         const prev = i.prev_version ? versionOf(i.secret_id, env.id, i.prev_version, i.target_type, i.target_id) : undefined;
         const target = i.target_type ? { target: { type: i.target_type, id: i.target_id } } : {};
         const s = secretById(i.secret_id);
-        const at = s ? { path: s.path, name: s.name } : { path: i.path, name: i.name };
-        if (prev?.sealed && s && !s.is_secret) requireReveal(ctx.user, env, keyOfSecret(s));
+        // the name may be another secret's since: what that change wrote is gone, and nothing else is touched for it
+        if (!s) throw new HttpError(409, { code: 'err.secrets.changedSecretGone', params: { key: secretKey(i.path, i.name) } });
+        const at = { path: s.path, name: s.name };
+        if (prev?.sealed && !s.is_secret) requireReveal(ctx.user, env, keyOfSecret(s));
         return prev && !prev.removed ? { ...at, ...target, value: openVersion(prev) } : { ...at, ...target, remove: true };
       });
       requireWriteAll(ctx.user, env, items);
@@ -1499,7 +1501,8 @@ function registerHistory() {
       );
     },
     {
-      summary: 'Undo one applied change: every value it wrote goes back to what it was before it, as new versions.',
+      summary:
+        'Undo one applied change: every value it wrote goes back to what it was before it, as new versions. Refused when a secret it wrote is gone, also when another has its name now.',
       params: { id: 'string' },
     },
   );
