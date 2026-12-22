@@ -29,7 +29,7 @@ import { read, write } from '../lib/api';
 import { store, useUser } from '../lib/store';
 import { useRead } from '../lib/reads';
 import { go, useQuery } from '../lib/router';
-import { scheduleWords } from '../lib/schedule-words';
+import { scheduleWords, zoneOf } from '../lib/schedule-words';
 import type { Icon } from '../lib/icons';
 import {
   FlowGate,
@@ -207,7 +207,7 @@ function WorkflowFlow() {
   const steps = it?.config.steps ?? [];
   const stepLine = steps.length ? steps.map((s) => stepWords(s)).join(' → ') : t('workflow.noStepsYetShort');
   const whenWords = [
-    onSchedule && schedule.trim() ? scheduleWords(format, schedule.trim()) : '',
+    onSchedule && schedule.trim() ? scheduleWords(format, schedule.trim(), zoneOf()) : '',
     onPush ? t('workflow.onAGitPush') : '',
     ...(it?.config.events ?? []).map((e) => (e === rollback ? rollbackSummary : t('workflow.onAnEvent'))),
     t('workflow.byHandLower'),

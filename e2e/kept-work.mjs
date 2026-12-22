@@ -322,6 +322,25 @@ await checkInBrowsers({ env: { VIGIL_LOCAL_AGENT: 'false' }, admin: ['admin', PW
     await mine.keyboard.press(`${mod}+s`);
     await until('saved', async () => (await saved()) === 1);
     await mine.getByRole('button', { name: 'Add a call' }).click();
+    // a session that is over again before the page goes on: it stays covered, and the sign-in starts afresh
+    await end();
+    await mine.evaluate(() => {
+      window.uncovered = false;
+      new MutationObserver(() => (window.uncovered ||= !document.querySelector('[data-sign-in-over]'))).observe(document.body, {
+        childList: true,
+      });
+    });
+    const nobody = (r) => r.fulfill({ json: { user: null } });
+    await mine.route('**/auth/me', nobody);
+    await over.locator('input[autocomplete^="username"]').fill('kept-root');
+    await over.locator('input[type=password]').fill(PW);
+    const answered = mine.waitForResponse('**/auth/me');
+    await over.locator('[data-sign-in-go]').click();
+    await answered;
+    await until('afresh', async () => (await over.locator('input[type=password]').inputValue()) === '');
+    assert.equal(await mine.evaluate(() => window.uncovered), false);
+    await mine.unroute('**/auth/me', nobody);
+    await signIn('kept-root');
     await end();
     await signIn('admin');
     await mine.getByLabel('Step name').first().waitFor();

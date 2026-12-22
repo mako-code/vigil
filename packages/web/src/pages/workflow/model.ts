@@ -7,6 +7,7 @@ import { matchesPattern, nextRuns, waitMs, type ResourceType, type WORKFLOW_EVEN
 import { store } from '../../lib/store';
 import { EXEC_META, kindName } from '../../lib/kinds';
 import { seeded } from '../../lib/seeded';
+import { cronInZone, zoneOf } from '../../lib/schedule-words';
 import { opWords } from '../../lib/format';
 import { ALERT_WORDS } from '../../lib/alert-words';
 import { stepTime } from '../../components/WorkflowRun';
@@ -92,9 +93,6 @@ export const kindWords = (k: StepKind) =>
 
 export const leavesOf = (steps: Step[]): Leaf[] => steps.flatMap((s) => (s.kind === 'parallel' ? s.steps : [s]));
 
-/** a schedule's zone: its own, else Core's, else this browser's */
-export const zoneOf = (tz: string | undefined) => tz || store.core()?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-
 /** A step in words when it has no name, as Core says it: "Deploy web", "Prune images on web-*", "Checkout owner/repo". */
 export function stepWords(s: Step): string {
   if (s.name?.trim()) return seeded(s.name.trim());
@@ -119,6 +117,10 @@ export function firstPlan(c: Partial<WorkflowConfig> | undefined) {
   const s = (c?.schedules ?? []).find((x) => x.schedule?.trim());
   return s ? { s, plan: nextRuns(s.format ?? 'English', s.schedule.trim(), zoneOf(s.timezone), 1) } : undefined;
 }
+
+/** Its schedule in words, with its zone where that is not the person's own. */
+export const planWords = ({ s, plan }: NonNullable<ReturnType<typeof firstPlan>>) =>
+  cronInZone(plan.cron!, zoneOf(s.timezone), plan.runs?.[0]?.getTime());
 
 export type Hit = { type: ResourceType; id: string; name: string; state?: string };
 

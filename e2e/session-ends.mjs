@@ -364,6 +364,12 @@ await checkInBrowsers({ env, admin: ['admin', PW] }, async ({ browser, core, sho
     await page.getByRole('button', { name: 'Sign out', exact: true }).click();
     await page.getByText('You are still signed in').first().waitFor();
     await shot(page, 'sign-out-failed');
+    // a Core that takes the request and never answers it is waited for ten seconds
+    await page.unroute('**/auth/logout');
+    await page.route('**/auth/logout', () => {});
+    await page.locator('button', { hasText: 'Try again' }).click();
+    await page.getByText('You are still signed in').first().waitFor({ state: 'detached' });
+    await page.getByText('You are still signed in').first().waitFor({ timeout: 20_000 });
     await page.unroute('**/auth/logout');
     await page.locator('button', { hasText: 'Try again' }).click();
     await page.locator('form[data-sign-in]').waitFor();

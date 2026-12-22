@@ -1284,6 +1284,7 @@ export function registerWorkflows() {
         schedules: c.schedules.filter((s) => s.schedule.trim()).length,
         schedule: c.schedules.find((s) => s.schedule.trim())?.schedule,
         schedule_format: c.schedules.find((s) => s.schedule.trim())?.format,
+        schedule_timezone: c.schedules.find((s) => s.schedule.trim())?.timezone,
         events: c.events.filter((e) => e.enabled).length,
         inputs: c.inputs.length,
       };

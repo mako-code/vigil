@@ -83,6 +83,32 @@ export async function checkViewOnly(ctx, core, engine) {
     await page.locator('table tbody tr', { hasText: workflow.name }).getByText('On', { exact: true }).waitFor();
     await visit(`/swarms/${swarm.id}`);
     assert.equal(await page.getByRole('button', { name: /^Start a swarm/ }).count(), 0);
+    // a swarm that is down offers to start one (this Docker may be in one): Operate on the server is not enough either
+    const down = (x) => ({ ...x, state: 'Down', info: { ...x.info, err: 'This node is not a swarm manager.' } });
+    for (const [name, change] of [
+      ['ListSwarms', (all) => all.map(down)],
+      ['GetSwarm', down],
+      ['ListAllResources', (all) => ({ ...all, Swarm: all.Swarm.map(down) })],
+    ])
+      await page.route(`**/api/v1/${name}`, async (route) => {
+        const answer = await route.fetch();
+        await route.fulfill({ response: answer, json: change(await answer.json()) });
+      });
+    await core.write('GrantOnResource', {
+      user_target: { type: 'User', id: user.id },
+      resource_target: { type: 'Server', id: server.id },
+      permission: { level: 'Operate', specific: [] },
+    });
+    await visit(`/swarms/${swarm.id}`);
+    const start = page.getByRole('button', { name: /^Start a swarm/ });
+    assert.equal(await start.count(), 0);
+    await core.write('GrantOnResource', {
+      user_target: { type: 'User', id: user.id },
+      resource_target: { type: 'Server', id: server.id },
+      permission: { level: 'Manage', specific: [] },
+    });
+    await visit(`/swarms/${swarm.id}`);
+    await start.waitFor();
     assert.deepEqual([refused, errors], [[], []]);
     console.log('ok', engine, 'somebody who may only view finds no live switch and no button Core refuses');
   } finally {
@@ -90,5 +116,7 @@ export async function checkViewOnly(ctx, core, engine) {
     await core.write('DeleteWorkflow', { workflow: workflow.id });
     await core.write('DeleteApp', { app: app.id });
     await core.write('DeleteSwarm', { swarm: swarm.id });
+    // (the Users page offers its next steps only while there are at most two people: checkSignInSuggestion)
+    await core.write('DeleteUser', { user: user.id });
   }
 }

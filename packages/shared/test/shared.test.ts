@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import {
   englishToCron,
   nextRuns,
+  waitMs,
   inMaintenance,
   nextWindowStart,
   updateWaitsForWindow,
@@ -334,4 +335,24 @@ test('plainErrorsIn says a raw network error in plain words where it stands, kee
   );
   assert.equal(plainErrorsIn('EPERM: operation not permitted'), 'EPERM: operation not permitted');
   assert.equal(plainErrorsIn(undefined), '');
+});
+
+test('a wait is whatever reads as a number of milliseconds, or a time', () => {
+  for (const [v, ms] of [
+    [1500, 1500],
+    ['1500', 1500],
+    ['1e3', 1000],
+    ['+5', 5],
+    ['0x10', 16],
+    [' 1000.0 ', 1000],
+    ['-5', 0],
+    ['', 0],
+    [null, 0],
+    [undefined, 0],
+    ['1.5s', 1500],
+    ['5 M', 300_000],
+    ['1h', 3_600_000],
+  ] as const)
+    assert.equal(waitMs(v), ms, String(v));
+  for (const v of ['soon', '5min', '1,000', 'Infinity', 's', {}, []]) assert.equal(waitMs(v), undefined, String(v));
 });

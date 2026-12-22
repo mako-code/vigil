@@ -108,7 +108,7 @@ import { go, prefersReducedMotion, query } from '../lib/router';
 import { useTrackDraft } from '../lib/drafts';
 import { SLUG } from '../lib/paths';
 import { ago, num, opWords, pct, tick } from '../lib/format';
-import { cronWords } from '../lib/schedule-words';
+import { cronWords, zoneOf } from '../lib/schedule-words';
 import { UpdateLog } from './RunBrowser';
 import { isCancelled, waitForRun } from './run';
 import { FaultNotice } from './FaultNotice';
@@ -1308,10 +1308,6 @@ export function NameField(p: { n: NameState; description?: ReactNode; alone?: bo
 }
 
 // ---------------------------------------------------------------- schedules
-
-/** Core's time zone, or the browser's */
-export const zoneOf = (tz = ''): string =>
-  tz || (store.core() as { timezone?: string } | null)?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
 
 /** why `nextRuns` gives none, in the person's language */
 export const unreadWords = (r: { error?: string; said?: Coded }) => (r.said ? tk(r.said.code, r.said.params, r.error) : r.error);

@@ -57,7 +57,15 @@ export interface SyncProblem {
   code: string;
   params: Record<string, unknown>;
 }
-export type Unread = SyncProblem & { names?: string[] };
+/** A file that was not read in full: text that did not parse, or something in it that declares nothing as it is. */
+export interface Unread {
+  file: string;
+  problems: SyncProblem[];
+  /** its text, when that did not parse or is no text: what it names may be declared there */
+  text?: string;
+  /** a declaration of Vigil's with a mistake in it, not a file of another tool */
+  ours?: true;
+}
 /** A secret's value for one environment, server or swarm that is not there, or not named as one. */
 export interface SkippedValue {
   file: string;
@@ -125,9 +133,8 @@ export interface ReadResult {
   roles: ReadRole[];
   problems: SyncProblem[];
   /**
-   * What could not be read in full: every document in `problems` that did not parse, and files of a walked folder that
-   * declare nothing as they are but may have meant to. While there is one, nothing may be taken for left out.
-   * `names`: it speaks only for what has one of these names.
+   * Files that were not read in full, another tool's among them. In a walked folder they are no problem by themselves:
+   * whoever takes something for left out asks whether one of them may declare it.
    */
   unread: Unread[];
   /** values left out because what they say of their place is not one: declared all the same */
@@ -150,6 +157,8 @@ export interface ReadOptions {
 // ------------------------------------------------------------------ files
 /** The files a blueprint reads when it walks a folder. */
 export const isSyncFile = (name: string) => /\.(ya?ml|json)$/i.test(name);
+/** Whether a file it leaves out may be one of them under a wrong name (`db.yaml.bak`, `db.yamll`, `db.txt`). */
+export const maybeMisnamed = (name: string) => !isSyncFile(name) && /\.(ya?ml|json)[^a-z~]|\.(y[a-z]{1,4}|txt)$/i.test(name);
 /** The line that tells an editor (the YAML extension, yaml-language-server) which schema a file follows. */
 const schemaLine = (url: string) => `# yaml-language-server: $schema=${url.replace(/(?<!\/)\/+$/, '')}/schema/vigil.json`;
 /** Where export and commit-back put a resource: `apps/shop.yaml`, `secrets.yaml`, `groups/developers.yaml`, `roles/deployers.yaml`. */
@@ -721,7 +730,7 @@ export function readSyncFiles(files: SyncFile[], o: ReadOptions = {}): ReadResul
   for (const f of files) {
     if (!f.contents.trim()) {
       // nothing at all in it (a write that was cut off): a document commented out is another thing
-      if (o.walked?.(f.path)) out.unread.push({ level: 'error', file: f.path, code: 'err.sync.emptyFile', params: {} });
+      out.unread.push({ file: f.path, problems: [{ level: 'error', file: f.path, code: 'err.sync.emptyFile', params: {} }] });
       continue;
     }
     if (!isSyncFile(f.path) && f.path !== 'file_contents') {
@@ -730,6 +739,10 @@ export function readSyncFiles(files: SyncFile[], o: ReadOptions = {}): ReadResul
     }
     const before = pending.length;
     readYaml(f, pending, out, o.walked?.(f.path) ?? false);
+    // (checked by itself, as `vigil validate` does, a file of ours with a mistake in it is an error)
+    const last = out.unread.at(-1);
+    if (unknownLevel === 'error' && last?.ours && last.file === f.path)
+      problems.push(...last.problems.filter((p) => !problems.includes(p)));
     if (pending.length > before || !o.walked?.(f.path)) out.files.push({ path: f.path, declares: pending.length - before });
   }
 
@@ -949,60 +962,54 @@ const secretLabel = (v: Obj) => {
   return `${path === '/' ? String(v.name ?? '') : secretKey(path, String(v.name ?? ''))}${v.env ? ` (${v.env})` : ''}${v.target ? ` (${v.target})` : ''}`;
 };
 
-/** Text that does not parse and says one of Vigil's kinds (in a document, a list's item, JSON): a blueprint's file with a mistake in it. */
-function saysKind(text: string): boolean {
-  if (/^["']?apiVersion["']?\s*:/m.test(text)) return false; // Kubernetes has a Secret and a Role too
-  return [...text.matchAll(/^[ \t{[-]*["']?kind["']?[ \t]*:[ \t]*["']?(\w*)/gim)].some(
-    ([, word]) => !word || DOC_KINDS.some((k) => k.toLowerCase() === word.toLowerCase()),
+/** Text of another tool: Kubernetes (`apiVersion`), or a template's own lines and values (Helm, Jinja). */
+const otherTools = (text: string) =>
+  /^[ \t]*(?:-[ \t]+)?["']?apiVersion["']?[ \t]*:/m.test(text) || /^[ \t]*(?:-[ \t]+)?(?:[\w.-]+:[ \t]+)?\{[{%]/m.test(text);
+/** Text that does not parse and declares one of Vigil's kinds, at a document's top or as a list item's first key. */
+function saysKind(all: string): boolean {
+  const text = all.replace(/^\ufeff/, '');
+  if (otherTools(text)) return false;
+  const words = [
+    ...text.matchAll(/^(?:- +)?["']?kind["']?[ \t]*:[ \t]*["']?(\w+)["']?[ \t\r]*(?:#.*)?$/gm),
+    ...text.matchAll(/^\s*\{\s*(?:"(?:name|\$schema)"\s*:\s*"[^"]*"\s*,\s*)*"kind"\s*:\s*"(\w+)"/g),
+  ];
+  return words.some(([, word]) => (DOC_KINDS as readonly string[]).includes(word!));
+}
+/** Whether a name stands in a text by itself (`shop`, never the one in `shop-db` or `shop.example.com`). */
+export function namesIt(text: string, name: string): boolean {
+  if (!text.includes(name) && !text.includes('\0')) return false;
+  const word = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}_-]|[\\p{L}\\p{N}_]\\.)${word}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}_])`, 'u').test(
+    text.replaceAll('\0', ''),
   );
 }
-/**
- * What a file beside the blueprint's declares under a name Vigil does not read (`db.yaml.bak`, `db.yamll`, `db.txt`): it
- * is not read, and says so before anything of that name is taken for left out.
- */
-export function misnamed(f: SyncFile): Unread | undefined {
-  if (!saysKind(f.contents)) return undefined;
-  const docs = documentsOf(f.contents);
-  const names = docs.flatMap((d) => (d.name && kindOf(d.kind) ? [d.name] : []));
-  if (docs.some((d) => d.broken))
-    names.push(...[...f.contents.matchAll(/^["']?name["']?\s*:\s*["']?([^"'#\n]*)/gm)].map((m) => m[1]!.trim()).filter(Boolean));
-  return names.length ? { level: 'error', file: f.path, code: 'err.sync.misnamed', params: { names: listNames(names) }, names } : undefined;
-}
-/** Whether a file a walk leaves out may be one with its name gone wrong (never a source file or a picture). */
-export const maybeMisnamed = (name: string) => !isSyncFile(name) && /\.(ya?ml|json)|\.(y[a-z]{1,4}|txt)$|^[^.]+$/i.test(name);
-/** The names of what declares something further down than a document's top (in a list, under a key of its own). */
-function namedBelow(node: unknown, depth = 0): string[] {
-  if (depth > 4) return [];
-  if (isSeq(node)) return node.items.flatMap((it) => namedBelow(it, depth + 1));
-  if (!isMap(node)) return [];
-  if (depth && kindOf(node.get('kind')) && typeof node.get('name') === 'string') return [String(node.get('name'))];
-  return node.items.flatMap((it) => namedBelow(it.value, depth + 1));
-}
+/** Whether a file Vigil does not read by its name declares something of this name, or means to and does not parse. */
+export const declaresIt = (text: string, name: string): boolean =>
+  !text.includes('\0') &&
+  namesIt(text, name) &&
+  documentsOf(text).some((d) => (d.broken ? saysKind(text) : d.name === name && !!kindOf(d.kind)));
 
 function readYaml(f: SyncFile, pending: Pending[], out: Pick<ReadResult, 'problems' | 'unread'>, walked: boolean) {
-  // text that is not UTF-8 reads with \ufffd where a letter was, UTF-16 with a zero in every other place
-  // eslint-disable-next-line no-control-regex
-  const garbled = /[\ufffd\0]/.exec(f.contents);
-  if (garbled) {
-    const before = f.contents.slice(0, garbled.index).split('\n');
-    const p: SyncProblem = {
-      level: 'error',
+  // UTF-16 or no text at all: YAML has no zero byte
+  const zero = f.contents.indexOf('\0');
+  if (zero >= 0) {
+    const before = f.contents.slice(0, zero).split('\n');
+    const at = { line: before.length, col: before[before.length - 1]!.length + 1 };
+    const p: SyncProblem = { level: 'error', file: f.path, ...at, code: 'err.sync.notUtf8', params: {} };
+    if (!walked) out.problems.push(p);
+    out.unread.push({
       file: f.path,
-      line: before.length,
-      col: before[before.length - 1]!.length + 1,
-      code: 'err.sync.notUtf8',
-      params: {},
-    };
-    // eslint-disable-next-line no-control-regex
-    if (!walked || saysKind(f.contents.replace(/[\ufffd\0]/g, ''))) out.problems.push(p);
-    out.unread.push(p);
+      problems: [p],
+      text: f.contents,
+      ...(saysKind(f.contents.replace(/[\ufffd\ufeff\0]/g, '')) ? { ours: true as const } : {}),
+    });
     return;
   }
   const { docs, lc, text } = parseYamlDocs(f.contents);
   const found: Pending[] = [];
   const local: SyncProblem[] = [];
-  /** the ones of `local` that say a document was not read at all */
-  const unread: Unread[] = [];
+  /** what says that a document was not read at all, or declares nothing */
+  const unread: SyncProblem[] = [];
   let anyKind = false;
   const textLines = docs.some((d) => d.errors.length) ? text.split('\n') : [];
   docs.forEach((doc, di) => {
@@ -1070,9 +1077,11 @@ function readYaml(f: SyncFile, pending: Pending[], out: Pick<ReadResult, 'proble
     if (contents === null || (isScalar(contents) && contents.value === null)) return;
     const at = posOf(lc, contents.range?.[0] ?? 0);
     if (!isMap(contents)) {
-      const p: SyncProblem = { level: 'error', file: f.path, ...at, code: 'err.sync.notADocument', params: {} };
+      const pointer = isScalar(contents) && /^version https:\/\/git-lfs\./.test(String(contents.value));
+      const code = pointer ? 'err.sync.lfsPointer' : 'err.sync.notADocument';
+      const p: SyncProblem = { level: 'error', file: f.path, ...at, code, params: {} };
       local.push(p);
-      unread.push({ ...p, names: namedBelow(contents) });
+      unread.push(p);
       return;
     }
     const kindNode = contents.items.find((it) => isScalar(it.key) && it.key.value === 'kind');
@@ -1080,17 +1089,22 @@ function readYaml(f: SyncFile, pending: Pending[], out: Pick<ReadResult, 'proble
     if (word === undefined) {
       const p: SyncProblem = { level: 'error', file: f.path, ...at, code: 'err.sync.noKind', params: { kinds: DOC_KINDS.join(', ') } };
       local.push(p);
-      const keys = contents.items.map((it) => (isScalar(it.key) ? String(it.key.value) : ''));
-      if (keys.some((k) => k.toLowerCase() === 'kind')) anyKind = true;
-      // a name with nothing beside it but our own keys lost its kind; with others it is another tool's (a package.json)
-      const name = contents.get('name');
-      const own =
-        typeof name === 'string' && keys.every((k) => HEAD_ORDER.includes(k) || /^(x-|\$schema$)/.test(k) || didYouMean(k, ['kind']));
-      unread.push(own && keys.includes('config') ? p : { ...p, names: [...(own ? [name.trim()] : []), ...namedBelow(contents)] });
+      unread.push(p);
+      return;
+    }
+    const kind = kindOf(word);
+    // Kubernetes has a Secret and a Role too, with their name under metadata
+    if (walked && contents.has('apiVersion') && !(kind && contents.has('name'))) {
+      unread.push({
+        level: 'error',
+        file: f.path,
+        ...at,
+        code: 'err.sync.unknownKind',
+        params: { kind: shown(word), kinds: DOC_KINDS.join(', ') },
+      });
       return;
     }
     anyKind = true;
-    const kind = kindOf(word);
     if (!kind) {
       const suggest = didYouMean(String(word), DOC_KINDS);
       const kp = kindNode?.value ? posOf(lc, (kindNode.value as Ranged).range?.[0] ?? 0) : at;
@@ -1117,15 +1131,23 @@ function readYaml(f: SyncFile, pending: Pending[], out: Pick<ReadResult, 'proble
     };
     const before = local.length;
     const value = walk(w, contents, schema, []);
+    // a name with a letter that is not UTF-8 is not the name it was
+    if (isObj(value) && typeof value.name === 'string' && value.name.includes('\ufffd'))
+      unread.push({ level: 'error', file: f.path, ...pos.at(['name']), code: 'err.sync.notUtf8', params: {} });
     // a document with a value that does not read is not applied in part (its keys are still checked)
     if (isObj(value)) found.push({ kind, value, file: f.path, pos, doc: di, ...(local.length > before ? { broken: true } : {}) });
   });
-  // JSON that does not read and has no word of a kind in it is another tool's (a tsconfig.json has comments)
-  if (walked && docs.some((d) => d.errors.length) && /\.json$/i.test(f.path) && !/kind/i.test(text)) return;
-  // a file found by walking a folder that declares nothing at all is someone else's YAML (a compose file)
-  // unless it did not parse: one that says a kind is ours with a mistake in it, any other may be (`unread`)
-  out.unread.push(...unread);
-  if (walked && !anyKind && !(docs.some((d) => d.errors.length) && saysKind(text))) return;
+  // a file found by walking a folder that declares nothing at all is someone else's YAML (a compose file), or one of
+  // ours with a mistake in it: whoever reads the folder decides what that means (`unread`)
+  const broken = docs.some((d) => d.errors.length);
+  if (unread.length)
+    out.unread.push({
+      file: f.path,
+      problems: unread,
+      ...(broken ? { text } : {}),
+      ...(broken && saysKind(text) ? { ours: true } : {}),
+    });
+  if (walked && !anyKind) return;
   out.problems.push(...local);
   pending.push(...found);
 }
@@ -1313,7 +1335,7 @@ export function checkedDocument(want: Obj): string {
   if (!readsBack(valuesOf(text)[0], { index: 0, want })) throw new EditRefused(String(want.name ?? ''));
   return text;
 }
-/** A `.json` file rewritten to say `want`: JSON still, its keys in their order, its indentation kept. */
+/** A `.json` file rewritten to say `want`: JSON still, its keys in their order, its layout and byte order mark kept. */
 export function editJsonDocument(text: string, edit: DocumentEdit): string {
   if (readsBack(valuesOf(text)[0], edit)) return text;
   const arrange = (cur: unknown, want: unknown, key = ''): unknown => {
@@ -1330,8 +1352,17 @@ export function editJsonDocument(text: string, edit: DocumentEdit): string {
     }
     return { ...out, ...Object.fromEntries(Object.entries(want).filter(([k]) => !(k in out))) };
   };
-  const indent = /^[ \t]+(?=")/m.exec(text)?.[0] ?? '  ';
-  const out = `${JSON.stringify(arrange(JSON.parse(text), edit.want), null, indent)}\n`;
+  const mark = text.startsWith('\ufeff') ? '\ufeff' : '';
+  const body = text.slice(mark.length);
+  let cur: unknown;
+  try {
+    cur = JSON.parse(body);
+  } catch {
+    // what Vigil reads and JSON does not have (a comma after the last key)
+    cur = parseYamlDocs(body).docs[0]?.toJS();
+  }
+  const indent = body.trim().includes('\n') ? (/^[ \t]+(?=")/m.exec(body)?.[0] ?? '  ') : undefined;
+  const out = `${mark}${JSON.stringify(arrange(cur, edit.want), null, indent)}${/\n\s*$/.test(body) ? '\n' : ''}`;
   if (!readsBack(valuesOf(out)[0], edit)) throw new EditRefused(String(edit.want.name ?? ''));
   return out;
 }
@@ -1346,12 +1377,15 @@ function valuesOf(text: string): (Obj | undefined)[] {
 /** Whether a document as read says what was asked: no more than that, but for a default written out. */
 function readsBack(got: Obj | undefined, { want, defaults }: DocumentEdit): boolean {
   if (!got) return false;
+  // a map in which every key says its default says nothing
+  const isDefault = (g: unknown, d: unknown): boolean =>
+    canonical(g) === canonical(d) || (isObj(g) && isObj(d) && Object.keys(g).every((k) => k in d && isDefault(g[k], d[k])));
   const same = (g: unknown, w: unknown, defs: unknown, key: string): boolean => {
     if (isObj(g) && isObj(w)) {
       const d = isObj(defs) ? defs : {};
       return [...new Set([...Object.keys(g), ...Object.keys(w)])].every((k) => {
         if (key === '' && k === '$schema') return true;
-        if (w[k] === undefined || w[k] === null) return g[k] === undefined || (k in d && canonical(g[k]) === canonical(d[k]));
+        if (w[k] === undefined || w[k] === null) return g[k] === undefined || (k in d && isDefault(g[k], d[k]));
         return same(g[k], w[k], d[k], k);
       });
     }

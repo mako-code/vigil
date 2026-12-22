@@ -28,10 +28,13 @@ const EnrolGate = lazyTranslated(() => import('./pages/EnrolGate').then((m) => (
 
 /** the session ended while the window was open: the sign-in is asked for over it, so nothing typed there is lost */
 const ended = signal(false);
+/** how often it has: a sign-in answers the ending it was asked for */
+let endings = 0;
 const sessionOver = () => {
   const user = store.user();
   if (!user || user.restricted) return store.setUser(null);
   if (ended()) return;
+  endings++;
   ended.set(true);
   forgetSecrets();
 };
@@ -123,6 +126,9 @@ function Session() {
   useDialogFocusLabels(locale);
   const user = useUser();
   const over = useValue(ended);
+  const ending = endings;
+  // sign-ins over the page whose session did not last until the page went on: the next one starts afresh
+  const [lost, setLost] = useState(0);
   const [info, setInfo] = useState<AuthInfo>();
   const [infoFailed, setInfoFailed] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -225,9 +231,12 @@ function Session() {
       {over && !asksAnew ? (
         <Suspense fallback={null}>
           <SignInOver
+            key={`${ending}-${lost}`}
             info={info}
             onIn={async (u) => {
-              const me = (await auth.me().catch(() => null)) ?? u;
+              const me = await auth.me().catch(() => (ending === endings ? u : null));
+              // that session is over again already: the page stays covered, and what was typed into a later sign-in stays
+              if (!me) return void (ending === endings && setLost((n) => n + 1));
               // (its socket may have been quicker)
               if (ended()) goOn(me);
               if (!me.restricted) tellSignedIn();

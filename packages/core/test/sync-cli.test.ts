@@ -54,6 +54,18 @@ test('vigil validate: offline, problems at file:line:col, GitHub annotations, ex
   const ok = vigil(dir, 'validate');
   assert.equal(ok.code, 0, ok.out + ok.err);
   assert.match(ok.err, /1 file, 2 declared, no errors/);
+  // other tools' files in the folder are none of it; one of ours with a mistake is
+  const tools = join(dir, 'tools');
+  mkdirSync(join(tools, 'chart'), { recursive: true });
+  writeFileSync(join(tools, 'a.yaml'), 'kind: Workflow\nname: w\nconfig: { steps: [] }\n');
+  writeFileSync(join(tools, 'chart/t.yaml'), 'apiVersion: v1\nkind: X {{- y }}\nmetadata:\n  {{- z }}\n');
+  writeFileSync(join(tools, 'chart/u.yaml'), 'kind: {{ .Values.kind }}\n{{- if x }}\nname: y\n{{- end }}\n');
+  writeFileSync(join(tools, 'chart/values.yaml'), '');
+  assert.equal(vigil(dir, 'validate', 'tools').code, 0);
+  writeFileSync(join(tools, 'b.yaml'), 'kind: Workflow\nname: x\ntags: [a\n');
+  const mistake = vigil(dir, 'validate', 'tools');
+  assert.equal(mistake.code, 1);
+  assert.match(mistake.out, /b\.yaml:\d+:\d+ {2}This is not valid YAML/);
 });
 
 test('vigil plan: exit 0 for none, 2 for changes, 1 for errors; Markdown for the pull request; nothing applied', async () => {

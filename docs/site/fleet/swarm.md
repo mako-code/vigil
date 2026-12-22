@@ -11,7 +11,7 @@ Vigil manages Docker Swarm through its managers. A **swarm** resource names the 
 You need at least one of the swarm's managers as a [server](./servers) in Vigil. Then:
 
 - Open **Fleet › Swarms** to add your first swarm. Name its manager servers in the order you want Vigil to try them.
-- If no swarm runs on its first manager yet, the swarm's page offers **Start a swarm on web-1** (`InitSwarm`): that server becomes the first manager of a new swarm.
+- If no swarm runs on its first manager yet, the swarm's page offers **Start a swarm on web-1** (`InitSwarm`) to whoever has **Manage** on that server: it becomes the first manager of a new swarm.
 
 ```yaml
 kind: Swarm

@@ -31,7 +31,6 @@ import { useLacksExecute } from '../lib/access';
 import { runExecution } from '../lib/run';
 import { ago } from '../lib/format';
 import { seeded } from '../lib/seeded';
-import { cronWords } from '../lib/schedule-words';
 import { useValue } from '../lib/signal';
 import { tick } from '../lib/format';
 import { Columns, Page, ResourceHeader, TabBody } from '../components/page';
@@ -45,7 +44,7 @@ import { Countdown, useRuns } from '../components/RunParts';
 import { WorkflowSteps } from '../components/WorkflowRun';
 import { usePageCommands } from '../shell/page-commands';
 import { ALERT_WORDS } from '../lib/alert-words';
-import { eventWords, firstPlan, type Input, type WorkflowConfig } from './workflow/model';
+import { eventWords, firstPlan, planWords, type Input, type WorkflowConfig } from './workflow/model';
 import { Overview } from './workflow/Overview';
 import { StepsTab } from './workflow/Steps';
 import { TriggersTab } from './workflow/Triggers';
@@ -100,7 +99,7 @@ export function WorkflowPage({ id }: { id: string }) {
       {first && !first.plan.error ? (
         <Badge variant="outline" title={scheduled ? t('workflow.runsOnItsSchedule') : t('workflow.itsScheduleIsPaused')}>
           {scheduled ? <CalendarClockIcon aria-hidden="true" /> : <NotificationsPauseIcon aria-hidden="true" />}
-          {scheduled ? cronWords(first.plan.cron!) : t('workflow.scheduleWordsPaused', { words: cronWords(first.plan.cron!) })}
+          {scheduled ? planWords(first) : t('workflow.scheduleWordsPaused', { words: planWords(first) })}
         </Badge>
       ) : null}
       {events.length ? (
@@ -202,8 +201,8 @@ export function WorkflowPage({ id }: { id: string }) {
             line:
               first && !first.plan.error
                 ? scheduled
-                  ? cronWords(first.plan.cron!)
-                  : t('workflow.scheduleWordsPaused', { words: cronWords(first.plan.cron!) })
+                  ? planWords(first)
+                  : t('workflow.scheduleWordsPaused', { words: planWords(first) })
                 : t('workflow.noScheduleSetOne'),
             on: scheduled,
           },
