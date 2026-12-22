@@ -526,6 +526,8 @@ test(
         { command_wrapper: 'DB_PASSWORD=x [[COMPOSE_COMMAND]]', command_wrapper_for: ['up', 'ps', 'pull'] },
         '    environment:\n      PW: ${DB_PASSWORD:?missing}\n',
       ],
+      // one that has words of its own
+      ['says', { command_wrapper: 'echo "{ bringing it up"; [[COMPOSE_COMMAND]]', command_wrapper_for: ['up'] }, ''],
     ] as const) {
       const at = `${PUB}/exi/${name}:latest`;
       const good = pushed(at);
@@ -537,6 +539,23 @@ test(
       assert.equal(JSON.parse(failed.other_data).rolled_back.ok, true, v.logsOf(failed));
       assert.equal(runs(`${name}-web-1`), `running ${good}`);
     }
+    // and where the files are read through it alone (nothing is watched: `ps` is read as it prints)
+    const at = `${PUB}/exi/saysmore:latest`;
+    const good = pushed(at);
+    const id = await app('saysmore', {
+      source: 'vigil',
+      verify_s: 0,
+      compose: `services:\n${service('web', at, '    environment:\n      PW: ${DB_PASSWORD:?missing}\n')}`,
+      command_wrapper: 'echo "{ bringing it up"; DB_PASSWORD=x [[COMPOSE_COMMAND]]; echo done',
+      command_wrapper_for: ['up', 'pull'],
+    });
+    ok(await v.run('DeployApp', { app: id }));
+    pushed(at);
+    ok(await v.run('DeployApp', { app: id }));
+    assert.notEqual(runs('saysmore-web-1'), `running ${good}`);
+    const h = await v.read<any[]>('ListAppDeployHistory', { app: id });
+    ok(await v.run('RollbackApp', { app: id, history_id: h[1].id }));
+    assert.equal(runs('saysmore-web-1'), `running ${good}`);
   },
 );
 

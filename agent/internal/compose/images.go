@@ -87,11 +87,12 @@ func configOf(ctx context.Context, s DeploySpec, run Spec, env map[string]string
 	} else {
 		// read, never shown: a secret's value in an image's name stays what it is, or no image has that name
 		run.Redact = nil
+		l = readConfig(ctx, run, s.Services, env)
 		// files `up` can read are read here: a wrapper around `up` may hold a variable they require
-		if contains(run.WrapperInclude, "up") {
+		if !l.Success && contains(run.WrapperInclude, "up") && !contains(run.WrapperInclude, "config") {
 			run.WrapperInclude = append([]string{"config"}, run.WrapperInclude...)
+			l = readConfig(ctx, run, s.Services, env)
 		}
-		l = Run(run, append([]string{"config", "--format", "json"}, s.Services...), "Config", Ctx{Ctx: ctx}, env, nil)
 	}
 	if !l.Success {
 		return nil, errors.New("The compose files do not read: " + text.Redact(strings.TrimSpace(l.Stderr), s.Redact))
@@ -110,6 +111,35 @@ func configOf(ctx context.Context, s DeploySpec, run Spec, env map[string]string
 		}
 	}
 	return cfg.Services, nil
+}
+
+// readConfig is `docker compose config` as JSON, its Stdout compose's own words alone: a wrapper around it may print
+// lines of its own, so compose writes into a file then.
+func readConfig(ctx context.Context, run Spec, services []string, env map[string]string) proc.Log {
+	args := append([]string{"config", "--format", "json"}, services...)
+	if !wraps(run, "config") {
+		return Run(run, args, "Config", Ctx{Ctx: ctx}, env, nil)
+	}
+	dir, err := os.MkdirTemp("", "vigil-config-")
+	if err != nil {
+		return proc.Note("Config", err.Error(), false)
+	}
+	defer os.RemoveAll(dir)
+	out := filepath.Join(dir, "config.json")
+	// a wrapper may run compose as somebody else (sudo -u), who may write here; what is written holds secrets, and only
+	// the agent reads it
+	for _, err := range []error{os.WriteFile(out, nil, 0o600), os.Chmod(out, 0o622), os.Chmod(dir, 0o711)} {
+		if err != nil {
+			return proc.Note("Config", err.Error(), false)
+		}
+	}
+	l := Run(run, append([]string{args[0], "--output", out}, args[1:]...), "Config", Ctx{Ctx: ctx}, env, nil)
+	b, err := os.ReadFile(out)
+	if l.Success && (err != nil || len(b) == 0) {
+		return proc.Note("Config", "the command wrapper ended well, and compose wrote nothing", false)
+	}
+	l.Stdout = string(b)
+	return l
 }
 
 // pinImages has each given image on this host and writes the compose file that names them ("" for none). False when one
