@@ -61,8 +61,10 @@ export const pendingToast = (env: string) =>
 /** An environment's name, with its lock when it is protected. */
 export function EnvName({ env }: { env: Pick<SecretEnv, 'name' | 'protected'> | undefined }) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-1">
-      <span className="truncate">{env?.name ?? ''}</span>
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1">
+      <span className="truncate" title={env?.name}>
+        {env?.name ?? ''}
+      </span>
       {env?.protected ? (
         <span className="inline-flex shrink-0 text-muted-foreground" title={t('secrets.protectedLine')}>
           <LockIcon size={14} aria-hidden="true" />
