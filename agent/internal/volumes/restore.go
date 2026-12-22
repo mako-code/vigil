@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -61,7 +62,7 @@ func (v *Volumes) pipeToHelper(ctx context.Context, name, file string, p Ref, ta
 	if err != nil {
 		return nil, false, err
 	}
-	h, err := spawn(ctx, args, true)
+	h, err := v.spawn(ctx, args, true)
 	if err != nil {
 		return nil, false, err
 	}
@@ -157,15 +158,50 @@ func (v *Volumes) Restore(ctx context.Context, p RestoreSpec, emit proc.Emit) (m
 	return v.tracked(p.Run, func() (map[string]any, error) { return v.restore(ctx, p, target, emit) })
 }
 
+// mayClear says who uses a volume that is to be cleared, or why it may not be: what uses it runs and is not to be
+// stopped, or could not be started again.
+func (v *Volumes) mayClear(ctx context.Context, target string, stop bool) ([]user, error) {
+	using, err := v.usersOf(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	var running []string
+	for _, c := range using {
+		if c.Running {
+			running = append(running, c.Name)
+		}
+	}
+	if len(running) == 0 {
+		return nil, nil
+	}
+	if !stop {
+		one := len(running) == 1
+		pick := func(a, b string) string {
+			if one {
+				return a
+			}
+			return b
+		}
+		return nil, fmt.Errorf("%s %s %s and %s running. Choose to stop %s during the restore, or stop %s first.", strings.Join(running, ", "), pick("uses", "use"), target, pick("is", "are"), pick("it", "them"), pick("it", "them"))
+	}
+	// the restore of a half is the way out of it, also when another one keeps what is stopped down after it
+	if info, err := v.inspectVolume(ctx, target); err == nil && v.half(info) != nil {
+		return using, nil
+	}
+	return using, v.besideAHalf(ctx, using)
+}
+
 func (v *Volumes) restore(ctx context.Context, p RestoreSpec, target string, emit proc.Emit) (map[string]any, error) {
 	L := NewSteps(emit, s3Secrets(p.S3)...)
-	unlock, err := v.lock(ctx, L, target, "restored")
+	unlock, err := v.lock(ctx, L, target, "restored", true)
 	if err != nil {
 		L.Fail("Cancelled")
 		return map[string]any{"logs": L.Logs}, nil
 	}
 	defer unlock()
 	made, cleared, incomplete := false, false, false
+	h := half{Volume: target, Backup: p.ID, Run: p.Run, Helper: helperName()}
+	var down []string
 	var stopped []user
 	tmp := ""
 	err = func() error {
@@ -180,27 +216,10 @@ func (v *Volumes) restore(ctx context.Context, p RestoreSpec, target string, emi
 		if !p.Create && !exists {
 			return fmt.Errorf("There is no volume named %s", target)
 		}
-		var using []user
 		if exists {
-			if using, err = v.usersOf(ctx, target); err != nil {
+			if _, err := v.mayClear(ctx, target, p.Stop); err != nil {
 				return err
 			}
-		}
-		var running []string
-		for _, c := range using {
-			if c.Running {
-				running = append(running, c.Name)
-			}
-		}
-		if len(running) > 0 && !p.Stop {
-			one := len(running) == 1
-			pick := func(a, b string) string {
-				if one {
-					return a
-				}
-				return b
-			}
-			return fmt.Errorf("%s %s %s and %s running. Choose to stop %s during the restore, or stop %s first.", strings.Join(running, ", "), pick("uses", "use"), target, pick("is", "are"), pick("it", "them"), pick("it", "them"))
 		}
 		if err := v.ensureHelper(ctx); err != nil {
 			return err
@@ -251,18 +270,27 @@ func (v *Volumes) restore(ctx context.Context, p RestoreSpec, target string, emi
 			if err := v.D.JSON(ctx, dockerx.Req{Method: "POST", Path: "/volumes/create", Body: map[string]any{"Name": target, "Labels": labels}, Kind: "volume"}, nil); err != nil {
 				return err
 			}
-			made = true
+			made, h.New = true, true
+			into, err := v.inspectVolume(ctx, target)
+			if err != nil {
+				return err
+			}
+			h.Made = madeAt(into)
+			if err := v.halves.change(target, &h); err != nil {
+				return fmt.Errorf("The agent could not note that %s is being restored: %w. Nothing was restored.", target, err)
+			}
 			L.Out("Created " + target)
 		}
 		if err := v.room(ctx, target, check.Bytes, true, nil); err != nil {
 			return err
 		}
-		if p.Stop {
-			s, err := v.stopAll(ctx, L, using)
-			stopped = s
-			if err != nil {
-				return err
-			}
+		// asked again: a download can have taken an hour
+		using, err := v.mayClear(ctx, target, p.Stop)
+		if err != nil {
+			return err
+		}
+		if stopped, err = v.stopAll(ctx, L, using); err != nil {
+			return err
 		}
 		dec := ""
 		if p.Open != nil {
@@ -272,15 +300,19 @@ func (v *Volumes) restore(ctx context.Context, p RestoreSpec, target string, emi
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		// noted before it is cleared, with what is stopped: this time, and by a restore that did not finish
+		// noted before it is cleared, and Docker kept from starting what is stopped
 		into, err := v.inspectVolume(ctx, target)
 		if err != nil {
 			return err
 		}
 		before := v.half(into)
-		h := half{Volume: target, Made: madeAt(into), Backup: p.ID, Run: p.Run, Helper: helperName()}
-		h.holds(stopped)
-		h.holds(v.leftBy(ctx, before))
+		h.Made = madeAt(into)
+		down = v.freeze(ctx, L, target)
+		if up, err := v.usersOf(ctx, target); err != nil {
+			return err
+		} else if i := slices.IndexFunc(up, func(c user) bool { return c.Running }); i >= 0 {
+			return fmt.Errorf("%s was started meanwhile, and uses %s. Nothing was restored.", up[i].Name, target)
+		}
 		if err := v.halves.change(target, &h); err != nil {
 			return fmt.Errorf("The agent could not note that %s is being restored: %w. Nothing was restored.", target, err)
 		}
@@ -292,29 +324,23 @@ func (v *Volumes) restore(ctx context.Context, p RestoreSpec, target string, emi
 			if cause := context.Cause(fctx); cause != nil {
 				err = cause
 			}
-			if !began || made {
-				// as it was, or removed below
+			switch {
+			case made:
+				// removed below
+				return err
+			case !began:
+				// as it was
 				_ = v.halves.change(target, before)
 				return err
 			}
-			incomplete, stopped = true, nil
-			if nerr := v.keepDown(h); nerr != nil {
-				L.Err("Could not take what was stopped off the notes: " + nerr.Error())
-			}
-			return fmt.Errorf("%w. %s", err, h.words())
+			incomplete = true
+			return fmt.Errorf("%w. %s", err, h.words(down, p.Run != ""))
 		}
 		if ctx.Err() != nil {
 			L.Out(target + " was cleared already when the call ended, so the restore went on to its end")
 		}
-		if err := v.bringBack(h); err != nil {
-			L.Err("Could not note what is started again: " + err.Error())
-		}
-		stopped = nil
-		for _, c := range h.Containers {
-			stopped = append(stopped, user{ID: c.ID, Name: c.Name, Paused: c.Paused})
-		}
-		for _, x := range h.Services {
-			stopped = append(stopped, user{ID: x.ID, Name: x.Name, scaled: &x})
+		if err := v.whole(h); err != nil {
+			L.Err("Could not take " + target + " off the note of volumes being restored: " + err.Error())
 		}
 		L.Out("Restored " + p.ID + " into " + target)
 		if len(done.LeftOut) > 0 {
@@ -330,17 +356,21 @@ func (v *Volumes) restore(ctx context.Context, p RestoreSpec, target string, emi
 		}
 		L.Fail(msg)
 	}
-	v.startAll(L, stopped)
 	if err != nil && made {
-		// a new volume that is not the backup is nothing to keep, and its name would be taken for the next try
-		_ = v.D.JSON(context.Background(), dockerx.Req{Method: "DELETE", Path: "/volumes/" + dockerx.Esc(target), Kind: "volume"}, nil)
+		if derr := v.dropNew(context.Background(), h); derr != nil {
+			incomplete = cleared
+			L.Stage("Remove the new volume", "docker volume rm "+target)
+			L.Err(target + " is not the whole backup, and could not be removed: " + derr.Error() + ". Delete it, and restore into a new volume again")
+			L.End(false)
+		}
 	}
+	v.release(L, target, stopped)
 	if tmp != "" {
 		_ = os.Remove(tmp)
 	}
 	out := map[string]any{"logs": L.Logs}
 	if incomplete {
-		out["incomplete"] = true
+		out["incomplete"], out["left_stopped"], out["new"] = true, len(down) > 0, made
 	}
 	return out, nil
 }
@@ -496,7 +526,7 @@ func (v *Volumes) extract(ctx context.Context, p ExtractSpec, target string, emi
 		if err != nil {
 			return err
 		}
-		if unlock, err = v.lock(ctx, L, target, "restored"); err != nil {
+		if unlock, err = v.lock(ctx, L, target, "restored", false); err != nil {
 			unlock = func() {}
 			return err
 		}

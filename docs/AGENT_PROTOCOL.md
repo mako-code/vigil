@@ -557,7 +557,7 @@ the handlers).
 | `upgrade.how` | works | `{ kind?: 'agent' \| 'core' }` | `import('./upgrade.ts').UpgradeHow` |
 | `upgrade.pull` | `docker_off` | `{ image: string; kind: 'agent' \| 'core'; registry?: RegistryAuth }` | `{ id: string; version?: string; title?: string }` |
 | `upgrade.start` | `docker_off` | `{ image: string; version: string; from?: string; kind: 'agent' \| 'core'; timeout_s: number }` | `{ helper: string; container: string; plan: Record<string, unknown> }` |
-| `volume.backup` | `docker_off` | `{ name: string; server: { id: string; name: string }; stamp: string; destination: VolumeBackupDestination; s3?: VolumeBackupS3; stop?: boolean; rule?: string; by?: string; encrypt?: { key_id: string; public: string; file_key?: string }; run?: string }` | `{ backup?: VolumeBackup; logs: Log[] }` |
+| `volume.backup` | `docker_off` | `{ name: string; server: { id: string; name: string }; stamp: string; destination: VolumeBackupDestination; s3?: VolumeBackupS3; stop?: boolean; rule?: string; by?: string; encrypt?: { key_id: string; public: string; file_key?: string }; run?: string }` | `{ backup?: VolumeBackup; logs: Log[]; half?: HalfVolume }` |
 | `volume.backup.delete` | `docker_off` | `BackupRef` | `{ ok: true }` |
 | `volume.backup.dir` | `docker_off` | `Record<string, never>` | `{ dir: string }` |
 | `volume.backup.extract` | `docker_off` | `BackupRef & { sha256: string; archive_size?: number; paths: string[]; into: string; target: string; overwrite: boolean; run?: string }` | `{ logs: Log[] }` |
@@ -565,8 +565,8 @@ the handlers).
 | `volume.backup.files` | `docker_off` | `BackupRef & { path: string }` | `{ entries: BackupFolderEntry[]; total: number; from: 'manifest' \| 'archive'; here?: number }` |
 | `volume.backup.plan` | `docker_off` | `BackupRef & { paths: string[]; into: string; target: string }` | `{ files: number; dirs: number; links: number; bytes: number; existing: string[]; existing_count: number; links_in_the_way: string[] }` |
 | `volume.backup.read` | `docker_off` | `BackupRef` | `{ size: number }` |
-| `volume.outcome` | `docker_off` | `{ run: string }` | `{ found: boolean; backup?: VolumeBackup; logs?: Log[]; incomplete?: boolean; after?: boolean }` |
-| `volume.restore` | `docker_off` | `BackupRef & { sha256: string; target: string; create: boolean; labels?: Record<string, string>; stop?: boolean; archive_size?: number; run?: string }` | `{ logs: Log[]; incomplete?: boolean }` |
+| `volume.outcome` | `docker_off` | `{ run: string; keep?: boolean }` | `{ found: boolean; backup?: VolumeBackup; logs?: Log[]; incomplete?: boolean; left_stopped?: boolean; new?: boolean; half?: HalfVolume; after?: boolean }` |
+| `volume.restore` | `docker_off` | `BackupRef & { sha256: string; target: string; create: boolean; labels?: Record<string, string>; stop?: boolean; archive_size?: number; run?: string }` | `{ logs: Log[]; incomplete?: boolean; left_stopped?: boolean; new?: boolean }` |
 
 <!-- methods:end -->
 

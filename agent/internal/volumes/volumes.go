@@ -20,10 +20,12 @@ import (
 	"fmt"
 	"hash"
 	"io"
+	"log/slog"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -358,6 +360,51 @@ func spawn(ctx context.Context, args []string, stdin bool) (*helper, error) {
 	return h, nil
 }
 
+// helperLabel says whose helper a container is: the agent's mark and its process.
+const helperLabel = "vigil.helper"
+
+func (v *Volumes) spawn(ctx context.Context, args []string, stdin bool) (*helper, error) {
+	marked := append(slices.Clone(args[:4]), "--label", helperLabel+"="+v.Owner+"."+v.run)
+	return spawn(ctx, append(marked, args[4:]...), stdin)
+}
+
+var helperNameRe = regexp.MustCompile(`^vigil-(vol|read)-[0-9a-f]{12}$`)
+
+// helperLeftAfter is how old another agent's helper that never ran is taken for left behind: one is started at once.
+const helperLeftAfter = 10 * time.Minute
+
+// sweepHelpers removes the helpers an agent that was killed had made and not started: Docker removes one that ran, and
+// this one would hold its volume for good. Docker can still be making one as this agent starts, so it looks again.
+func (v *Volumes) sweepHelpers(ctx context.Context) {
+	for _, after := range []time.Duration{0, 5 * time.Second, time.Minute, helperLeftAfter} {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(after):
+		}
+		_ = safe.Do(func() { v.sweepHelpersOnce(ctx) })
+	}
+}
+
+func (v *Volumes) sweepHelpersOnce(ctx context.Context) {
+	list, err := v.D.List(ctx, true, map[string][]string{"name": {"vigil-vol-", "vigil-read-"}, "status": {"created", "exited", "dead"}})
+	if err != nil {
+		return
+	}
+	// one a restore was about to fill a volume with says that the volume was not touched: seeToHalf sees to it
+	halves, _ := v.halves.read()
+	for _, c := range list {
+		if !helperNameRe.MatchString(c.Name()) || slices.ContainsFunc(halves, func(h half) bool { return h.Helper == c.Name() }) {
+			continue
+		}
+		owner, run, _ := strings.Cut(c.Labels[helperLabel], ".")
+		mine := v.Owner != "" && owner == v.Owner
+		if mine && run != v.run || !mine && time.Since(time.Unix(c.Created, 0)) > helperLeftAfter {
+			_ = v.D.JSON(ctx, dockerx.Req{Method: "DELETE", Path: "/containers/" + dockerx.Esc(c.ID), Kind: "container"}, nil)
+		}
+	}
+}
+
 func (h *helper) wait() int {
 	err := h.cmd.Wait()
 	close(h.exited)
@@ -586,7 +633,21 @@ type Volumes struct {
 	// startingLeft is closed when StartLeft is through (nil: it had nothing to do)
 	startingLeft chan struct{}
 
-	mu    sync.Mutex
+	// Owner marks this agent's helpers; run is this process of it
+	Owner string
+	run   string
+	// life and log are the agent's own
+	life context.Context
+	log  *slog.Logger
+
+	// gate is held while it is decided what is started, and until it is (down.go)
+	gate sync.Mutex
+
+	mu sync.Mutex
+	// refused are the containers and services Docker would not start again, filled the helpers whose volumes are whole
+	refused, filled map[string]bool
+	tending         bool
+
 	busy  map[string]*turn
 	calls map[string]chan struct{}
 	lists []listEntry
@@ -594,7 +655,7 @@ type Volumes struct {
 
 // New is an agent's volume calls: backups are kept in dir, what must outlive the agent in data.
 func New(d *dockerx.Client, helper, dir, data string) *Volumes {
-	return &Volumes{D: d, Helper: helper, Dir: dir,
+	return &Volumes{D: d, Helper: helper, Dir: dir, run: helperName(), life: context.Background(), log: slog.Default(),
 		stopped: journal[stoppedContainer]{path: filepath.Join(data, StoppedFile)}, scaled: journal[scaledService]{path: filepath.Join(data, ScaledFile)},
 		halves: journal[half]{path: filepath.Join(data, HalvesFile)}, answers: journal[answer]{path: filepath.Join(data, AnswersFile), most: answersKept}}
 }
@@ -645,6 +706,10 @@ func (v *Volumes) usersOf(ctx context.Context, name string) ([]user, error) {
 				n := c.Name()
 				if n == "" {
 					n = c.ID
+				}
+				// somebody looking at the volume's files here: it only reads, and is gone in a moment
+				if !m.RW && helperNameRe.MatchString(n) {
+					break
 				}
 				out = append(out, user{ID: c.ID, Name: n, Running: uses(c.State), Paused: c.State == "paused", Service: c.Labels["com.docker.swarm.service.id"], self: self.Mine().Is(c.ID, n)})
 				break
@@ -956,7 +1021,7 @@ func (v *Volumes) lines(ctx context.Context, volume, script string, input []stri
 	if err != nil {
 		return nil, err
 	}
-	h, err := spawn(ctx, args, true)
+	h, err := v.spawn(ctx, args, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1050,15 +1115,19 @@ func (v *Volumes) lookIn(ctx context.Context, volume string, writes []struct {
 // turn is who works on a volume now.
 type turn struct {
 	what string
+	// down is a call that needs what uses the volume to stay down
+	down bool
 	over chan struct{}
 }
 
 // lock is the volume's turn: one backup or restore of it at a time, the next waits. Two rules due at the same minute are
 // two backups, not one and a failure.
-func (v *Volumes) lock(ctx context.Context, L *Steps, name, what string) (func(), error) {
-	mine := &turn{what: what, over: make(chan struct{})}
+func (v *Volumes) lock(ctx context.Context, L *Steps, name, what string, down bool) (func(), error) {
+	mine := &turn{what: what, down: down, over: make(chan struct{})}
 	said := false
 	for {
+		// not while another call is starting what it had stopped: this one would not see it run
+		v.gate.Lock()
 		v.mu.Lock()
 		if v.busy == nil {
 			v.busy = map[string]*turn{}
@@ -1068,6 +1137,7 @@ func (v *Volumes) lock(ctx context.Context, L *Steps, name, what string) (func()
 			v.busy[name] = mine
 		}
 		v.mu.Unlock()
+		v.gate.Unlock()
 		if cur == nil {
 			if said {
 				L.End(true)
@@ -1122,7 +1192,7 @@ func (v *Volumes) edit(ctx context.Context, name, script string, args []string, 
 	if err != nil {
 		return err
 	}
-	h, err := spawn(context.Background(), hargs, stdin != nil)
+	h, err := v.spawn(context.Background(), hargs, stdin != nil)
 	if err != nil {
 		return err
 	}
@@ -1218,7 +1288,7 @@ func (v *Volumes) Upload(c *rpc.Call, name, path string, size float64) (map[stri
 		return nil, err
 	}
 	// not ended with the call: the script removes the part it wrote when its input ends early
-	h, err := spawn(context.Background(), args, true)
+	h, err := v.spawn(context.Background(), args, true)
 	if err != nil {
 		return nil, err
 	}
@@ -1525,7 +1595,7 @@ func (v *Volumes) BackupVolume(ctx context.Context, p BackupSpec, emit proc.Emit
 
 func (v *Volumes) backUp(ctx context.Context, p BackupSpec, name string, emit proc.Emit) (map[string]any, error) {
 	L := NewSteps(emit, s3Secrets(p.S3)...)
-	unlock, err := v.lock(ctx, L, name, "backed up")
+	unlock, err := v.lock(ctx, L, name, "backed up", p.Stop)
 	if err != nil {
 		L.Fail("Cancelled")
 		return map[string]any{"logs": L.Logs}, nil
@@ -1533,8 +1603,15 @@ func (v *Volumes) backUp(ctx context.Context, p BackupSpec, name string, emit pr
 	t0 := proc.Now()
 	var stopped []user
 	partFile := ""
+	released := false
+	release := func() {
+		if !released {
+			released = true
+			v.release(L, name, stopped)
+		}
+	}
 	defer func() {
-		v.startAll(L, stopped)
+		release()
 		unlock()
 	}()
 	backup, err := v.backup(ctx, p, name, L, t0, &stopped, &partFile)
@@ -1548,13 +1625,27 @@ func (v *Volumes) backUp(ctx context.Context, p BackupSpec, name string, emit pr
 		}
 		L.Fail(msg)
 	}
-	v.startAll(L, stopped)
-	stopped = nil
+	release()
 	if err != nil {
-		return map[string]any{"logs": L.Logs}, nil
+		out := map[string]any{"logs": L.Logs}
+		var h *halfError
+		if errors.As(err, &h) {
+			// Core opens the alert about it again, should it have none
+			out["half"] = map[string]any{"id": h.id(), "backup": h.Backup, "left_stopped": h.down, "new": h.New}
+		}
+		return out, nil
 	}
 	return map[string]any{"backup": backup, "logs": L.Logs}, nil
 }
+
+// halfError refuses a backup of a volume that a restore left half filled.
+type halfError struct {
+	half
+	down bool
+	says string
+}
+
+func (e *halfError) Error() string { return e.says }
 
 func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Steps, t0 int64, stopped *[]user, partFile *string) (*Backup, error) {
 	if err := v.afterLeft(ctx); err != nil {
@@ -1578,10 +1669,19 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 			running = append(running, c.Name)
 		}
 	}
-	// half a volume in place of a good backup is worse than none: a rule would let the good ones go for it. One that runs
-	// again was taken into use as it is
-	if h := v.half(info); h != nil && len(running) == 0 {
-		return nil, errors.New(h.words() + " Nothing was backed up.")
+	// half a volume in place of a good backup is worse than none: a rule would let the good ones go for it
+	if h := v.half(info); h != nil {
+		down := v.downFor(ctx, name)
+		says := h.words(down, p.Run != "")
+		if p.Run == "" {
+			says += " (Vigil's Core has to be updated before it can be told that " + name + " is fine as it is.)"
+		}
+		return nil, &halfError{half: *h, down: len(down) > 0, says: says + " Nothing was backed up."}
+	}
+	if p.Stop {
+		if err := v.besideAHalf(ctx, using); err != nil {
+			return nil, err
+		}
 	}
 	if p.Stop {
 		s, err := v.stopAll(ctx, L, using)
@@ -1826,7 +1926,7 @@ func (v *Volumes) copyOut(ctx context.Context, name string, live bool, rcpt *cry
 		gzTarget = c.sealer
 	}
 	gz, _ := gzip.NewWriterLevel(gzTarget, 6)
-	h, err := spawn(ctx, args, false)
+	h, err := v.spawn(ctx, args, false)
 	if err != nil {
 		sink.Close()
 		return nil, err
