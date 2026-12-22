@@ -314,7 +314,8 @@ export async function reauth(user: User, p: { password?: string; code?: string; 
   // a wrong secret from someone who is signed in is a refusal (403), never 401: the browser reads 401 as "signed out"
   throw new HttpError(
     403,
-    row.password_hash || (directory && !p.code)
+    // named for what was sent: a code alone is a wrong code, also on an account with a password
+    (p.password || !p.code) && (row.password_hash || directory)
       ? { code: 'err.authExtra.thatPasswordIsNotRight' }
       : { code: 'err.authExtra.thatCodeIsNotRight' },
   );

@@ -306,3 +306,18 @@ test('break-glass and handing the super admin role on ask an account with no pas
   assert.equal(on.status, 200, JSON.stringify(on.data));
   assert.equal(on.data.super_admin.username, 'vic');
 });
+
+test('a wrong code is called a wrong code, also on an account with a password', async () => {
+  const said = async (p: object) =>
+    (
+      (await (
+        await v.fetch('/api/v1/RestoreCoreDatabase', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ file: 'vigil-none.db.vgb', ...p }),
+        })
+      ).json()) as any
+    ).error;
+  assert.equal(await said({ code: '123456' }), 'That code is not right');
+  assert.equal(await said({ password: 'not-the-password' }), 'That password is not right');
+});
