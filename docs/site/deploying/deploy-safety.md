@@ -20,6 +20,8 @@ After compose up (or `docker stack deploy` on a swarm), the agent watches what t
 | a container whose health check says healthy | it passes |
 | a container without a health check, running for 5 seconds without a restart | it passes |
 
+On a swarm, a service that is being updated is watched by the swarm itself, for as long as **Watch for** (at most a minute); the services that did not change need the same 5 seconds. When an update takes longer than **Watch for**, Vigil waits until the swarm is done.
+
 The watch ends early once everything has settled. The run's log has a **Verify** stage that says what it saw:
 
 ```txt
