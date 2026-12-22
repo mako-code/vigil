@@ -21,7 +21,7 @@ A preview app runs a pull request's code on a server of its own, at an address o
 
   Turn on **Template** in its settings so it stays out of your lists.
 
-- **A service user** for previews, and a key of its own. A key limited to some resources makes nothing (it would not reach what it made), so the limit is the user's: it may create apps, holds **View** on `shop-preview` and **Attach** on `preview-1`, and nothing else ([Users, groups and roles](/security/users), [API keys and service users](/security/api-keys)). Its key has an end date:
+- **A service user** for previews, and a key of its own. A key limited to some resources makes nothing (it would not reach what it made), so the limit is the user's: it may create apps, holds **View** on `shop-preview`, **View** and **Attach** on `preview-1`, and nothing else ([Users, groups and roles](/security/users), [API keys and service users](/security/api-keys)). Its key has an end date:
 
   ```sh
   vigil key make ci-preview --expires 90d      # signed in as the service user

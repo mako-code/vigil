@@ -1970,6 +1970,7 @@ async function swarmLifecycle(s: App, server: string, ctx: ExecuteContext, comma
       );
     }
   } else {
+    if (command === 'pull') throw new HttpError(400, { code: 'err.apps.pullOnASwarm', params: { name: s.name } });
     // the command's code: both languages say its participle (err.apps.nameRunsOnASwarmWhere)
     throw new HttpError(400, { code: 'err.apps.nameRunsOnASwarmWhere', params: { name: s.name, done: command } });
   }

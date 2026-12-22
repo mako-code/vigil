@@ -211,6 +211,9 @@ test('from a server to a swarm on the same host: the old containers go, the fold
   const u = await v.run('DeployApp', { app: id });
   ok(u);
   assert.match(v.logsOf(u), /still runs on local too/);
+  const pull = v.logsOf(await v.run('PullApp', { app: id }));
+  assert.match(pull, /each node pulls its own images: deploy it/);
+  assert.doesNotMatch(pull, /replicas/);
   ok(await v.run('DestroyApp', { app: id, left_on: 'local' }));
   assert.equal(up('h'), 0);
   assert.equal((await get(id)).state, 'Running');
