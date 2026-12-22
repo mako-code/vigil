@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { test, after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { RESOURCE_TYPES, VERSION } from '@vigil/shared';
@@ -138,14 +139,77 @@ test('settings: a value Core cannot read is said, and the default or the nearest
   assert.deepEqual(s3Problem({ ...s3, bucket: 'backups', access_key_id: 'a', secret_access_key: 'b' }), { code: 'err.s3.endpointHttps' });
 });
 
-test('settings: a public address no browser could sign in at stops Core, with the value and an example', () => {
-  for (const value of ['vigil.example.com', 'vigil.example.com:8460', 'https://'])
-    assert.throws(
-      () => under({ VIGIL_PUBLIC_URL: value }, () => readCoreConfig()),
-      (e: Error) =>
-        e.message === `VIGIL_PUBLIC_URL: ${JSON.stringify(value)} is not an http or https address (as https://vigil.example.com)`,
-      value,
-    );
+test('settings: a public address without its http:// or https:// never stops Core: the nearest address is used, and said', () => {
+  const read = (value: string, more: Record<string, string> = {}) => {
+    const c = under({ VIGIL_PUBLIC_URL: value, VIGIL_PORT: '8460', ...more }, () => readCoreConfig());
+    const said = ignoredSettings().find((x) => x.name === 'VIGIL_PUBLIC_URL' && x.value === value);
+    return { url: c.public_url, used: said?.used, audience: c.ci_audience };
+  };
+  for (const [value, url] of [
+    ['nas:8460', 'http://nas:8460'],
+    ['localhost:8460', 'http://localhost:8460'],
+    ['192.168.1.5:8460', 'http://192.168.1.5:8460'],
+    ['[fd00::1]:8460', 'http://[fd00::1]:8460'],
+    ['vigil.example.com', 'http://vigil.example.com'],
+    ['vigil.example.com/ops/', 'http://vigil.example.com/ops/'],
+    // (http on https's port answers nobody)
+    ['vigil.example.com:443', 'http://vigil.example.com'],
+    ['htps://vigil.example.com', 'http://vigil.example.com'],
+    ['https//vigil.example.com', 'http://vigil.example.com'],
+    ['//vigil.example.com', 'http://vigil.example.com'],
+    ['https://', 'http://localhost:8460'],
+    ['my vigil', 'http://localhost:8460'],
+    ['nas:port', 'http://localhost:8460'],
+  ] as const)
+    // what a CI job's token is asked for stays what was typed
+    assert.deepEqual(read(value), { url, used: url, audience: value.replace(/(?<!\/)\/+$/, '') }, value);
+  assert.deepEqual(read('https://vigil.example.com'), {
+    url: 'https://vigil.example.com',
+    used: undefined,
+    audience: 'https://vigil.example.com',
+  });
+  assert.equal(read('vigil.example.ts.net', { VIGIL_TAILSCALE_SERVE: 'sidecar' }).url, 'https://vigil.example.ts.net');
+});
+
+test('a browser signs in at a Core whose public address lacks its scheme, straight or through a proxy that speaks https', async () => {
+  for (const value of ['nas:8460', 'vigil.example.com', 'https://']) {
+    const c = await startCore({
+      env: { VIGIL_LOCAL_AGENT: 'false', VIGIL_PUBLIC_URL: value, VIGIL_REACH_PROBE_URL: 'http://127.0.0.1:1' },
+    });
+    try {
+      const from = (origin: string, host: string, more: object = {}) =>
+        new Promise<{ status: number; cookie: string }>((res, rej) => {
+          const headers = { host, origin, 'content-type': 'application/json', ...more };
+          const q = request({ host: '127.0.0.1', port: c.port, path: '/auth/login', method: 'POST', headers }, (r) => {
+            r.resume();
+            res({ status: r.statusCode!, cookie: String(r.headers['set-cookie']) });
+          });
+          q.on('error', rej).end(JSON.stringify({ username: 'admin', password: 'test-admin-pw' }));
+        });
+      for (const [origin, host, more] of [
+        ['http://vigil.lan:8460', 'vigil.lan:8460', {}],
+        ['https://vigil.lan', 'vigil.lan', { 'x-forwarded-proto': 'https' }],
+        ['https://vigil.lan', '127.0.0.1:8460', { 'x-forwarded-host': 'vigil.lan' }],
+      ] as const) {
+        const r = await from(origin, host, more);
+        assert.equal(r.status, 200, `${value}: ${origin} as ${host}`);
+        // over http too, the browser keeps the session
+        assert.doesNotMatch(r.cookie, /secure/i);
+      }
+      assert.equal((await from('https://evil.example', 'vigil.lan')).status, 403);
+      const d = await c.read<any>('GetDiagnostics');
+      assert.deepEqual(
+        d.core.ignored_settings.map((x: any) => [x.name, x.value]),
+        [['VIGIL_PUBLIC_URL', value]],
+      );
+      assert.match(
+        c.output(),
+        /VIGIL_PUBLIC_URL: .* is not an http or https address \(as https:\/\/vigil\.example\.com\)\. http:\S+ is used/,
+      );
+    } finally {
+      await c.stop();
+    }
+  }
 });
 
 test('settings: a time takes seconds or a unit; what was valid before still is, and an empty value is one not set', () => {
@@ -249,7 +313,6 @@ test('start-up: a *_FILE that cannot be read, a setting given both ways, or a fr
     [{ VIGIL_SECRET_DB_FILE: join(files, 'gone') }, /VIGIL_SECRET_DB_FILE names .*gone/],
     [{ VIGIL_VAULT_KEY_FILE: files }, /VIGIL_VAULT_KEY_FILE names .*not a plain file/],
     [{ VIGIL_FRAME_ANCESTORS: 'https://dash.example.com; script-src *' }, /VIGIL_FRAME_ANCESTORS: .* is not an origin/],
-    [{ VIGIL_PUBLIC_URL: 'vigil.example.com' }, /VIGIL_PUBLIC_URL: .* is not an http or https address/],
     [{ VIGIL_PORT: '84600', VIGIL_LOCAL_AGENT: 'false' }, /VIGIL_PORT: .*84600.* is not a port from 0 to 65535/],
     [{ VIGIL_SIGN_UPS: 'on' }, /VIGIL_SIGN_UPS is .*on.*: it is off or approval/],
     [{ VIGIL_SECURITY_POLICY: '{"two_step":{"required":"nobody"}}' }, /VIGIL_SECURITY_POLICY: .*two_step.required/],
