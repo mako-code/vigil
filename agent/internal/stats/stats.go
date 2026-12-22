@@ -268,7 +268,12 @@ func ioCounters(proc string) (read, write float64, net map[string][2]float64, or
 			write += w * 512
 		}
 	}
-	if b, err := os.ReadFile(filepath.Join(proc, "net/dev")); err == nil {
+	// <proc>/net is a link to the reader's own network: a container's agent finds the host's under the host's first process
+	dev, err := os.ReadFile(filepath.Join(proc, "1/net/dev"))
+	if err != nil || proc == "/proc" {
+		dev, err = os.ReadFile(filepath.Join(proc, "net/dev"))
+	}
+	if b := dev; err == nil {
 		lines := strings.Split(string(b), "\n")
 		if len(lines) > 2 {
 			lines = lines[2:]
