@@ -44,23 +44,30 @@ async function newSecretOnPhone(page, lang, shots) {
     if (shots) await page.screenshot({ path: join(shots, `secret-${lang}-${width}.png`), animations: 'disabled' });
     for (const generating of [false, true]) {
       if (generating) await base.getByRole('button', { name: lang === 'de' ? 'Erzeugen' : 'Generate' }).click();
-      const fits = await form.evaluate((popup) => {
-        const box = popup.getBoundingClientRect();
-        return (
-          box.left >= 0 &&
-          box.right <= innerWidth &&
-          popup.scrollWidth <= popup.clientWidth + 1 &&
-          [...popup.querySelectorAll('[data-env-value]')].every((row) => {
-            const input = row.querySelector('input');
-            const button = row.querySelector(':scope > button').getBoundingClientRect();
-            return (
-              row.scrollWidth <= row.clientWidth + 1 &&
-              (!input ||
-                (input.getBoundingClientRect().width > row.clientWidth * 0.75 && input.getBoundingClientRect().top >= button.bottom))
-            );
-          })
-        );
-      });
+      const measure = () =>
+        form.evaluate((popup) => {
+          const box = popup.getBoundingClientRect();
+          return (
+            box.left >= 0 &&
+            box.right <= innerWidth &&
+            popup.scrollWidth <= popup.clientWidth + 1 &&
+            [...popup.querySelectorAll('[data-env-value]')].every((row) => {
+              const input = row.querySelector('input');
+              const button = row.querySelector(':scope > button').getBoundingClientRect();
+              return (
+                row.scrollWidth <= row.clientWidth + 1 &&
+                (!input ||
+                  (input.getBoundingClientRect().width > row.clientWidth * 0.75 && input.getBoundingClientRect().top >= button.bottom))
+              );
+            })
+          );
+        });
+      // the dialog takes a moment to follow the window's new width
+      let fits = await measure();
+      for (let i = 0; !fits && i < 20; i++) {
+        await page.waitForTimeout(100);
+        fits = await measure();
+      }
       assert.ok(fits, `New secret ${lang} ${width}: ${generating ? 'generated' : 'typed'} values and actions fit`);
       if (generating) await base.getByRole('button', { name: lang === 'de' ? 'Eingeben' : 'Type' }).click();
     }

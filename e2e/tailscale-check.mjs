@@ -23,7 +23,8 @@ await checkInBrowsers(
       });
       page.setDefaultTimeout(12000);
       const errors = [];
-      page.on('pageerror', (err) => errors.push(err.message));
+      // (a browser's own note that a size changed twice in one frame is no error of the page)
+      page.on('pageerror', (err) => err.message.startsWith('ResizeObserver loop') || errors.push(err.message));
       const login = await page.request.post(core.url + '/auth/login', { data: { username: 'admin', password: 'test-admin-pw' } });
       assert.ok(login.ok());
       await page.goto(core.url + '/servers/new');
