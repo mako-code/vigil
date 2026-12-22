@@ -313,6 +313,9 @@ async function authorize(
   const trust = hostKey(realm.host) === hostKey(host) ? trustOf(host) : allowListed(realm.host) ? 'listed' : 'public';
   const send: Record<string, string> = basic && realmMayHaveLogin(host, realm.host) ? { authorization: basic } : {};
   const t = await get(realm, send, { deadline, trust });
+  // too many requests, or a token service that is down, says nothing of the repository or the account
+  if (t.status === 429) throw new RegistryError(`${realm.host} asked Vigil to slow down (429): it checks again later`);
+  if (t.status >= 500) throw new RegistryError(`${realm.host} gave no token for ${repository}: it answered ${t.status}`);
   if (t.status !== 200)
     throw new RegistryError(
       `${realm.host} gave no token for ${repository} (${t.status})${login ? '' : ': the repository may be private, pick its registry account'}`,

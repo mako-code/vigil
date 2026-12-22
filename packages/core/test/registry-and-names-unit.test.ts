@@ -232,3 +232,23 @@ test('S3 settings: https unless allowed, no path or credentials in the endpoint,
   for (const prefix of ['../', 'a/../b', '%2e%2e/', 'a b', 'a\nb']) assert.ok(s3Problem({ ...base, prefix }), prefix);
   assert.equal(s3Key({ ...base, prefix: '/a/' } as never, 'volumes/x'), 'a/volumes/x');
 });
+
+test('a token service that is busy or down is said as such, not as a private repository; a token that ended on a page is asked for again', async () => {
+  let status = 429;
+  let pages = 0;
+  const reg = await listener((q, res, l) => {
+    if (q.url?.startsWith('/token')) return status === 200 ? json(res, 200, { token: `t${pages}` }) : json(res, status, {});
+    // each token is good for one page
+    if (q.headers.authorization !== `Bearer t${pages}`)
+      return json(res, 401, {}, { 'www-authenticate': `Bearer realm="http://${l.host}/token",service="x"` });
+    pages++;
+    return json(res, 200, { tags: [`1.0.${pages}`] }, pages < 3 ? { link: `</v2/x/app/tags/list?last=${pages}>; rel="next"` } : {});
+  });
+  registryTrust.allow = [reg.host];
+  clearTagCache();
+  await assert.rejects(listTags(`${reg.host}/x/app:1.0.0`), /slow down \(429\)/);
+  status = 503;
+  await assert.rejects(listTags(`${reg.host}/x/app:1.0.0`), (e: Error) => /answered 503/.test(e.message) && !/private/.test(e.message));
+  status = 200;
+  assert.deepEqual((await listTags(`${reg.host}/x/app:1.0.0`)).tags, ['1.0.1', '1.0.2', '1.0.3']);
+});

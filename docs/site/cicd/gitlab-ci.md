@@ -83,7 +83,7 @@ In the rule, choose **GitLab CI**, give the project's path, and Vigil keeps its 
 
 A new GitLab rule takes only jobs on [protected branches and tags](./ci-trust#protected-refs). Protect the branch you deploy from under **Settings › Repository › Protected branches**, or turn **Only protected branches and tags** off in the rule.
 
-GitLab gives a job one token, and Vigil takes a token once. So sign in once with `vigil login --oidc` and let the following commands use the credential. It lasts 15 minutes and cannot be renewed inside the same job.
+GitLab gives a job one token, and Vigil takes a token once. So sign in once with `vigil login --oidc` and let the following commands use the credential. It lasts 15 minutes and cannot be renewed inside the same job: a deploy that is still running then goes on in Vigil, and the command ends with status 2.
 
 ## Related
 

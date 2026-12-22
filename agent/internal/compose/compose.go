@@ -55,6 +55,12 @@ type DeploySpec struct {
 	Verify      *verify.Spec `json:"verify,omitempty"`
 	ForcePull   bool         `json:"force_pull,omitempty"`
 	ScanSecrets bool         `json:"scan_secrets,omitempty"`
+	// Images are the images some services run in this deploy instead of what the files name: a release put back exactly
+	Images map[string]Pin `json:"images,omitempty"`
+	// Check, when Core scans what a deploy runs: nothing starts unless every image of it is one of these
+	Check *ImageCheck `json:"image_check,omitempty"`
+	// Prepared: a deploy that stopped at Check goes on. Its files are in place, its images pulled and built
+	Prepared bool `json:"prepared,omitempty"`
 }
 
 // Ctx is a call's stream and its end.

@@ -273,6 +273,8 @@ LOG_LEVEL=info
 DATABASE_URL=${{ secrets.WEB_DATABASE_URL }}
 ```
 
+The app's **Environment variables** tab shows each variable as a row. Changing one rewrites that variable's line alone: your comments, blank lines, order and quotes stay as you wrote them. Paste a key or a certificate into a value and it stays one value, in quotes over several lines, hidden until you press the eye. An app on a swarm, whose env file holds one variable a line, refuses such a value and says so under the row. A row with a name compose cannot read, or an env file with no path, is said where it stands, and **Save** waits until it is right.
+
 `${{ secrets.NAME }}` anywhere in an app's config takes a value from [Secrets](/secrets/using-secrets): the environment, a compose file kept in Vigil, the commands, even the repository. A secret is filled in on the server and hidden from everything that comes back: the deploy's log, the resolved compose file, container inspect.
 
 The **Secrets** section of the app's settings says which values those names get:
@@ -343,7 +345,7 @@ What `DeployApp` takes besides the app:
 | Param | |
 |---|---|
 | `services` | only these services (a swarm app deploys whole) |
-| `only_if_changed` | only what changed since the last deploy: its files, environment or watched files (**Deploy if changed**); nothing changed deploys nothing |
+| `only_if_changed` | only what changed since the last deploy: its files, its settings (the environment among them), a secret's value or watched files (**Deploy if changed**); nothing changed deploys nothing |
 | `ref`, `commit` | a tag, a branch or an exact commit of the app's repository |
 | `images` | `{ "service": "image" }`: a new image for each service named, of the repository it runs |
 | `image` | an image app's new tag, digest or reference of its own repository |

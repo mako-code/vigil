@@ -64,9 +64,9 @@ config:
 
 The settings page says it in a sentence as you choose: "Deploys when a tag like v1.2.3 is pushed, and when a release is published."
 
-Patterns: `*` matches within one part of a name (`release/*` takes `release/1.2`, not `release/1/2`), `**` across parts, `?` one character, `[0-9]` one of a set. A pattern has at most 200 characters and 8 wildcards. A tag or release deploys exactly that tag's commit, and a tag and its release are one run.
+Patterns: `*` matches within one part of a name (`release/*` takes `release/1.2`, not `release/1/2`), `**` across parts, `?` one character, `[0-9]` one of a set. A pattern has at most 200 characters and 8 wildcards. A tag or release deploys exactly that tag's commit, and a tag and its release are one run. A tag you move to another commit deploys again. When you push a branch and a tag together, each one that a trigger takes runs, one after the other; a newer push to a branch cancels the build of that branch that is still running, and no other.
 
-A push to an app deploys it **if changed**: only when its compose files, environment or images differ from what is deployed. Turn on **Deploy even when nothing changed** (`push_always_deploys`) to deploy on every push. Tags and releases always deploy.
+A push to an app deploys it **if changed**: only when its commit, its compose files, its settings (the environment among them) or the value of a secret it uses differ from what is deployed. Turn on **Deploy even when nothing changed** (`push_always_deploys`) to deploy on every push. Tags and releases always deploy.
 
 A workflow runs on pushes to the branch its address names, once its **Listen for pushes** is on.
 
@@ -84,7 +84,7 @@ config:
 ```
 
 - **Check every** (`poll_interval_s`, in seconds; the form says minutes) is how often. `0`, the default, takes Core's interval, `VIGIL_RESOURCE_POLL_INTERVAL_S` (300 seconds unless you set it). It is at least a minute and at most a day, and each check comes up to a tenth earlier or later, so many apps do not ask at once.
-- A branch head that moved (or a new branch) its **Pushes to** take, a new tag its **Tags** match, or a new release, runs exactly what a push would: the same triggers, [approvals](/security/approvals), queueing and [scans](/security/scans#policies), as whoever last saved it, and the run shows in its **Runs** like a push's. Several new tags at once deploy the newest only (by version: `v1.10.0` after `v1.9.0`).
+- A branch head that moved (or a new branch) its **Pushes to** take, a new tag its **Tags** match, or a new release, runs exactly what a push would: the same triggers, [approvals](/security/approvals), queueing and [scans](/security/scans#policies), as whoever last saved it, and the run shows in its **Runs** like a push's. Several new tags at once deploy the newest only (by version: `v1.10.0` after `v1.9.0`, and after `v1.10.0-rc.1`).
 - Nothing new: nothing runs, and nothing is written to Activity.
 - The first check after you turn it on, or after you change its repository, branch or triggers, only notes where each branch and tag is. Nothing deploys until something moves after it; to deploy what is there now, deploy it.
 - Vigil asks with git, from the server the app deploys on (a build on a build machine: Core's own host), with the same git account a deploy uses. A repository the [GitHub App](./github-app) covers is asked through GitHub's API instead, with a short-lived token for that one repository, sent in a header and never written anywhere. As for a deploy, that is only for an app or build [an admin saved last](./github-app#who-the-app-works-for): anyone else's is asked with git, without the app's token, even when an admin's app checks the same repository at the same moment. Releases are seen only through the GitHub App: git has none.
@@ -109,9 +109,9 @@ Use a webhook when your git host can reach Vigil, and checking when it cannot. B
 
 | Status | Means |
 |---|---|
-| `202` | taken; the body holds the run's id. A delivery that lands while the same work runs is queued once. For a [protected app](/security/approvals) the body holds `approval_request` instead: nothing ran, and nothing is queued; the deploy waits until someone approves it |
+| `202` | taken; the body holds the run's id (for a Bitbucket push of several branches or tags, `changes` holds the answer for each). A delivery that lands while the same work runs is queued once. For a [protected app](/security/approvals) the body holds `approval_request` instead: nothing ran, and nothing is queued; the deploy waits until someone approves it |
 | `200` | not for this resource (another branch, a tag it does not take), or its webhooks are off; nothing ran |
-| `400` | an action the type does not have ("An app webhook does deploy or refresh, not build"), a body that is not JSON, or a push made over a day ago |
+| `400` | an action the type does not have ("An app webhook does deploy or refresh, not build"), a body that is not JSON, or a push or release the git host says was made over a day ago (GitHub says when it was pushed; the others do not, and when a commit was made does not matter) |
 | `401` | the signature is wrong, the resource has no webhook secret, or there is no such resource: all three answer alike, so a caller who cannot sign learns nothing about a resource |
 | `403` | from CI, its CI switch is off; a delivery signed with Core's shared secret for a repository the resource does not use; or whoever last saved it may no longer run it (save it again to take it over) |
 | `404` | no such host or type |

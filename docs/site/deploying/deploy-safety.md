@@ -49,12 +49,14 @@ config:
 
 With **Roll back when it fails** (`rollback_on_failure`) on, a deploy that fails Verify puts the previous release back in the same run:
 
-- **An app** deploys its last good release again: the files, images and environment of the last deploy that passed. An image app goes back to the image it ran then.
+- **An app** deploys its last good release again: the files, images and environment of the last deploy that passed. Each service runs exactly the image it ran then, also when its tag (`latest`, say) has moved since.
 - **A swarm** service rolls back by itself (`failure_action: rollback`).
 
 The run stays failed (what you asked for did not happen) and says it rolled back. An [AppDeployFailed alert](/observability/alerts#alert-types) opens until the next good deploy.
 
 It is on by default.
+
+An auto update does not bring the image it was rolled back from again. The next newer image is a new update, with its own [wait](./auto-updates#auto-update).
 
 ## Rolling back by hand
 
@@ -75,6 +77,23 @@ curl -X POST https://vigil.example.com/api/v1/RollbackApp \
 ```
 
 :::
+
+### The exact images
+
+Vigil keeps the image each service of a deploy ran, by its digest, and a roll back runs those again. The run's **Images** stage names them:
+
+```txt
+▸ Images
+web: ghcr.io/acme/web:1 as it ran then, ghcr.io/acme/web@sha256:4f0c…
+```
+
+It is for that run only: your compose file keeps its tag, and the next deploy runs what the tag names then.
+
+- An image that is no longer on the server is pulled by its digest. When its registry does not have it any more either, the roll back stops before it touches a container, and says which image is gone.
+- An image that was built on the server and pushed nowhere is run again while the server still has it. After that, an app that builds its images builds it again from that release's files; for any other app the roll back stops before it touches a container and says so.
+- A deploy from before Vigil 1.1.4 has no digests, except an image app's: a roll back to it runs what its tags name now. So does one on a server whose agent is older than 1.1.4, and the run says so.
+- An app from git goes back to its commit. The branch or tag it was deployed from may be deleted.
+- Vigil never keeps a secret's value. When a compose file on the server held one, that file cannot be written again as it was, and the roll back is refused with the file's name. Nothing changes on the server.
 
 ::: info Who may roll back to what
 A release carries who saved the config it ran. Vigil rolls back to it, by hand or by itself, only when that person is Vigil itself or an admin who is not turned off, or is still the person the app runs as, is not turned off, and still holds **Attach** on its server or swarm. Someone whose access was taken away cannot have their old config come back through a rollback. A release from before Vigil kept who saved it goes back only when an admin rolls back to it by hand.

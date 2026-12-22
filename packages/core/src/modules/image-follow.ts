@@ -47,7 +47,12 @@ export async function followTag(
   try {
     const { tags, truncated } = await listTags(image, auth, { fresh: o.fresh });
     const pick = pickNewerTag(from, tags, rule, { prereleases: o.prereleases });
-    return { from, to: pick.tag, error: pick.error, truncated: truncated || undefined };
+    // a list cut short holds no newer tag as far as it goes: that is not "none"
+    const cut =
+      truncated && !pick.tag && !pick.error
+        ? `${ref.domain} lists more tags of ${ref.repository} than Vigil reads (${tags.length}): a newer one may be past them`
+        : undefined;
+    return { from, to: pick.tag, error: pick.error ?? cut, truncated: truncated || undefined };
   } catch (e) {
     return { from, error: (e as Error).message };
   }

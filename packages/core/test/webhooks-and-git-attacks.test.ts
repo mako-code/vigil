@@ -306,7 +306,7 @@ test("a resource's own webhook takes a signed body once, whatever its id or path
     });
     assert.equal(oldTag.status, 400, JSON.stringify(oldTag.json));
     assert.match(oldTag.json.error, /over a day ago/);
-    // GitLab: the newest commit's time
+    // GitLab says no time of the push: a commit made days ago and pushed now runs
     const gl = JSON.stringify({
       object_kind: 'push',
       ref: 'refs/heads/main',
@@ -319,7 +319,7 @@ test("a resource's own webhook takes a signed body once, whatever its id or path
       headers: { 'content-type': 'application/json', 'x-gitlab-event': 'Push Hook', 'x-gitlab-token': SECRET },
       body: gl,
     });
-    assert.equal(gitlab.status, 400, await gitlab.text());
+    assert.equal(gitlab.status, 202, await gitlab.text());
     // a push made now of an older commit runs: pushed_at decides
     const now = await deliver(path, SECRET, 'push', {
       ref: 'refs/heads/main',

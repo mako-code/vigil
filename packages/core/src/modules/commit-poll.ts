@@ -21,7 +21,7 @@
  * version order), as several releases do.
  */
 import type { DeployOn, PollState, Resource } from '@vigil/shared';
-import { effectiveTriggers, pollEvery, refMatches } from '@vigil/shared';
+import { compareGitTags, effectiveTriggers, pollEvery, refMatches } from '@vigil/shared';
 import type { Coded } from '@vigil/shared/i18n/core';
 import { execute } from '../api.ts';
 import { agent, coreHostServer, isConnected } from '../agents.ts';
@@ -33,7 +33,7 @@ import { gitSource, withheldNote } from '../secrets.ts';
 import { HttpError } from '../users.ts';
 import { scrub } from '../updates.ts';
 import { POLL_PARENT, POLL_PROVIDER, runHook, setPollState, type GitEvent, type HookOutcome, type Hookable } from '../webhooks.ts';
-import { appPollRefs, appPolls, appPushTakers, appReadsFor, appTakesPushes, reportPolledRun, type PolledRelease } from './github-app.ts';
+import { appPollRefs, appPolls, appPushTakers, appReadsFor, appTakesPushes, reportRun, type PolledRelease } from './github-app.ts';
 import { appServerId, serverOf } from './apps.ts';
 import { setUpByAdmin } from './build-machines.ts';
 import { knownGitHosts } from './github.ts';
@@ -74,9 +74,6 @@ export interface Moved {
 }
 
 const pick = (m: Record<string, string>, ok: (name: string) => boolean) => Object.fromEntries(Object.entries(m).filter(([n]) => ok(n)));
-/** version order, so v1.10.0 comes after v1.9.0 */
-const byVersion = (a: string, b: string) => a.localeCompare(b, 'en', { numeric: true });
-
 /**
  * What moved between two checks, under a resource's triggers (`effectiveTriggers`), and what to keep for the next.
  * With nothing kept yet (the first check) nothing moved: it notes where things are. A branch its push patterns take
@@ -99,7 +96,7 @@ export function changesOf(before: Seen | undefined, now: Refs, t: DeployOn, bran
   for (const n of names) if (before.heads[n] !== heads[n]) moved.push({ kind: 'push', ref: n, commit: heads[n] });
   const newTags = Object.keys(tags)
     .filter((n) => before.tags[n] !== tags[n])
-    .sort(byVersion);
+    .sort(compareGitTags);
   const tag = newTags[newTags.length - 1];
   if (tag) moved.push({ kind: 'tag', ref: tag, commit: tags[tag] });
   if (t.releases && now.releases) {
@@ -326,7 +323,19 @@ async function checkOne(r: Pollable, cache = new Map<string, Promise<Read>>()): 
       event: ev.kind === 'push' ? 'push' : ev.kind === 'tag' ? 'tag push' : 'release',
       via,
     };
-    const out = runHook(SLUG[fresh.type], fresh as unknown as Hookable, ACTION[fresh.type], g, {}, { parent: POLL_PARENT });
+    const out = runHook(
+      SLUG[fresh.type],
+      fresh as unknown as Hookable,
+      ACTION[fresh.type],
+      g,
+      {},
+      {
+        parent: POLL_PARENT,
+        ...(via === 'github-app' && read.repo && read.installation && ev.commit
+          ? { report: { installation: read.installation, repo: read.repo, sha: ev.commit } }
+          : {}),
+      },
+    );
     outcomes.push({ ev, out });
     if (out.status === 202) found = true;
     // refused before anything started: its ref stays where it was, for the next check to try again
@@ -339,8 +348,8 @@ async function checkOne(r: Pollable, cache = new Map<string, Promise<Read>>()): 
       } else keep.releases = keep.releases.filter((id) => !read.refs.releases?.some((x) => x.id === id && x.tag === ev.ref));
     }
     // the app's push marks its commit with how its run went, as a delivery's does
-    if (via === 'github-app' && out.started && read.repo && read.installation && ev.commit)
-      reportPolledRun(read.installation, read.repo, ev.commit, fresh as unknown as Hookable, SLUG[fresh.type], out.started);
+    if (via === 'github-app' && read.repo && read.installation && ev.commit)
+      reportRun({ installation: read.installation, repo: read.repo, sha: ev.commit }, fresh as unknown as Hookable, SLUG[fresh.type], out);
   }
   const refused = outcomes.find((o) => o.out.status >= 400 && o.out.status !== 409);
   const now = Date.now();
@@ -529,7 +538,7 @@ export function registerCommitPoll() {
       const where = [
         ...Object.entries(o.heads).map(([n, h]) => `${n} at ${h.slice(0, 7)}`),
         ...Object.entries(o.tags)
-          .sort(([a], [b]) => byVersion(b, a))
+          .sort(([a], [b]) => compareGitTags(b, a))
           .slice(0, 5)
           .map(([n, h]) => `tag ${n} at ${h.slice(0, 7)}`),
       ];
