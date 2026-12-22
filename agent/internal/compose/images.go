@@ -62,16 +62,16 @@ func imageID(ctx context.Context, ref string) string {
 var imageDenied = regexp.MustCompile(`(?i)access denied|unauthorized|may require`)
 
 type configService struct {
-	Image     string          `json:"image"`
-	Build     json.RawMessage `json:"build"`
-	DependsOn json.RawMessage `json:"depends_on"`
+	Image string          `json:"image"`
+	Build json.RawMessage `json:"build"`
 }
 
 // made is whether the files build the service's image.
 func (s configService) made() bool { return len(s.Build) > 0 && string(s.Build) != "null" }
 
 // configOf is the services of these files as this deploy reads them: `docker stack deploy` fills in from the agent's
-// environment alone, never from an env file.
+// environment alone, never from an env file. Services that are named are read as `up` starts them, with those they
+// depend on, whatever their profiles; one the files do not have is an error.
 func configOf(ctx context.Context, s DeploySpec, run Spec, env map[string]string) (map[string]configService, error) {
 	var l proc.Log
 	if s.Swarm {
@@ -87,7 +87,7 @@ func configOf(ctx context.Context, s DeploySpec, run Spec, env map[string]string
 	} else {
 		// read, never shown: a secret's value in an image's name stays what it is, or no image has that name
 		run.Redact = nil
-		l = Run(run, []string{"config", "--format", "json"}, "Config", Ctx{Ctx: ctx}, env, nil)
+		l = Run(run, append([]string{"config", "--format", "json"}, s.Services...), "Config", Ctx{Ctx: ctx}, env, nil)
 	}
 	if !l.Success {
 		return nil, errors.New("The compose files do not read: " + text.Redact(strings.TrimSpace(l.Stderr), s.Redact))
@@ -97,6 +97,13 @@ func configOf(ctx context.Context, s DeploySpec, run Spec, env map[string]string
 	}
 	if err := json.Unmarshal([]byte(l.Stdout), &cfg); err != nil {
 		return nil, err
+	}
+	if !s.Swarm {
+		for _, name := range s.Services {
+			if _, ok := cfg.Services[name]; !ok {
+				return nil, fmt.Errorf("The compose files have no service %s", name)
+			}
+		}
 	}
 	return cfg.Services, nil
 }
@@ -217,31 +224,22 @@ func toRun(ctx context.Context, s DeploySpec, run Spec, env map[string]string, _
 	if err != nil {
 		return nil, err
 	}
-	want := map[string]bool{}
-	var add func(name string)
-	add = func(name string) {
-		svc, ok := cfg[name]
-		if !ok || want[name] {
-			return
+	// a word of the extra arguments may name a service too, one behind a profile as well: `up` starts it
+	for _, a := range s.ExtraArgs {
+		if _, err := NameArg(a, "a service name"); s.Swarm || err != nil {
+			continue
 		}
-		want[name] = true
-		var deps map[string]any
-		if json.Unmarshal(svc.DependsOn, &deps) == nil {
-			for d := range deps {
-				add(d)
+		one := s
+		one.Services = []string{a}
+		if more, err := configOf(ctx, one, run, env); err == nil {
+			for name, svc := range more {
+				cfg[name] = svc
 			}
+			s.Services = append(append([]string{}, s.Services...), a)
 		}
 	}
-	if len(s.Services) == 0 {
-		for name := range cfg {
-			add(name)
-		}
-	}
-	for _, name := range s.Services {
-		add(name)
-	}
-	names := make([]string, 0, len(want))
-	for name := range want {
+	names := make([]string, 0, len(cfg))
+	for name := range cfg {
 		names = append(names, name)
 	}
 	sort.Strings(names)

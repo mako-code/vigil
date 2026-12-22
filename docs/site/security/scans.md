@@ -71,7 +71,7 @@ An ignore line is an id, then `exp:YYYY-MM-DD` to count it again after that day;
 - applying a **newer tag** by hand (`DeployApp` with `follow`);
 - with **All deploys** on, every deploy, including a roll back you ask for and one a [CI webhook](/deploying/webhooks) starts with a new image. A CI deploy that is held up leaves the app's image as it was; Deploy anyway runs the image the CI sent and saves it then.
 
-What is scanned is what the deploy is about to start, with your latest edits, its environment and the services it depends on. Some images are only known once the app's files are on the server: one the deploy builds, or one a **Command before deploy** or a wrapper names. Those are scanned then, before any container is stopped or started. This needs an agent of 1.1.4 or later; with an older one the run says that such an image was not scanned.
+What is scanned is what the deploy is about to start, with your latest edits, its environment and the services it depends on. A service behind a compose profile counts when the deploy names it. Some images are only known once the app's files are on the server: one the deploy builds, or one a **Command before deploy** or a wrapper names. Those are scanned then, before any container is stopped or started. This needs an agent of 1.1.4 or later; with an older one the run says that such an image was not scanned.
 
 When a deploy fails and Vigil puts the last good release back in the same run, that is never held up. An image that cannot be scanned is held up the same way as one that breaks the policy.
 

@@ -1410,7 +1410,7 @@ async function deploy(
   await refreshContainers(server.id);
   // a swarm app's services are read again at the next poll
   if (s.config.swarm_id) await refreshSwarmApp(getResource('App', s.id)).catch(() => {});
-  if (!ok && verifyFailed(r.logs)) await afterFailedVerify(s, ctx, r.logs, !!extra.noAutoRollback);
+  if (!ok && verifyFailed(r.logs)) await afterFailedVerify(s, ctx, r.logs, !!extra.noAutoRollback, services);
   return { commit_hash: r.hash, ...(held_up ? { held: true } : {}) };
 }
 const noteLog = (stage: string, text: string, success = true): Log => ({
@@ -1438,7 +1438,13 @@ function refuseHidden(files: FileContents[]) {
  * Verify failed. A swarm that rolled its services back itself is said to have; otherwise, with rollback on and an
  * earlier good deploy in the history, that release is deployed again in the same Update (which stays failed).
  */
-async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: string; command: string }[], nested: boolean) {
+async function afterFailedVerify(
+  s: App,
+  ctx: ExecuteContext,
+  logs: { stage: string; command: string }[],
+  nested: boolean,
+  services?: string[],
+) {
   const say = (stdout: string, success = true) =>
     ctx.update.push({
       stage: 'Roll back',
@@ -1476,7 +1482,10 @@ async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: str
   say(`Verify failed, so ${to} is deployed again.`);
   const mark = ctx.update.mark();
   try {
-    await rollbackTo(getResource('App', s.id), d, ctx, { nested: true });
+    // one behind a compose profile is put back by its name beside the others: `up` starts it no other way
+    const all = (d.services ?? []).map((x) => x.service_name);
+    const behind = (services ?? []).filter((x) => d.ran?.[x] && !all.includes(x));
+    await rollbackTo(getResource('App', s.id), d, ctx, { nested: true, services: behind.length ? [...all, ...behind] : undefined });
   } catch (e) {
     say(`The roll back did not run: ${(e as Error).message}`, false);
   }
@@ -1496,7 +1505,7 @@ async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: str
 }
 
 /** Deploy the files, environment and commit (or tag) a history entry kept. */
-async function rollbackTo(s: App, d: AppHistory, ctx: ExecuteContext, o: { nested?: boolean; gate?: Gate } = {}) {
+async function rollbackTo(s: App, d: AppHistory, ctx: ExecuteContext, o: { nested?: boolean; gate?: Gate; services?: string[] } = {}) {
   const pins = pinsOf(d);
   // what it leaves: an auto update must not bring the same image again a few minutes later
   const left = { ...s.info.rolled_back_from };
@@ -1508,7 +1517,7 @@ async function rollbackTo(s: App, d: AppHistory, ctx: ExecuteContext, o: { neste
     for (const [name, x] of Object.entries(await ranImages(s)))
       if (x.digest && !pins[name]?.image?.endsWith(x.digest)) left[name] = x.digest;
   updateInfo('App', s.id, { rolled_back_from: Object.keys(left).length ? left : undefined });
-  return deploy(asItWas(s, d), ctx, undefined, {
+  return deploy(asItWas(s, d), ctx, o.services, {
     rollback: {
       files: d.files,
       environment: d.environment,

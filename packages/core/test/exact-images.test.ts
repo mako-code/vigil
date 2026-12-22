@@ -491,6 +491,44 @@ test('a tag list longer than Vigil reads is not "no newer tag"', async () => {
   assert.match((await info(id)).tag_errors.app, /more tags of exi\/long than Vigil reads/);
 });
 
+/** an app whose every deploy is scanned */
+const strict = { scan_policy_own: true, scan_block_severity: 'CRITICAL', scan_every_deploy: true };
+
+test('a service behind a profile is scanned before it starts, however it is named', { timeout: 180_000 }, async () => {
+  image(`${P}clean:1`);
+  image(`${P}jobs:1`, GOOD, true);
+  const compose = `services:\n${service('web', `${P}clean:1`)}${service('jobs', `${P}jobs:1`, '    profiles: [ops]\n')}`;
+  const id = await app('ops', { source: 'vigil', compose, pull: false, ...strict });
+  ok(await v.run('DeployApp', { app: id }));
+  const u = await v.run('DeployApp', { app: id, services: ['jobs'] });
+  assert.equal(u.success, false, v.logsOf(u));
+  assert.match(v.logsOf(u), /jobs:1 has 1 critical/);
+  assert.equal(runs('ops-jobs-1'), '');
+  // named in the extra arguments instead
+  await v.write('UpdateApp', { app: id, config: { up_args: ['jobs'] } });
+  const extra = await v.run('DeployApp', { app: id });
+  assert.equal(extra.success, false, v.logsOf(extra));
+  assert.equal(runs('ops-jobs-1'), '');
+});
+
+test('one service behind a profile is rolled back to the image it ran', { timeout: 180_000 }, async () => {
+  const at = `${PUB}/exi/prof:latest`;
+  const good = pushed(at);
+  const web = `${PUB}/exi/profweb:1`;
+  pushed(web);
+  const id = await app('prof', {
+    source: 'vigil',
+    compose: `services:\n${service('web', web)}${service('jobs', at, '    profiles: [ops]\n')}`,
+  });
+  ok(await v.run('DeployApp', { app: id }));
+  ok(await v.run('DeployApp', { app: id, services: ['jobs'] }));
+  pushed(at, 'exit 3');
+  const failed = await v.run('DeployApp', { app: id, services: ['jobs'] });
+  assert.equal(failed.success, false);
+  assert.equal(JSON.parse(failed.other_data).rolled_back.ok, true, v.logsOf(failed));
+  assert.equal(runs('prof-jobs-1'), `running ${good}`);
+});
+
 test('on a swarm too, a roll back runs the images that ran', { timeout: 300_000 }, async (t) => {
   if (!ensureSwarmManager()) return t.skip('dind is not a swarm manager');
   const swarm = await v.write('CreateSwarm', { name: `${P}swarm`, config: { server_ids: ['local'] } });

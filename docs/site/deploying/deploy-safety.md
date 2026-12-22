@@ -91,6 +91,7 @@ web: ghcr.io/acme/web:1 as it ran then, ghcr.io/acme/web@sha256:4f0c…
 
 It is for that run only: your compose file keeps its tag, and the next deploy runs what the tag names then.
 
+- When you deploy only a service that is behind a compose profile and it fails, that service is put back with the others.
 - An image that is no longer on the server is pulled by its digest. When its registry does not have it any more either, the roll back stops before it touches a container, and says which image is gone.
 - An image that was built on the server and pushed nowhere is run again while the server still has it. After that, an app that builds its images builds it again from that release's files; for any other app the roll back stops before it touches a container and says so.
 - A deploy from before Vigil 1.1.4 has no digests, except an image app's: a roll back to it runs what its tags name now. So does one on a server whose agent is older than 1.1.4, and the run says so.
