@@ -9,6 +9,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Document } from 'yaml';
 import {
+  editJsonDocument,
   editYamlDocument,
   editYamlDocuments,
   EditRefused,
@@ -527,4 +528,15 @@ test('commit-back: random edits of steps, maps and lists in files people wrote r
     const said = values(out).map((d) => ({ ...d, config: d.config ?? {} }));
     assert.deepEqual(said, [docs[0], next[1], next[2]], `${text}\n=====\n${out}`);
   }
+});
+
+test('commit-back: a .json file stays JSON, its keys in their order and its indentation kept', () => {
+  const file = '{\n    "name": "shop",\n    "kind": "App",\n    "config": { "server": "web-1", "links": ["http://a"] }\n}\n';
+  const want = app({ server: 'web-1', links: ['http://a', 'http://b'], compose: 'services:\n  a: {}\n' });
+  const out = editJsonDocument(file, { index: 0, want });
+  assert.deepEqual(JSON.parse(out), want);
+  assert.match(out, /^\{\n {4}"name": "shop",\n {4}"kind": "App",\n/);
+  assert.equal(editJsonDocument(out, { index: 0, want }), out);
+  // as YAML edits it, it would not be
+  assert.throws(() => JSON.parse(editYamlDocument(file, 0, want)));
 });
