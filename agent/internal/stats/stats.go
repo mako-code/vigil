@@ -182,7 +182,8 @@ func hostDisks(s Settings, self string) (out []Disk, unseen []string) {
 		}
 		ignored := false
 		for _, i := range s.IgnoreMounts {
-			ignored = ignored || inside(m.at, i)
+			// `/` is the root's disk alone, not every disk below it
+			ignored = ignored || m.at == i || strings.HasPrefix(m.at, i+"/")
 		}
 		if ignored || skipSys.MatchString(m.at) || skipFiles.MatchString(m.at) {
 			continue
