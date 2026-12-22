@@ -66,6 +66,7 @@ Every secret the database keeps is sealed with AES-256-GCM. The **vault key** is
 | Directory sign-in | the bind password |
 | Volume backups | the access key and secret of an S3 destination |
 | Audit log forwarding | each destination's secret |
+| Approval requests | what a waiting change or run was asked with; a change's goes when its request is decided |
 
 Not sealed: plain values (by your choice), configs' other fields (a password typed straight into a compose file instead of `${{ secrets.NAME }}` is part of the config, as typed: [leak scanning](./leak-scanning) points it out), Activity and alerts (secrets in them are hidden when they are written), and password, API-key, SCIM-token and recovery-code hashes.
 

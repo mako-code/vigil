@@ -16,6 +16,8 @@
  *
  * Core opens them itself (no unlock step), each time one is needed: no opened value is kept in this process.
  *
+ * What an approval request keeps to be carried out is sealed the same way where it is written (approvals.ts).
+ *
  * The values of Vigil's own secret manager are not here: secret-store.ts seals each under its environment's data key.
  */
 import { randomBytes } from 'node:crypto';

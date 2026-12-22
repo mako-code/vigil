@@ -69,6 +69,7 @@ import {
   type ApiContext,
   type GateVerdict,
 } from './api.ts';
+import { openValue, sealValue, type Reseal } from './at-rest.ts';
 import { audit, type AuditInput } from './audit.ts';
 import { bus } from './bus.ts';
 import { currentVia } from './call-origin.ts';
@@ -92,6 +93,7 @@ import {
 import { getUpdate } from './updates.ts';
 import { asSeenFrom, CI_KEY_PREFIX, getUser, HttpError, storedData, SYSTEM_USER, userForCiKey, userForKey } from './users.ts';
 import { ciRuleMakers } from './ci-trust.ts';
+import { isSealedStored } from './vault.ts';
 import { log } from './log.ts';
 
 /** An hour and a minute, as this Core counts them: a test may make them shorter, nothing makes them longer. */
@@ -394,6 +396,43 @@ interface Preview {
   file?: { path: string; before: string; after: string };
 }
 const NO_PAYLOAD: Payload = { params: {}, run_as: { user_id: '' } };
+/**
+ * A payload is kept sealed with the vault key, as the config it would change is: a config change's params hold what
+ * was typed (a webhook secret). It goes when its request ends; only a run's stays, sealed, since the request's page
+ * goes on showing what was asked to run.
+ */
+const payloadPurpose = (id: string) => `approval:${id}:payload`;
+const sealPayload = (id: string, p: Payload) => sealValue(JSON.stringify(p), payloadPurpose(id));
+function payloadOf(r: Pick<RequestRow, 'id' | 'payload'>): Payload {
+  if (r.payload === '{}') return NO_PAYLOAD;
+  try {
+    return json<Payload>(openValue(r.payload, payloadPurpose(r.id)), NO_PAYLOAD);
+  } catch {
+    // sealed with a key this Core does not have: nobody to carry it out as, so it is asked for again
+    return NO_PAYLOAD;
+  }
+}
+const dropPayload = (id: string) => void core.db.run("UPDATE approval_requests SET payload = '{}' WHERE id = ?", id);
+/** Rotating the vault key (modules/vault-rotate.ts): every payload sealed again, in the caller's transaction. */
+export function resealApprovals(re: Reseal) {
+  for (const r of core.db.all<{ id: string; payload: string }>("SELECT id, payload FROM approval_requests WHERE payload != '{}'")) {
+    const next = re(r.payload, payloadPurpose(r.id));
+    if (next !== r.payload) core.db.run('UPDATE approval_requests SET payload = ? WHERE id = ?', next, r.id);
+  }
+}
+/** At start: payloads Vigil 1.1.4 and older kept as typed are sealed, or go where the request has ended. */
+function sealOldPayloads() {
+  const rows = core.db
+    .all<RequestRow>("SELECT * FROM approval_requests WHERE payload != '{}'")
+    .filter((r) => !isSealedStored(r.payload) || (r.status !== 'pending' && !isExecution(r.operation)));
+  if (!rows.length) return;
+  core.db.tx(() => {
+    for (const r of rows)
+      if (r.status !== 'pending' && !isExecution(r.operation)) dropPayload(r.id);
+      else core.db.run('UPDATE approval_requests SET payload = ? WHERE id = ?', sealValue(r.payload, payloadPurpose(r.id)), r.id);
+  });
+  core.db.checkpoint();
+}
 
 const rowOf = (id: string) => core.db.get<RequestRow>('SELECT * FROM approval_requests WHERE id = ?', id);
 const pendingOn = (t: { type: string; id: string }) =>
@@ -595,7 +634,7 @@ export function requestDetail(id: string, user: User): ApprovalRequestDetail {
   return {
     ...out,
     // a config change's params are its config, shown as the two declarations (secrets masked) and never raw
-    ...(isExecution(r.operation) ? { params: shownParams(json<Payload>(r.payload, NO_PAYLOAD).params) } : {}),
+    ...(isExecution(r.operation) ? { params: shownParams(payloadOf(r).params) } : {}),
     before: r.kind === 'config' ? (pre.before ?? '') : (against?.config ?? ''),
     after: asked,
     ...(now && now !== (r.kind === 'config' ? pre.before : asked) ? { current: now } : {}),
@@ -651,6 +690,7 @@ function close(r: RequestRow, status: Exclude<ApprovalStatus, 'pending' | 'appro
     r.id,
   ).changes as number;
   if (!done) return;
+  if (!isExecution(r.operation)) dropPayload(r.id);
   if (r.change_id) {
     try {
       // the secret manager knows two ways a waiting change ends: turned down, or taken back
@@ -767,7 +807,7 @@ function createAppRequest(a: Asked): RequestRow {
     // a CI job that asks again (a retry, a re-run of the job, the next poll) is the same run asking for the
     // same thing: its sealed boxes differ every time they are made, so they are left out of what is compared. The
     // request there is keeps the boxes it was made with.
-    const was = ci?.run_id ? json<Payload>(p.payload, NO_PAYLOAD).ci : undefined;
+    const was = ci?.run_id ? payloadOf(p).ci : undefined;
     if (
       was &&
       was.run_id === ci!.run_id &&
@@ -818,7 +858,7 @@ function createAppRequest(a: Asked): RequestRow {
     JSON.stringify(tracedTo(user, r, a.origin, a.people)),
     now,
     expiresAt(a.policy.expires_hours, now),
-    JSON.stringify(payload),
+    sealPayload(id, payload),
     paramsDigest(salt, name, run),
     salt,
     configDigest(salt, r),
@@ -1018,6 +1058,7 @@ export async function decide(id: string, user: User, decision: 'approve' | 'reje
     }
     throw e;
   }
+  if (!isExecution(r.operation)) dropPayload(id);
   audit({
     action: 'approval.approved',
     actor: user,
@@ -1040,7 +1081,7 @@ export async function decide(id: string, user: User, decision: 'approve' | 'reje
 
 /** Start an approved run as whoever asked. Throws (and the approval is undone) when it cannot start now. */
 function startApproved(r: RequestRow, by: ApprovalDecision[]): string {
-  const p = json<Payload>(r.payload, NO_PAYLOAD);
+  const p = payloadOf(r);
   const runner = runnerOf(p);
   if (!runner) throw new HttpError(409, { code: 'err.approvals.requesterGone' });
   starting.add(r.id);
@@ -1064,7 +1105,7 @@ function startApproved(r: RequestRow, by: ApprovalDecision[]): string {
 
 /** Make an approved change (a config save, a rename, a file, a delete) as whoever asked, through the call it stands for. */
 async function writeApproved(r: RequestRow) {
-  const p = json<Payload>(r.payload, NO_PAYLOAD);
+  const p = payloadOf(r);
   const runner = runnerOf(p);
   if (!runner) throw new HttpError(409, { code: 'err.approvals.requesterGone' });
   starting.add(r.id);
@@ -1097,7 +1138,7 @@ export function withdraw(id: string, user: User): ApprovalRequest {
 /** Everything a person asked for and that still waits is withdrawn (their account was turned off). */
 export function withdrawRequestsOf(user_id: string, actor: AuditInput['actor']): number {
   // a secret change's request stores no payload ('{}'): only a run's request names who it runs as
-  const runsAs = (r: RequestRow) => json<Partial<Payload>>(r.payload, NO_PAYLOAD).run_as?.user_id;
+  const runsAs = (r: RequestRow) => payloadOf(r).run_as?.user_id;
   const rows = core.db
     .all<RequestRow>("SELECT * FROM approval_requests WHERE status = 'pending'")
     .filter((r) => r.requested_by === user_id || runsAs(r) === user_id);
@@ -1452,7 +1493,7 @@ export function holdProtection(
     JSON.stringify([...traced]),
     now,
     expiresAt(was.expires_hours, now),
-    JSON.stringify(payload),
+    sealPayload(id, payload),
     paramsDigest(salt, operation, params),
     salt,
     standingDigest(salt, was),
@@ -1623,6 +1664,7 @@ export function noteBypass(
 let timer: ReturnType<typeof setInterval> | undefined;
 /** Start listeners and expiry checks once at boot. */
 export function startApprovals() {
+  sealOldPayloads();
   bus.on((e) => {
     if (e.type === 'run' && e.run.status === 'Complete') noteDeployEnded(e.run.id, e.run.success);
     // a deleted app takes its policy, its requests and its last deploy's record with it
