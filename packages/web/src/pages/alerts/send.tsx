@@ -20,7 +20,8 @@ import { Input } from '@/etro/ui/input';
 import { Textarea } from '@/etro/ui/textarea';
 import { SegmentedControl, SegmentedControlItem } from '@/etro/ui/segmented-control';
 import { MegaphoneIcon } from '@/etro/ui/icons';
-import { useList } from '../../lib/store';
+import { seesAll } from '../../lib/may-make';
+import { useList, useUser } from '../../lib/store';
 import { ExecButton } from '../../components/run';
 import { t } from '../../i18n';
 
@@ -36,13 +37,10 @@ type Draft = {
 
 const EMPTY: Draft = { open: false, level: 'Warning', message: '', details: '', picked: null };
 
+const operable = (c: Channel) => c.permission_level === 'Operate' || c.permission_level === 'Manage';
+
 function matches(c: Channel, level: SeverityLevel) {
-  return (
-    !c.template &&
-    c.info.enabled &&
-    (c.permission_level === 'Operate' || c.permission_level === 'Manage') &&
-    matchesAlertFilters(c.info, 'Custom', level)
-  );
+  return !c.template && c.info.enabled && operable(c) && matchesAlertFilters(c.info, 'Custom', level);
 }
 
 export function SendAlertButton() {
@@ -50,6 +48,7 @@ export function SendAlertButton() {
   const { open, level, message, details, picked } = draft;
   const change = (patch: Partial<Draft>) => setDraft((current) => ({ ...current, ...patch }));
   const channels = useList('NotificationChannel');
+  const sees = seesAll(useUser());
   const choices = useMemo(() => channels.filter((c) => matches(c, level)), [channels, level]);
   const selected = useMemo(() => picked && new Set(picked), [picked]);
   const { active, paused, ids, recipients } = useMemo(() => {
@@ -66,6 +65,8 @@ export function SendAlertButton() {
     : paused
       ? t('alerts.onlyInHistory')
       : none;
+  // someone who may send through no channel is not offered it; an admin learns in the dialog that there is none
+  if (!sees && !open && !channels.some((c) => !c.template && operable(c))) return null;
   return (
     <Dialog open={open} onOpenChange={(open) => change({ open })}>
       <DialogTrigger render={<Button variant="outline" />}>

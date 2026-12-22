@@ -10,7 +10,8 @@ import { read, type ReadResult } from '../../lib/api';
 import { useRead } from '../../lib/reads';
 import { onLiveRefresh } from '../../lib/live';
 import { FaultNotice } from '../../components/FaultNotice';
-import { useList } from '../../lib/store';
+import { mayCreate, useList, useUser } from '../../lib/store';
+import { seesAll } from '../../lib/may-make';
 import { A, setQuery } from '../../lib/router';
 import { hrefOf } from '../../lib/paths';
 import { TYPE_ICON } from '../../lib/icons';
@@ -86,6 +87,8 @@ function TwoWeeks({ bins, bounds }: { bins: number[]; bounds: number[] }) {
 /** where alerts go: each channel with what it takes; all of them on the Channels tab */
 export function WhereAlertsGo() {
   const channels = useList('NotificationChannel').filter((a) => !a.template);
+  const user = useUser();
+  const may = mayCreate('NotificationChannel');
   const takes = (a: any) => {
     const it = (a.info.alert_types ?? []) as string[];
     return !it.length ? t('alerts.allAlertTypes') : t('alerts.tOfAlertV', { n: it.length, custom: it.includes('Custom') ? 'yes' : 'no' });
@@ -93,7 +96,13 @@ export function WhereAlertsGo() {
   return (
     <Section
       title={t('alerts.whereAlertsGo')}
-      description={channels.length ? t('count.alerter', { n: channels.length }) : t('alerts.nowhereYet')}
+      description={
+        channels.length
+          ? t('count.alerter', { n: channels.length })
+          : seesAll(user)
+            ? t('alerts.nowhereYet')
+            : t('alerts.noChannelYouMaySee')
+      }
       actions={
         <A
           href="/alerts?tab=channels"
@@ -123,7 +132,7 @@ export function WhereAlertsGo() {
             />
           ))}
         </div>
-      ) : (
+      ) : !may ? null : (
         <SideRow
           href="/alerts/channels/new"
           lead={<RowTile icon={TYPE_ICON.NotificationChannel} />}

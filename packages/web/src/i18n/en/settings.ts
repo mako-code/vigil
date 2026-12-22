@@ -566,7 +566,6 @@ export default {
   'settings.ncNoChangesYet': "No changes yet",
   'settings.ncNoneYet': "Add a notification channel",
   'settings.ncNoneYetLine': "Alerts show in Vigil only until a channel sends them where your team already looks.",
-  'settings.ncNoneYetReader': "No notification channel yet. An admin adds them here.",
   'settings.ncOnOfAll': "{on} of {n} on",
   'settings.never': "Never",
   'settings.neverUsed': "never used",

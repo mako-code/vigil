@@ -20,7 +20,7 @@ Open a row in **Open** or **History** to see **Deliveries**. Each attempt shows 
 
 Use **Copy alert link** in an expanded row to share the exact record. The link opens that alert even after it moves off the first page. Readers need permission to view the alert. **Earlier alerts** links to preceding alerts on the same resource in the loaded list.
 
-Use **Send an alert** to write a [custom alert](#your-own-alerts). Choose a level and enter a message. The dialog shows how many channels will receive it. By default Vigil uses every matching channel you can operate.
+Use **Send an alert** to write a [custom alert](#your-own-alerts). Choose a level and enter a message. The dialog shows how many channels will receive it. By default Vigil uses every matching channel you can operate. If you can operate none, the button is not there.
 
 To limit the audience, select **Choose channels** and pick one or more names. Changing the level removes picks that no longer match. If none remain, choose another channel or select **Use all matching**. Channels in maintenance are skipped. When all the selected channels are in maintenance, **Record alert** saves a history entry without notifying anyone.
 
@@ -104,7 +104,7 @@ Set `record_only` to `true` to save the alert in history without sending it. The
 
 ## Notification channels {#notification-channels}
 
-The **Channels** tab of **Alerts** lists your notification channels: whether each is on, its sends of the last 24 hours, which alerts it takes and its last send (in red when it failed). Under the list are the latest sends, which kinds of alert go where (and the kinds nothing takes), and the latest changes to channels. A row opens the channel's page, under Alerts (`/alerts/channels/<id>`).
+The **Channels** tab of **Alerts** lists your notification channels: whether each is on, its sends of the last 24 hours, which alerts it takes and its last send (in red when it failed). Under the list are the latest sends, which kinds of alert go where (and the kinds nothing takes), and the latest changes to channels. You see the channels you have access to; without any, the page says **No channel you may see**, and alerts may still go to others. A row opens the channel's page, under Alerts (`/alerts/channels/<id>`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../public/shots/channels-dark.jpg">

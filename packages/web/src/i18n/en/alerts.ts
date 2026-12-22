@@ -1,5 +1,7 @@
 /** alerts: English, the source (scripts/i18n/extract.mjs adds keys; edit the words freely, keep the keys). */
 export default {
+  'alerts.noChannelYouMaySee': "No channel you may see",
+  'alerts.noChannelYouMaySeeLine': "Alerts may still go to channels you have no access to. An admin gives you access to one, or adds one here.",
   'alerts.noPeriod': "The 14-day report is unavailable.",
   'alerts.allInPeriod': "All alerts opened in the last 14 days, regardless of filters",
   'alerts.aBarADayToday': "One bar per day, today on the right. Busiest day:",

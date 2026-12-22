@@ -2,6 +2,8 @@
 import type en from '../en/alerts';
 
 export default {
+  'alerts.noChannelYouMaySee': "Kein Kanal, den du sehen darfst",
+  'alerts.noChannelYouMaySeeLine': "Alerts können trotzdem an Kanäle gehen, auf die du keinen Zugriff hast. Ein Admin gibt dir Zugriff oder legt hier einen Kanal an.",
   'alerts.noPeriod': "Der Bericht für die letzten 14 Tage ist nicht verfügbar.",
   'alerts.allInPeriod': "Alle Alerts der letzten 14 Tage, unabhängig von Filtern",
   'alerts.aBarADayToday': "Ein Balken pro Tag, rechts heute. Höchstwert:",

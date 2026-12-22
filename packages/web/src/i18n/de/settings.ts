@@ -568,7 +568,6 @@ export default {
   'settings.ncNoChangesYet': "Noch keine Änderungen",
   'settings.ncNoneYet': "Benachrichtigungskanal hinzufügen",
   'settings.ncNoneYetLine': "Alerts erscheinen nur in Vigil, bis ein Kanal sie dorthin schickt, wo dein Team ohnehin schaut.",
-  'settings.ncNoneYetReader': "Noch kein Benachrichtigungskanal. Ein Admin kann Kanäle hier hinzufügen.",
   'settings.ncOnOfAll': "{on} von {n} eingeschaltet",
   'settings.never': "Nie",
   'settings.neverUsed': "nie genutzt",
