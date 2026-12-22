@@ -238,6 +238,7 @@ export const CORE_EN = {
   'err.approvals.notYours': "Only whoever asked for a request, or an admin, can withdraw it",
   'err.approvals.onlyApproverGroup': "{name} is the only group that approves for {kind, select, app {the app {target}} other {the secret environment {target}}}. Choose another group in its approval policy first, then delete it.",
   'err.approvals.protectionWaits': "Weakening the protection of {name} waits for approval: someone else decides it under the policy as it is now (request {id})",
+  'err.approvals.payloadLost': "What this request asked for was sealed with a vault key this Core no longer has, so it is closed: ask for it again",
   'err.approvals.requesterGone': "Whoever asked for this can no longer do it",
   'err.approvals.requiredRange': "Between 1 and {max} approvals can be required",
   'err.approvals.unknownCover': "A policy can only cover: {covers}",

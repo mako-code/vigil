@@ -93,7 +93,7 @@ import {
 import { getUpdate } from './updates.ts';
 import { asSeenFrom, CI_KEY_PREFIX, getUser, HttpError, storedData, SYSTEM_USER, userForCiKey, userForKey } from './users.ts';
 import { ciRuleMakers } from './ci-trust.ts';
-import { isSealedStored } from './vault.ts';
+import { isSealedStored, storedOpens } from './vault.ts';
 import { log } from './log.ts';
 
 /** An hour and a minute, as this Core counts them: a test may make them shorter, nothing makes them longer. */
@@ -423,12 +423,14 @@ function payloadOf(r: Pick<RequestRow, 'id' | 'payload'>): Payload {
   try {
     return json<Payload>(openValue(r.payload, payloadPurpose(r.id)), NO_PAYLOAD);
   } catch {
-    // sealed with a key this Core does not have: nobody to carry it out as, so it is asked for again
+    // sealed with a key this Core does not have (`payloadLost`)
     return NO_PAYLOAD;
   }
 }
 const dropPayload = (id: string) => void core.db.run("UPDATE approval_requests SET payload = '{}' WHERE id = ?", id);
 /** Rotating the vault key (modules/vault-rotate.ts): every payload sealed again, in the caller's transaction. */
+/** Whether what a request asked for was sealed with a vault key this Core does not have: it cannot be carried out any more. */
+const payloadLost = (r: Pick<RequestRow, 'id' | 'payload'>) => r.payload !== '{}' && !storedOpens(r.payload, payloadPurpose(r.id));
 export function resealApprovals(re: Reseal) {
   for (const r of core.db.all<{ id: string; payload: string }>("SELECT id, payload FROM approval_requests WHERE payload != '{}'")) {
     const next = re(r.payload, payloadPurpose(r.id));
@@ -816,6 +818,10 @@ interface Asked {
 function createAppRequest(a: Asked): RequestRow {
   const { operation: name, app: r, user } = a;
   const comment = typeof a.params.approval_comment === 'string' ? a.params.approval_comment.slice(0, 1000) : '';
+    if (payloadLost(p)) {
+      close(p, 'stale', 'payload_lost', undefined);
+      continue;
+    }
   const { approval_comment: _c, ...run } = a.params;
   // the same thing asked again while it waits is the request there is (a second push, a second click, the next poll)
   const ci = user.key_scope?.ci;
@@ -1023,6 +1029,11 @@ export async function decide(id: string, user: User, decision: 'approve' | 'reje
     return { request: requestOut(rowOf(id)!, user) };
   }
 
+  if (payloadLost(r)) {
+    close(r, 'stale', 'payload_lost', undefined);
+    throw new HttpError(409, { code: 'err.approvals.payloadLost' });
+  }
+
   if (movedSince(r)) {
     close(r, 'stale', 'config_changed', undefined);
     throw new HttpError(409, { code: 'err.approvals.changedSinceRequest' });
@@ -1064,6 +1075,11 @@ export async function decide(id: string, user: User, decision: 'approve' | 'reje
     );
   let run_id: string | undefined;
   try {
+    // the values it would write were sealed with a key this Core does not have
+    if (r.kind === 'secret_change' && e instanceof HttpError && e.code === 'err.secrets.draftKeyIsGone') {
+      close(rowOf(id)!, 'stale', 'payload_lost', undefined);
+      throw new HttpError(409, { code: 'err.approvals.payloadLost' });
+    }
     if (r.kind === 'secret_change') applyPendingChange(r.change_id!, user, { expect_digest: r.digest });
     else if (isExecution(r.operation)) run_id = startApproved(r, enough);
     else await writeApproved(r);
@@ -1481,8 +1497,10 @@ export function holdProtection(
       p.requested_by === user.id &&
       sameHex(paramsDigest(p.salt, operation, params), p.payload_digest) &&
       !movedSince(p)
-    )
-      throw new ApprovalPending({ id: p.id, status: 'pending' }, name, 'err.approvals.protectionWaits');
+    ) {
+      if (!payloadLost(p)) throw new ApprovalPending({ id: p.id, status: 'pending' }, name, 'err.approvals.protectionWaits');
+      close(p, 'stale', 'payload_lost', undefined);
+    }
   }
   const salt = randomBytes(32).toString('hex');
   const ip = currentWriteIp();

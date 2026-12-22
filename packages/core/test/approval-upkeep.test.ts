@@ -5,7 +5,7 @@
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { startCore, testDataDir, type Vigil } from './helpers.ts';
@@ -151,3 +151,60 @@ test("a group the environment's policy names by name keeps its two-step rule und
   const again = await v.write<{ id: string }>('CreateUserGroup', { name: 'Finance' });
   assert.equal((await post('DeleteUserGroup', { user_group: again.id })).status, 409);
 });
+  // and once that one is renamed too, the policy goes on asking both
+  await v.write('RenameUserGroup', { user_group: again.id, name: 'Finance 2' });
+  assert.equal(await asked(), 403);
+  for (const id of [g.id, again.id]) assert.equal((await post('DeleteUserGroup', { user_group: id })).status, 409);
+});
+
+test('a request sealed with a vault key that is gone is closed in its own words, and asked for again it is a new one', async () => {
+  const own = testDataDir(0);
+  let c = await startCore({ dataDir: own, keep: true, approveSignUps: true, env: { VIGIL_LOCAL_AGENT: 'false' } });
+  const call = async (name: string, params: object) => {
+    const r = await fetch(`${c.url}/api/v1/${name}`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', cookie: c.cookie },
+      body: JSON.stringify(params),
+    });
+    return { status: r.status, json: (await r.json()) as any };
+  };
+  try {
+    const server = await c.write<{ id: string }>('CreateServer', { name: 's', config: { address: 'wss://127.0.0.1:1', enabled: false } });
+    const { id } = await c.write<{ id: string }>('CreateApp', {
+      name: 'shop',
+      config: { server_id: server.id, compose: 'services: {}\n' },
+    });
+    const target = { type: 'App', id };
+    await c.write('SetApprovalPolicy', { target, required: 1, covers: ['config'] });
+    await c.write('CreateSecretEnvironment', { name: 'Prod', slug: 'prod', protected: true });
+    await c.write('CreateLocalUser', { username: 'adm2', password: 'adm2-Passw0rd-xyz' });
+    await c.write('UpdateUserAdmin', { user: 'adm2', admin: true });
+    const change = () => call('UpdateApp', { app: id, config: { environment: 'A=1\n' } });
+    const weaken = () => call('DeleteApprovalPolicy', { target });
+    const secret = () => call('SetSecrets', { env: 'prod', changes: [{ name: 'KEY', value: 'one' }] });
+    const of = (r: { json: any }) => (r.json.approval_request?.id ?? r.json.change.approval_id) as string;
+    const asked = [await change(), await weaken(), await secret()].map(of);
+    assert.equal(of(await change()), asked[0], 'asked again while it waits, it is the one there is');
+    await c.stop();
+    renameSync(join(own, 'keys/vault.key'), join(own, 'aside.key'));
+    c = await startCore({ dataDir: own, keep: true, approveSignUps: true, env: { VIGIL_LOCAL_AGENT: 'false' } });
+    // asking again makes a new one and closes the old
+    const again = of(await change());
+    assert.notEqual(again, asked[0]);
+    const other = await c.as('adm2', 'adm2-Passw0rd-xyz');
+    for (const x of asked.slice(1))
+      await assert.rejects(other.write('ApproveRequest', { id: x }), /409.*vault key this Core no longer has/);
+    for (const x of asked) {
+      const r = await c.read<any>('GetApprovalRequest', { id: x });
+      assert.deepEqual([r.status, r.closed_reason], ['stale', 'payload_lost']);
+    }
+    await other.write('ApproveRequest', { id: again });
+    assert.equal((await c.read<any>('GetApp', { app: id })).config.environment, 'A=1\n');
+    await other.write('ApproveRequest', { id: of(await secret()) });
+    assert.equal((await c.write<any>('RevealSecret', { name: 'KEY', env: 'prod' })).value, 'one');
+    await other.write('ApproveRequest', { id: of(await weaken()) });
+    assert.equal((await change()).status, 200);
+  } finally {
+    await c.stop();
+    rmSync(own, { recursive: true, force: true });
+  }

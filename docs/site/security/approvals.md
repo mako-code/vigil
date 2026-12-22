@@ -93,6 +93,7 @@ In the app, **Settings › Protection** says **A change that weakens this protec
 
 - You cannot approve your own request, whatever group you are in.
 - A request about a protection that was changed since is closed as **Changed since**. Ask again.
+- What a request asks for is kept sealed with the vault key. On a Core that no longer has that key (a backup restored without it), approving the request closes it and says so. Ask again: that makes a new request.
 - A policy is never set, removed or decided through [MCP](/ai/mcp).
 - In an emergency an admin [breaks glass](#break-glass): the change is made at once, and the audit log holds an `approval.bypassed` with the window's id and what was weakened.
 
