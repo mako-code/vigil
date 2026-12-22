@@ -121,10 +121,10 @@ export const EXECUTIONS = {
   RotateSwarmSecret: e('Swarm', 'Rotate secret'),
   RemoveSwarmSecrets: e('Swarm', 'Remove secrets', { destructive: true }),
   // Vigil: a server starts or leaves a swarm
-  InitSwarm: e('Server', 'Start a swarm', { key: 'server' }),
+  InitSwarm: e('Server', 'Start a swarm', { key: 'server', level: 'Manage' }),
   // Vigil's own agent on a server, to a newer version (Manage on the server; modules/upgrades.ts)
   UpgradeAgent: e('Server', 'Upgrade agent', { key: 'server', level: 'Manage' }),
-  LeaveSwarm: e('Server', 'Leave the swarm', { key: 'server', destructive: true }),
+  LeaveSwarm: e('Server', 'Leave the swarm', { key: 'server', destructive: true, level: 'Manage' }),
   // system
   ClearGitCache: e('System', 'Clear the git cache', { admin: true }),
   BackupCoreDatabase: e('System', 'Back up the database', { admin: true }),
