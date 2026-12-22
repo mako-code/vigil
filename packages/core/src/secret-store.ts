@@ -707,6 +707,13 @@ export function listVersions(secret_id: string, env_id?: string, target?: { type
     ...args,
   );
 }
+
+/** The environments that hold a value of a secret, now or in its history. */
+export const envsWithValues = (s: SecretRow): SecretEnv[] => {
+  const ids = new Set(listVersions(s.id).flatMap((v) => (v.removed ? [] : [v.env_id])));
+  return listEnvs().filter((e) => ids.has(e.id));
+};
+
 export function versionOf(secret_id: string, env_id: string, version: number, target_type = '', target_id = ''): VersionRow | undefined {
   return core.db.get<VersionRow>(
     'SELECT * FROM secret_versions WHERE secret_id = ? AND env_id = ? AND target_type = ? AND target_id = ? AND version = ?',

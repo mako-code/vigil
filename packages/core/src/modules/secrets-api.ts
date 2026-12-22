@@ -80,6 +80,7 @@ import {
   listSnapshots,
   listVersions,
   makesSecret,
+  envsWithValues,
   markDeleted,
   moveSecret,
   nameOf,
@@ -691,12 +692,6 @@ function effectiveValues(user: User, env: SecretEnv, path: string, o: { inherit:
   }
   return { values, secret, secretNames: [...secretNames], skipped: [...ip.missing].filter((n) => !names.has(n) || visible(names.get(n)!)) };
 }
-
-/** The environments that hold a value of a secret, now or in its history. */
-const envsWithValues = (s: SecretRow): SecretEnv[] => {
-  const ids = new Set(listVersions(s.id).flatMap((v) => (v.removed ? [] : [v.env_id])));
-  return listEnvs().filter((e) => ids.has(e.id));
-};
 
 /**
  * Deleting or moving a secret takes its value out of every environment at once, with no draft to approve.
