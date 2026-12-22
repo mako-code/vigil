@@ -253,8 +253,8 @@ type helper struct {
 	mu     sync.Mutex
 	stderr bytes.Buffer
 	stop   func() bool
-	// removed is closed when a cancelled helper's container is gone
-	removed chan struct{}
+	// exited is closed when the docker client is through, removed when a cancelled helper's container is gone
+	exited, removed chan struct{}
 	// vanished are the files tar found gone when it came to them, wrong what else it said
 	line            []byte
 	vanished, wrong int
@@ -320,7 +320,7 @@ func spawn(ctx context.Context, args []string, stdin bool) (*helper, error) {
 	name := args[3]
 	cmd := exec.Command("docker", args...)
 	cmd.Env = proc.CleanEnv()
-	h := &helper{cmd: cmd, name: name, removed: make(chan struct{})}
+	h := &helper{cmd: cmd, name: name, exited: make(chan struct{}), removed: make(chan struct{})}
 	cmd.Stderr = h
 	var err error
 	if stdin {
@@ -337,7 +337,18 @@ func spawn(ctx context.Context, args []string, stdin bool) (*helper, error) {
 	if ctx != nil {
 		h.stop = context.AfterFunc(ctx, func() {
 			defer close(h.removed)
+			// the container may not be made yet, and would be there after its client: the client is left to see it
+			// removed, and ends with it
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
+				rmContainer(name)
+				select {
+				case <-h.exited:
+					return
+				case <-time.After(50 * time.Millisecond):
+				}
+			}
 			_ = cmd.Process.Signal(syscall.SIGTERM)
+			<-h.exited
 			rmContainer(name)
 		})
 	}
@@ -346,6 +357,7 @@ func spawn(ctx context.Context, args []string, stdin bool) (*helper, error) {
 
 func (h *helper) wait() int {
 	err := h.cmd.Wait()
+	close(h.exited)
 	if h.stop != nil && !h.stop() {
 		// the docker client can end before its container: nothing starts on a volume a helper still writes to
 		<-h.removed
