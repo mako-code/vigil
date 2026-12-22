@@ -975,6 +975,8 @@ type AppHistory = {
   images?: Record<string, string>;
   /** each service's image as it ran (kept since 1.1.4): what a roll back runs again, exactly */
   ran?: Record<string, RanImage>;
+  /** only these services were deployed, while the others went on running something else than these files say */
+  part?: string[];
 } & HistoryAuthor;
 
 /**
@@ -1152,6 +1154,10 @@ async function deploy(
     images?: Record<string, string>;
     /** put back what this deploy wrote into the app first (a newer tag), when it ends in a roll back */
     undo?: () => Promise<void>;
+    /** the app before this deploy wrote a newer tag or a CI's image into it */
+    before?: App;
+    /** the services named are all there is to deploy: the others run what is saved */
+    rest_is_current?: boolean;
   } = {},
 ): Promise<{ commit_hash?: string; held?: boolean } | undefined> {
   const server = serverOf(s);
@@ -1386,18 +1392,39 @@ async function deploy(
     !extra.rollback && pins[x.service_name]?.was ? { ...x, image: pins[x.service_name]!.was! } : x,
   );
   if (ok) {
+    // some of its services, while what is saved is not what the others run: they still do, so what the app was deployed
+    // with stays what it was
+    const was = getResource('App', s.id).info;
+    const left_out = !!services?.length && !extra.rest_is_current && r.services.some((x) => !services.includes(x.service_name));
+    const part =
+      left_out && !runsAllOf({ ...(extra.before ?? s), info: was }, { files: deployed, commit: r.hash, digests }) ? services : undefined;
     const info: Partial<AppInfo> = {
-      deployed_file_digests: digests,
       latest_file_digests: digests,
       deployed_project_name: spec.project,
-      // a release put back, or a version chosen for this once, is not what is saved
-      deployed_change: runsOf(s.config) === savedRuns ? change : -1,
-      deployed_settings: settingsOf(s.config),
-      deployed_commit: r.hash,
-      deployed_commit_message: r.message,
-      deployed_files: deployed,
-      deployed_services: services_now,
-      deployed_config: redactedConfig,
+      ...(part
+        ? {
+            deployed_services: was.deployed_services
+              ? [
+                  ...was.deployed_services.map(
+                    (x) => services_now.find((y) => part.includes(y.service_name) && y.service_name === x.service_name) ?? x,
+                  ),
+                  ...services_now.filter(
+                    (x) => part.includes(x.service_name) && !was.deployed_services!.some((y) => y.service_name === x.service_name),
+                  ),
+                ]
+              : services_now,
+          }
+        : {
+            deployed_file_digests: digests,
+            // a release put back, or a version chosen for this once, is not what is saved
+            deployed_change: runsOf(s.config) === savedRuns ? change : -1,
+            deployed_settings: settingsOf(s.config),
+            deployed_commit: r.hash,
+            deployed_commit_message: r.message,
+            deployed_files: deployed,
+            deployed_services: services_now,
+            deployed_config: redactedConfig,
+          }),
       latest_services: r.services,
       last_deployed_at: Date.now(),
       latest_commit: r.hash ?? s.info.latest_commit,
@@ -1411,8 +1438,10 @@ async function deploy(
     // an image app: the image it ran, and its digest when the registry gave one (a promotion takes exactly that)
     const image = ran?.image ?? extra.rollback?.image;
     // what it went out with, by digest: a value that changes later shows on the app until its next deploy
-    recordUses({ type: 'App', id: s.id }, ip.uses());
-    resolveAlert({ type: 'App', id: s.id }, 'SecretsChangedSinceDeploy');
+    if (!part) {
+      recordUses({ type: 'App', id: s.id }, ip.uses());
+      resolveAlert({ type: 'App', id: s.id }, 'SecretsChangedSinceDeploy');
+    }
     updateInfo('App', s.id, {
       ...info,
       ...updatesLeft(getResource('App', s.id).info, services),
@@ -1462,6 +1491,7 @@ async function deploy(
         ...(info.deployed_version ? { version: info.deployed_version } : {}),
         ...(image ? { image, ...(digest ? { digest } : {}) } : {}),
         ...(Object.keys(images).length ? { ran: images } : {}),
+        ...(part ? { part } : {}),
         ...(extra.ref ? { ref: extra.ref } : {}),
         ...(given ? { images: given } : {}),
         ...(extra.rollback ? extra.rollback.author : historyAuthor(s)),
@@ -2290,7 +2320,7 @@ function moveImages(s: App, plan: ReturnType<typeof planAppImages>): Move {
 async function deployIfChanged(app: App, ctx: ExecuteContext) {
   const s = await refreshAppCache(app);
   // what it deploys is scanned first, when the vulnerability policy says every deploy is (it reaches only updates otherwise)
-  const go = async (services?: string[], extra: { forceRecreate?: boolean } = {}) => {
+  const go = async (services?: string[], extra: { forceRecreate?: boolean; rest_is_current?: boolean } = {}) => {
     const gate = await appScanGate(s, ctx, {
       services,
       kind: 'deploy',
@@ -2301,15 +2331,6 @@ async function deployIfChanged(app: App, ctx: ExecuteContext) {
   const info = s.info;
   const note = (stdout: string) =>
     ctx.update.push({ stage: 'Compare', command: '', stdout, stderr: '', success: true, start_ts: Date.now(), end_ts: Date.now() });
-  // the compose files (tracked env and config files are weighed by digest below, the file dependencies)
-  const composeSet = new Set(composeFiles(s));
-  const norm = (fs?: FileContents[]) =>
-    JSON.stringify(
-      (fs ?? [])
-        .filter((f) => composeSet.has(f.path))
-        .map((f) => [f.path, f.contents.trim()])
-        .sort(),
-    );
   const t = trackedFiles(s);
   // a new commit alone redeploys unless the app declares config files, which opts into the content rule
   // (only a changed file counts); an app that builds its images always redeploys on a new commit (its code changed)
@@ -2327,11 +2348,11 @@ async function deployIfChanged(app: App, ctx: ExecuteContext) {
     note(again.length || restart.length ? `${why} ${action.why}.` : why);
     const r = await go(undefined, { forceRecreate: action.kind === 'FullDeploy' && !!action.recreate });
     const well = () => !!r && !r.held && ctx.update.update.logs.every((l) => l.success);
-    if (again.length && well()) await go(again, { forceRecreate: true });
+    if (again.length && well()) await go(again, { forceRecreate: true, rest_is_current: true });
     if (restart.length && well()) await lifecycle(getResource('App', s.id), ctx, 'restart', restart);
     return r;
   };
-  if (norm(info.repo_files) !== norm(info.deployed_files)) return whole('The compose files changed.');
+  if (!sameFiles(s, info.repo_files, info.deployed_files)) return whole('The compose files changed.');
   const settings = settingsMoved(s);
   if (settings) return whole(settings);
   if (commitMoved) return whole(`New commit ${info.latest_commit!.slice(0, 8)}.`);
@@ -2349,7 +2370,7 @@ async function deployIfChanged(app: App, ctx: ExecuteContext) {
   let commit: string | undefined | null;
   if (action.kind === 'Services' && action.deploy.length) {
     // the deploy brings a git checkout up to date and records the new digests itself
-    commit = (await go(action.deploy, { forceRecreate: true }))?.commit_hash;
+    commit = (await go(action.deploy, { forceRecreate: true, rest_is_current: true }))?.commit_hash;
     if (!ctx.update.update.logs.every((l) => l.success)) return;
     if (!action.restart.length) return { commit_hash: commit };
   } else if (gitOf(s)) {
@@ -2384,6 +2405,29 @@ const settingsOf = (c: App['config']) =>
     )
     .digest('hex');
 
+/** Whether these compose files say the same (tracked env and config files are weighed by their digests). */
+function sameFiles(s: App, a: FileContents[] | undefined, b: FileContents[] | undefined): boolean {
+  const compose = new Set(composeFiles(s));
+  const norm = (fs: FileContents[] = []) =>
+    JSON.stringify(
+      fs
+        .filter((f) => compose.has(f.path))
+        .map((f) => [f.path, f.contents.trim()])
+        .sort(),
+    );
+  return norm(a) === norm(b);
+}
+
+/** Whether every service of an app was running what is saved now, before a deploy of some of them with these files. */
+function runsAllOf(s: App, now: { files: FileContents[]; commit?: string; digests?: Record<string, string | null> }): boolean {
+  const i = s.info;
+  if (!i.deployed_files?.length || i.deployed_commit !== now.commit || settingsMoved(s)) return false;
+  const digests = (x: Record<string, string | null> = {}) => JSON.stringify(Object.entries(x).sort());
+  if (digests(i.deployed_file_digests) !== digests(now.digests)) return false;
+  // (a compose text kept in Vigil as it was before a newer tag was written into it: that is what this deploy is for)
+  return sameFiles(s, writtenHere(s) ? [{ path: composeFiles(s)[0]!, contents: composeText(s) }] : now.files, i.deployed_files);
+}
+
 /**
  * What of an app besides its files is not what its last deploy ran, in words: its environment or another setting that
  * decides what runs, or the value of a secret it uses. After a roll back only its environment is asked: that release's
@@ -2394,7 +2438,7 @@ function settingsMoved(s: App): string | undefined {
   if (i.deployed_change !== -1 && i.deployed_settings && i.deployed_settings !== settingsOf(s.config))
     return 'Its settings changed since the last deploy.';
   const last = core.db.get<{ data: string }>(
-    "SELECT data FROM deploy_history WHERE target_type = 'App' AND target_id = ? ORDER BY ts DESC LIMIT 1",
+    "SELECT data FROM deploy_history WHERE target_type = 'App' AND target_id = ? AND json_extract(data, '$.part') IS NULL ORDER BY ts DESC LIMIT 1",
     s.id,
   );
   const env = last && json<Partial<AppHistory>>(last.data, {}).environment;
@@ -2512,6 +2556,7 @@ export function registerApps() {
       const gate = await appScanGate(next, ctx, { services: p.services, follow, kind, rerun, ref });
       if (gate === false) return;
       const undo: (() => Promise<void>)[] = [];
+      const before = moves.length ? s : undefined;
       for (const m of moves) {
         const done = await applyMove(s, m, ctx);
         s = done.app;
@@ -2522,7 +2567,7 @@ export function registerApps() {
       const untag = follow.length ? undo[0] : undefined;
       let r: Awaited<ReturnType<typeof deploy>>;
       try {
-        r = await deploy(s, ctx, p.services, { ref, images: moved, gate, undo: untag });
+        r = await deploy(s, ctx, p.services, { ref, images: moved, gate, undo: untag, before });
       } finally {
         // (one that runs, though Verify or a command after it failed and nothing was rolled back, is what the app names)
         const logs = ctx.update.update.logs;

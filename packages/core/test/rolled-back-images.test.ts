@@ -211,6 +211,8 @@ test(
     for (const [id, name] of all) {
       assert.equal(runs(name), `running ${ids['1.2.0']}`, name);
       assert.equal(await names(id), '1.2.0');
+      const u = await v.run('DeployApp', { app: id, only_if_changed: true });
+      assert.match(v.logsOf(u), /Nothing changed since the last deploy/, 'the update was all there was to deploy');
     }
     // rolled back by hand: the app still names 1.2.0, and moves on from there
     for (const [id] of all) await rollBack(id);

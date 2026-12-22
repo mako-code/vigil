@@ -344,7 +344,7 @@ What `DeployApp` takes besides the app:
 
 | Param | |
 |---|---|
-| `services` | only these services (a swarm app deploys whole) |
+| `services` | only these services (a swarm app deploys whole). While the others still run earlier files, settings or secrets, the app keeps saying so, and **Deploy if changed** deploys them |
 | `only_if_changed` | only what changed since the last deploy: its files, its settings (the environment among them), a secret's value or watched files (**Deploy if changed**); nothing changed deploys nothing |
 | `ref`, `commit` | a tag, a branch or an exact commit of the app's repository |
 | `images` | `{ "service": "image" }`: a new image for each service named, of the repository it runs |

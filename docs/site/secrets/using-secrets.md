@@ -134,7 +134,7 @@ The value of ${{ secrets.FLAG }} starts with a dash where it begins an argument,
 
 ## When a secret changes
 
-An app remembers which secrets it was deployed with. When one changes, the resource shows **Secrets changed since deploy** with the names, and an alert of the same name stays open until its next deploy. It keeps running with the old value until then.
+An app remembers which secrets it was deployed with. When one changes, the resource shows **Secrets changed since deploy** with the names, and an alert of the same name stays open until its next deploy. It keeps running with the old value until then. A deploy of only some of its services (or an [auto update](/deploying/auto-updates) of one) does not end it: the others still run the old value.
 
 To deploy by itself when a secret changes, set **Settings › Secrets › When a secret changes** to **Redeploy** (`deploy_on.secret_change`). It is **Tell me** by default.
 
