@@ -664,9 +664,9 @@ async function appLogs(
 
 // ------------------------------------------------------------------ building the agent's spec
 /**
- * The agent's spec for an app. `env: 'deploy'` (a deploy) refuses an env text that cannot be written whole (a secret
- * compose would cut); any other call (stop, destroy, logs, exec…) then keeps the env file the last deploy
- * wrote instead (an app is never locked out of being stopped or read by its env).
+ * The agent's spec for an app. `env: 'deploy'` (a deploy) refuses an env text or a compose text that cannot be written
+ * whole (a secret compose would cut); any other call (stop, destroy, logs, exec…) then keeps the file the last deploy
+ * wrote instead (an app is never locked out of being stopped or read by a secret's value).
  */
 const LIFECYCLE_RUNS = JSON.stringify(['DeployApp', 'StartApp', 'RestartApp', 'RollbackApp', 'StopApp', 'DestroyApp']);
 /** The last run that brought an app up or took it down and went well; `down`: it was taken down on purpose. */
@@ -745,14 +745,20 @@ function composeSpec(
   // compose reads both files, so a secret's `$` is written `$$` there (the agent does the same for its own).
   // `docker stack deploy` reads an env_file literally (no `$$`, quotes kept): a swarm app's env file stays plain.
   let env: string | undefined;
+  let compose: string | undefined;
+  const isUi = writtenHere(s);
+  try {
+    if (isUi) compose = ip.forCompose(composeText(s), 'compose');
+  } catch (e) {
+    if (o.env === 'deploy') throw e;
+  }
   try {
     env = s.config.swarm_id ? ip.forLines(s.config.environment, "an app's environment") : ip.forCompose(s.config.environment, 'env');
   } catch (e) {
     if (o.env === 'deploy') throw e;
   }
   const write: FileContents[] = [];
-  const isUi = writtenHere(s);
-  if (isUi) write.push({ path: composeFiles(s)[0], contents: ip.forCompose(composeText(s), 'compose') });
+  if (compose !== undefined) write.push({ path: composeFiles(s)[0], contents: compose });
   if (env?.trim()) write.push({ path: s.config.env_file || '.env', contents: env.endsWith('\n') ? env : env + '\n' });
   const hasEnv = env === undefined ? !!s.config.environment.trim() : !!env.trim();
   const envFiles = [...(hasEnv ? [s.config.env_file || '.env'] : []), ...s.config.env_files.map((f) => f.path)];

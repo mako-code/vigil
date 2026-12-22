@@ -759,6 +759,127 @@ async function shared() {
       interp.push({ text, kind, error: (e as Error).message });
     }
   }
+  // each value in each place of a compose file and an env file: the same text, or the same refusal
+  const NASTY = [
+    ...[
+      'pass #word',
+      '0123',
+      '1.10',
+      '12',
+      '1.5',
+      'true',
+      'Null',
+      '~',
+      'a: b',
+      'x:',
+      "it's",
+      '"d"',
+      `it's "$x"`,
+      'back\\s',
+      'ends\\',
+      "it's\\",
+    ],
+    ...[
+      ' both ',
+      '\ttab',
+      'a\t#b',
+      'a,b',
+      'a}b',
+      'a?',
+      '#x',
+      '-',
+      '- a',
+      '$',
+      '${X}',
+      'end$',
+      '|',
+      'a\u0085b',
+      'a\u2028',
+      'bell\u0007',
+      '\u00a0x',
+      'é',
+      '🙂 #',
+    ],
+    ...['two words', '', 'line\nbreak'],
+  ];
+  const S = '${{ secrets.S }}';
+  const PLACES = {
+    compose: [
+      ...[
+        `a: ${S}`,
+        `- ${S}`,
+        `- k=${S} # c`,
+        `a: '${S}'`,
+        `a: "x ${S}"`,
+        `[a, ${S}, "${S}", x${S}]`,
+        `{a: ${S}, "b":${S}}`,
+        `k${S}: v`,
+        `a: 0${S}`,
+      ],
+      ...[
+        `a: |\n  ${S}\nb: ${S}`,
+        `a: >-\n  one\n  ${S} two\n`,
+        `a: |2\n  ${S}\n`,
+        `a: "one\n  ${S}\n  two"`,
+        `a: 'one\n  ${S}'`,
+        `a: one\n  two ${S}\n  three`,
+      ],
+      ...[
+        `a: ${S}\n  two`,
+        `# ${S}\na: b`,
+        `a: !x${S} b`,
+        `a: "open ${S}`,
+        `a: \${X:-${S}}`,
+        `a: ${S} \${{ secrets['/x/NOPE'] }}`,
+        `a:\r\n  b: ${S}\r\nc: d`,
+      ],
+      ...[`a: &b ${S}\nc: *b\n---\n- - |\n    ${S}\n  - k: >\n      x${S}\n    l: ${S}`, `? ${S}\n: ${S}`],
+      ...[
+        'run @ x',
+        `run "@" '@' x@`,
+        `'run "@" ''@'' @'`,
+        `"run \\"@\\" '@' @"`,
+        '|\n      run @\n      "@"',
+        '{ command: run @, environment: { command: "@" } }',
+      ].map((c) =>
+        `services:\n  a:\n    image: x\n    ${c.startsWith('{') ? 'x' : 'command'}: ${c}\n    environment:\n      command: @\n`.replaceAll(
+          '@',
+          S,
+        ),
+      ),
+      `services:\n  a:\n    privileged: ${S}\n    environment:\n      A: ${S}\n    labels: { b: ${S} }\n`,
+      ...[
+        `services: {a: {command: run ${S}, environment: {command: "${S}"}}}`,
+        `services:\n  a:\n    post_start:\n    - command: run ${S}\n`,
+      ],
+    ],
+    env: [
+      ...[
+        `A=${S}`,
+        `A='${S}'`,
+        `A="${S}"`,
+        `A=x ${S} y`,
+        `A=${S} # c`,
+        `A="x\\"${S}" `,
+        `A="${S}" # c`,
+        `A='x${S}`,
+        `X="open\nA=${S}`,
+        `X="open\nA='${S}'`,
+      ],
+      ...[`A="\${X:-${S}}"`, `A=${S}${S}`, `export A : ${S}\t\r\nB=${S}`, `${S}=x`],
+    ],
+  };
+  const nasty: { value: string; text: string; kind: string; out?: string; error?: string }[] = [];
+  for (const kind of ['compose', 'env'] as const)
+    for (const text of PLACES[kind])
+      for (const value of NASTY) {
+        const v = new Map([['S', { value, is_secret: true }]]);
+        try {
+          nasty.push({ value, text, kind, out: t.interpolateForCompose(text, v, kind).text });
+        } catch (e) {
+          nasty.push({ value, text, kind, error: (e as Error).message });
+        }
+      }
   const join: Record<string, string> = {};
   for (const c of ['echo a\n# comment\n\n  echo b  ', 'single', '']) join[c] = t.joinCommand(c);
   const sig = {
@@ -773,7 +894,7 @@ async function shared() {
     date: '2026-11-25T12:34:56.000Z',
   };
   return {
-    text: { redact, forms, secret_forms: secretForms, interpolate: interp, join_command: join, vars },
+    text: { redact, forms, secret_forms: secretForms, interpolate: interp, nasty, join_command: join, vars },
     sigv4: { request: sig, headers: sigv4({ ...sig, date: new Date(sig.date) }) },
     backup: BACKUP,
   };

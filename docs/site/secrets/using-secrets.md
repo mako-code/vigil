@@ -24,6 +24,37 @@ To leave `${{ secrets… }}` as written, because a tool of your own uses the sam
 
 In YAML, a reference is plain text in a block (`url: ${{ secrets.SLACK }}`). Inside braces or brackets it needs quotes: `params: { url: "${{ secrets.SLACK }}" }`.
 
+## In a compose file or an environment
+
+The container gets the value as you stored it, whatever characters it holds. Compose reads some values as something else (`0123` as a number, ` #` as the start of a comment, `$` as a variable), so Vigil writes them quoted or escaped where they need it:
+
+```yaml
+services:
+  web:
+    image: ghcr.io/acme/web:1
+    environment:
+      PIN: ${{ secrets.PIN }}                                  # 0123 arrives as 0123
+      DATABASE_URL: postgres://app:${{ secrets.DB_PASSWORD }}@db/shop
+    labels:
+      - note=${{ secrets.NOTE }}                               # pass #word arrives whole
+```
+
+This works for a map and a list, with or without quotes, and inside a longer text. In an app's environment, a secret alone on its line (`KEY=${{ secrets.NAME }}`) or in double quotes (`KEY="x ${{ secrets.NAME }}"`) can hold any value.
+
+A few places cannot hold every value. The deploy is then refused before anything starts, with the secret's name and what to write instead:
+
+```txt
+The secret ${{ secrets.DB_PASSWORD }} contains a quote, a backslash or a # after a space, or begins or ends
+with a space, which this env file line cannot hold whole: write the line's value in double quotes
+(KEY="${{ secrets.DB_PASSWORD }}"), with nothing after it
+```
+
+- **A command written as one line** (`command: serve --key "${{ secrets.KEY }}"`) is split into words by compose. In quotes the value stays one word. Without quotes, a value with spaces becomes several words, and one that also holds a quote or a sign such as `;` is refused.
+- **Inside `${NAME:-…}`**, a value with a `$` or a brace is refused: compose would end its own variable there.
+- **A plain value** (one that is not a secret) is part of the text: it goes in as it is, so it can hold `${NAME}` or a comment of its own.
+- **A swarm app's environment** is read by Docker without quotes or escapes: Vigil writes the value there as it is.
+- **Files Vigil does not write**, such as the compose file in your repository, are never filled in.
+
 ## The order values are looked up in
 
 For each name, the first of these that has a value wins:

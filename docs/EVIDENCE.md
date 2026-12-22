@@ -324,8 +324,10 @@ with its header actions, changes stubbed, and lists any call Core would refuse.
 - **Secrets.** Stored and returned before interpolation. Each secret is hidden in every form compose and YAML print it
   back in, URL-encoded, JSON-escaped (`\uXXXX` too), in hex, and in base64 and base64url at every alignment (a
   Basic-auth header) and wrapped at 76 or 64 columns; each line of a multi-line secret is hidden alone, so a key printed
-  line by line or behind a prefix stays hidden; and refused where an env file could not hold it whole. Tests:
-  `security.test.ts`; `shared/test/redact.test.ts`.
+  line by line or behind a prefix stays hidden. In a compose file and an env file each value is written so that compose
+  reads it back exactly, or the deploy is refused by the secret's name before anything starts. Tests:
+  `security.test.ts`; `shared/test/redact.test.ts`; `shared/test/secrets-in-compose.test.ts` (odd values in every place,
+  read back by the real `docker compose config`); `image-apps.test.ts` "a secret reaches the container exactly …".
 - **Swarm logs.** Read and followed through the manager, from every node a service's tasks run on. A read ends even
   where Docker's own read would hang, after a forced update. Tests: `apps.test.ts` "a swarm app's service logs are
   followed live …".
