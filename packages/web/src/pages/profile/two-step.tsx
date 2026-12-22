@@ -15,6 +15,7 @@ import { RecoveryCodes } from '@/etro/ui/recovery-codes';
 import { TotpSetup } from '@/etro/ui/totp-setup';
 import { toast } from '@/etro/ui/toast';
 import { auth } from '../../lib/api';
+import { useTrackDraft } from '../../lib/drafts';
 import { Section } from '../../components/page';
 import { dateTime } from '../../lib/format';
 import { t } from '../../i18n';
@@ -33,6 +34,8 @@ const issuerOf = (uri: string) => {
 export function TwoStep({ me, onChanged }: { me: Me; onChanged: () => void }) {
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [codes, setCodes] = useState<string[] | null>(null);
+  // they are not shown again: leaving without them asks first
+  useTrackDraft(!!codes, undefined, true);
   const [asking, setAsking] = useState<null | 'on' | 'off' | 'codes'>(null);
   // the codes' own "Make new codes" waits on the proof dialog: settled by its answer
   const regenerating = useRef<{ resolve: (codes: string[]) => void; reject: (e: Error) => void } | null>(null);
