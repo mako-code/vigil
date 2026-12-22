@@ -40,7 +40,7 @@ Who may act: the actions need **Operate** on the swarm, and someone with **View*
 
 Its **Settings** hold the managers, **Secrets › Environment** (`secret_environment`: the [secret environment](/secrets/environments-and-folders#which-environment-a-resource-reads) the apps on it read unless they choose their own), alerts, maintenance windows and links.
 
-A swarm whose managers report it unhealthy opens a **SwarmUnhealthy** alert on the second unhealthy check (turn it off with **When it is unhealthy** under its alerts, `alert_unhealthy`).
+A swarm whose managers report it unhealthy opens a **SwarmUnhealthy** alert on the second unhealthy check, and so does one none of whose managers is connected; after Core starts, its agents get 45 seconds to connect first (turn it off with **When it is unhealthy** under its alerts, `alert_unhealthy`).
 
 ## Deploying onto a swarm
 

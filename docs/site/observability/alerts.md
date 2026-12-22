@@ -53,7 +53,7 @@ A resolved alert keeps the level it reached, and notification channels are told 
 | `ServerMem` | Memory | memory use is over its thresholds (75%, 95%) |
 | `ServerDisk` | Disk | a disk's use is over its thresholds (75%, 95%) |
 | `ServerVersionMismatch` | Agent version | the agent's version differs from Core's |
-| `SwarmUnhealthy` | Swarm unhealthy | a swarm's managers report it unhealthy, twice in a row |
+| `SwarmUnhealthy` | Swarm unhealthy | a swarm's managers report it unhealthy, or none of them can be asked, twice in a row (after Core starts, agents get 45 seconds to connect first) |
 | `ImageVulnerabilities` | Image vulnerabilities | a scheduled scan finds fixable vulnerabilities at the server's severity |
 | **Apps and sandboxes** | | |
 | `ContainerStateChange` | Container state | a container of an app stopped, died or turned unhealthy |
