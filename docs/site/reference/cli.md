@@ -77,9 +77,9 @@ Start with [`vigil login`](#vigil-login): it saves a profile with an API key in 
 | [`vigil import folder --server <server> --folder <path>`](#vigil-import-folder) | compose folders on a server Vigil reaches (Dockge's /opt/stacks, or any tool's): read by Vigil's agent there, each folder an app with its files in place |
 | [`vigil secrets list [--env E] [--path /folder]`](#vigil-secrets-list) | the secrets of a folder: where each has a value (never a value; `--recursive`: its subfolders too) |
 | [`vigil secrets get NAME [--env E]`](#vigil-secrets-get) | one value, and nothing else, on stdout (for `$(…)`); it is recorded |
-| [`vigil secrets set NAME [--env E]`](#vigil-secrets-set) | set a value: read from stdin, or asked for without echo; never an argument (`--plain`: not a secret; `--path /folder`: where) |
+| [`vigil secrets set NAME [--env E]`](#vigil-secrets-set) | set a value: read from stdin, or asked for without echo; never an argument (`--path /folder`: where). A new name is a secret, or a plain value with `--plain`; any other stays what it is (`--as-secret`: make it one) |
 | [`vigil secrets export --env E [-o file]`](#vigil-secrets-export) | a folder's values as dotenv, json or yaml (`--format`); `-o` writes a file only you can read (mode 0600); recorded with every name (`--no-inherit`: this folder's names only, not the ones of the folders above) |
-| [`vigil secrets import FILE --env E`](#vigil-secrets-import) | set many values from a .env, json or yaml file: one change, shown first (names only) and asked about (`--yes`: do not ask) |
+| [`vigil secrets import FILE --env E`](#vigil-secrets-import) | set many values from a .env, json or yaml file: one change, shown first (names only) and asked about (`--yes`: do not ask); `--plain` and `--as-secret` as for set |
 | [`vigil secrets run --env E -- <command…>`](#vigil-secrets-run) | run a command with the folder's values in its environment only; what it prints is passed on with those values masked (`--no-inherit` as for export) |
 | [`vigil secrets share NAME --env E`](#vigil-secrets-share) | a link that shows the value once (`--hours`, at most the policy's 24; `--sign-in`: only to someone signed in to Vigil) |
 | [`vigil secrets history NAME`](#vigil-secrets-history) | its versions: who, when, a digest (no value) |
@@ -499,7 +499,7 @@ vigil secrets get NAME [--env E]
 
 ### vigil secrets set {#vigil-secrets-set}
 
-Set a value: read from stdin, or asked for without echo; never an argument (`--plain`: not a secret; `--path /folder`: where).
+Set a value: read from stdin, or asked for without echo; never an argument (`--path /folder`: where). A new name is a secret, or a plain value with `--plain`; any other stays what it is (`--as-secret`: make it one).
 
 ```sh
 vigil secrets set NAME [--env E]
@@ -515,7 +515,7 @@ vigil secrets export --env E [-o file]
 
 ### vigil secrets import {#vigil-secrets-import}
 
-Set many values from a .env, json or yaml file: one change, shown first (names only) and asked about (`--yes`: do not ask).
+Set many values from a .env, json or yaml file: one change, shown first (names only) and asked about (`--yes`: do not ask); `--plain` and `--as-secret` as for set.
 
 ```sh
 vigil secrets import FILE --env E

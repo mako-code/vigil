@@ -14,6 +14,76 @@ Each release is published as three images, `ghcr.io/mako-code/vigil-core`, `ghcr
 
 The API, the file formats, the settings and the environment variables keep their names within a major version. [Compatibility](/reference/compatibility) says what that promise covers.
 
+## 1.1.5 {#v1-1-5}
+
+A second release of fixes, more than 130 of them, most for faults older than 1.1.4. The most serious ones: deleting an app could remove another app's folder, a typo in a blueprint's file could delete a running app, an app on a swarm with several services could not be changed with the default settings, and a volume restore that was cut off started the app on half its data. Upgrade Core and every agent, and read [what changes](./upgrade#v1-1-5).
+
+### Security
+
+- **Secrets stored in the clear.** A value sent as a secret to a name that held a plain value was stored plain and shown to everyone who may view it. The name now becomes a secret with it. The CLI and the import say which names are plain and stay so.
+- **API keys for chosen resources** could overwrite and delete any secret, and keys that may not know which secrets exist read their names in the history, share links and approval requests.
+- **A server's own value** of a secret was given out by an export or a comparison to people who may not see that server.
+- **Rotation.** Someone with **Manage** in one environment could stop another environment's rotation of a secret, or weaken its generator.
+- **Undoing a change** could delete a different secret that has the name now.
+- **Approvals.** The webhook secret in a change that waits for approval was kept readable in the database. A change asked for by an account that 1.1.3 deleted could still be approved. An approval now does only what its request said.
+- **Groups.** Renaming a group that the security policy names no longer turns its two-step requirement off. The only group that approves for a protected app or environment can no longer be deleted.
+- **Vulnerability policy.** A service behind a Compose profile was started without a scan.
+- **A short request could hold Core up for everyone.** Every pattern Core matches against text from outside now takes time in line with the text's length.
+
+### Apps and deploys
+
+- **Folders.** Deleting an app removes its own folder, also after a rename, and never another app's.
+- **Swarm apps.** Changing one of several services no longer fails **Verify** while everything runs.
+- **Secrets in a Compose file** reach the container exactly: `0123` arrived as `83`, `pass #word` as `pass`. What can't be passed whole stops the deploy and is named.
+- **Updates.** An image or a tag you rolled back from stays away until you deploy it, also when another service is updated. **Follow newer tags** goes on with the next version after one that failed.
+- **Rollback** works with `--pull=always`, with a command wrapper that covers only some commands, and never writes over the files in your own folder on the server.
+- **Some services.** A deploy of a few services no longer hides that the others still run an old secret or setting.
+- **Pushes** that wait for a busy app are deployed in the order they came. An older release could end up live.
+- **Moving an app** to another server: its page says that the old copy still runs, and takes it down there.
+- An app whose Compose file broke can still be stopped, started and restarted.
+- **Deploy an app** takes the variables of the template or file you chose last. An image named by digest is deployed as written.
+
+### Servers, volumes and swarms
+
+- **Restores.** Once a restore has cleared the volume, it finishes even when Core restarts or the connection drops. If it can't finish, the app stays stopped and a **Volume partly restored** alert says what to do. A volume that is only partly restored is never backed up as if it were good.
+- **Restoring single files** no longer deletes a file it cannot put back, and keeps the owner and mode of folders it makes again.
+- **Backups** that finished while the connection was lost are listed. A log that is cut short while it is read no longer fails a live backup.
+- **Disks and network.** A server whose agent runs in a container shows the host's real network traffic, and never one disk's figures for another. Disks it can't read are named. See [Every disk of the host](/fleet/connecting#every-disk).
+- **A long command** run in a container returns.
+- **Rotating a swarm config or secret** ends when a task finds no node to run on, and names the service.
+- A swarm is no longer reported as unhealthy while its agents reconnect after Core starts.
+
+### Core
+
+- **After a restart**, a deploy, build, workflow or backup that was cut off raises its alert and starts the workflows that react to it, once.
+- **A full disk** no longer ends Core or keeps it from starting, and work that waits is kept.
+- **Runs that print a lot** no longer take gigabytes of memory or cut off open browsers.
+- **Build machines on AWS** are terminated when Core stops during a build, or at its next start.
+- **Restored without its vault key**, Core takes secrets again. **Settings › Diagnostics** names every value to enter again.
+- **Settings Core can't read**, such as a time with a typo, are named in its log and in Diagnostics. Before, they were ignored without a word.
+- **Behind a reverse proxy**, the documented setup now works for a Core that runs in a container, and Core says when a proxy is not trusted.
+
+### Blueprints, workflows, alerts and the CLI
+
+- **Blueprints.** With **Delete what the files leave out** on, something declared in a file that can no longer be read is kept, and the run names the file and line. The rest still applies.
+- **Commit** never writes a file that doesn't read back, keeps `.json` files as JSON, and leaves alone what a colleague pushed that you have not applied yet.
+- **When a deploy fails**, the starting point for a workflow, really rolls back. Its script never did.
+- **Alerts.** A channel limited to some levels hears that an alert it was told about has ended.
+- **A wait** can come from an input, as `5s`, `2m` or `1h`. One that can't be read fails its step; it was skipped before.
+- **CLI.** `vigil run` refuses the name of a call that changes settings and names the right command. `vigil workflow run` refuses words it does not know. Nothing waits for an answer nobody can give.
+
+### In the app
+
+- **Two people** can edit the same backup rules, tags or group: both changes are kept, or the second person is asked.
+- **Signing in again** through a provider opens a window of its own, so the page and what you typed stay.
+- **Export and Import** of secrets show and write only what you chose last.
+- **View only.** People who may only read no longer see switches that flip and buttons that are refused.
+- **The variables of an app** keep a `$` you type into a value.
+- **The audit log's search** finds the words the list shows, in English and German.
+- Workflow groups, schedules in another time zone, long names, phone layouts and many texts were put right.
+
+[Upgrade from 1.1.4](./upgrade#v1-1-5).
+
 ## 1.1.4 {#v1-1-4}
 
 A release of fixes. The most serious ones: one very long line of output could end the agent, a rollback could start the broken image again, some volume backups could not be restored, and changing one variable of an app could damage the others. Upgrade Core and every agent, and read [what changes](./upgrade#v1-1-4).

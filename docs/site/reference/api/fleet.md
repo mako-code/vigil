@@ -2409,7 +2409,7 @@ POST /api/v1/CreateSwarmSecret
 
 ### InitSwarm {#InitSwarm}
 
-<div class="call-facts"><span>execute</span><span>Operate on the server</span></div>
+<div class="call-facts"><span>execute</span><span>Manage on the server</span></div>
 
 Start a swarm on the server. Make the server the first manager of a new swarm.
 
@@ -2427,7 +2427,7 @@ POST /api/v1/InitSwarm
 
 ### LeaveSwarm {#LeaveSwarm}
 
-<div class="call-facts"><span>execute</span><span>Operate on the server</span><span>asks first in the app</span></div>
+<div class="call-facts"><span>execute</span><span>Manage on the server</span><span>asks first in the app</span></div>
 
 Leave the swarm on the server. Take the server out of its swarm.
 

@@ -72,6 +72,25 @@ A database moves to the new version's schema when Core starts, and an older Core
 
 ## By version {#by-version}
 
+### 1.1.5 {#v1-1-5}
+
+Upgrade Core first, then every agent: many of the [fixes](./release-notes#v1-1-5) are in the agent. Until a server's agent is upgraded, a volume restore there still ends with its connection, and Vigil then says that the volume may hold only part of the backup. No database migration or configuration change is needed. Some things behave differently:
+
+- **Secrets in a Compose file** arrive as you stored them. If an app relied on the changed value (`0123` as `83`, `1.10` as `1.1`, `null` as nothing), store that value instead.
+- **API keys for chosen resources** can no longer set, import, move or delete secrets, with **Manage** either. Use a Manage key on all resources. Such keys still deploy apps that name secrets.
+- **Plain values.** A value sent with `is_secret: true` to a plain name makes it a secret everywhere. Without it, the name stays plain, as before. If a name was plain by mistake, its old values were readable: replace the credential.
+- **A secret sync** where two secrets give the same GitHub name no longer updates that name. Open the sync, look for **Name clash**, and rename one or leave it out. A folder's own secret still wins over one of the same name in a folder below it.
+- **Settings.** Look at **Settings › Diagnostics** once: it names settings Core can't read. A time such as `VIGIL_SESSION_IDLE_S=30m`, ignored until now, counts from this version on.
+- **`VIGIL_TRUSTED_PROXIES: loopback`** did nothing for a Core in a container. Follow [Behind a reverse proxy](/start/installation#behind-a-reverse-proxy). Lockouts and the networks of admins and API keys then go by each client's own address, so check those networks first.
+- **Workflows that react to a failed deploy** now also run when a restart of Core cut the deploy off.
+- **Servers.** Network figures jump to the host's real traffic when the agent runs in a container. A partition the agent can't read, such as `/home`, is shown as **Not measured**: to measure it, see [Every disk of the host](/fleet/connecting#every-disk).
+- **Volume backups with stop** are refused, with an alert, when a container started with `--rm` uses the volume: Docker would delete it.
+- **Notification channels** that choose alert types don't include `VolumeRestoreIncomplete` until you add it.
+- **`vigil validate`** on a folder fails on a Vigil file with a YAML mistake. It passed over such a file before.
+- **Moving an app** to another server: on the new one, its project and folder take the app's present name. Set **Project name** first to keep another.
+- **An install that was started for the first time with a timezone Vigil can't read** has no default workflows. Create them by hand if you want them: `RunAutoUpdates` every day at 03:00 and `RotateAllServerKeys` every day at 06:00.
+- **Going back to 1.1.4** on the same data: decide the waiting approval requests first. 1.1.4 can't read those made or kept by this version.
+
 ### 1.1.4 {#v1-1-4}
 
 Upgrade Core first, then every agent: many of the [fixes](./release-notes#v1-1-4) are in the agent. Until a server's agent is upgraded, a rollback there goes by tag and images built on that server are not scanned; the run says so. No database migration or configuration change is needed. Some things behave differently:

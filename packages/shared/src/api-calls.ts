@@ -4725,6 +4725,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -5733,6 +5734,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -5766,7 +5768,7 @@ export interface Writes {
       ok: boolean;
     };
   };
-  /** Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. The values are secrets unless `is_secret: false`: a name that is plain now becomes one, with every earlier version of it (`made_secret`). `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported. */
+  /** Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. A new name is a secret unless `is_secret: false`, and any other stays what it is; `plain` names those that stay plain values, which everyone with View on them reads. `is_secret: true` makes them secrets, with every earlier version (`made_secret`). `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported. */
   ImportSecrets: {
     params: {
       env?: string | null;
@@ -5781,9 +5783,10 @@ export interface Writes {
       source?: string | null;
     };
     result: {
+      unread: number[];
+      plain?: string[];
       status: "preview";
       changes: ImportLine[];
-      unread: number[];
     } | {
       changes: ImportLine[];
       unread: number[];
@@ -5819,6 +5822,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -6186,6 +6190,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     } | {
@@ -6257,6 +6262,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -6348,6 +6354,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -6506,7 +6513,7 @@ export interface Writes {
       ok: boolean;
     };
   };
-  /** One change to an environment: set, generate or remove values of names in folders. Needs Manage on each. In a protected environment the change waits (status "pending", with its `approval_id`) until someone else approves its request. With `target`, the values are for that server or swarm only (base environment). `is_secret: true` makes a name that is plain a secret, with every earlier version of it (Manage wherever it has a value); left out, a new name is a secret and any other stays what it is. */
+  /** One change to an environment: set, generate or remove values of names in folders. Needs Manage on each. In a protected environment the change waits (status "pending", with its `approval_id`) until someone else approves its request. With `target`, the values are for that server or swarm only (base environment). `is_secret: true` makes a name that is plain a secret, with every earlier version of it (Manage wherever it has a value); left out, a new name is a secret and any other stays what it is. `plain` in the answer: the names that stay plain values, which everyone with View on them reads. */
   SetSecrets: {
     params: {
       env?: string | null;
@@ -6563,6 +6570,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -11569,6 +11577,7 @@ type WorkflowListInfo = {
   schedules: number;
   schedule?: string;
   schedule_format?: "English" | "Cron";
+  schedule_timezone?: string;
   events: number;
   inputs: number;
 };
