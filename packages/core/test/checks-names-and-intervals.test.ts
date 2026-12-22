@@ -93,3 +93,25 @@ test('a certificate no longer watched closes its alert, quietly', async () => {
   await v.write('UpdateApp', { app: 'checked', config: { checks: app.config.checks.map((c: any) => ({ ...c, tls_warn_days: 0 })) } });
   await until('the alert to close', async () => (await v.read('GetAlert', { id: 'cert' })).resolved, 15_000);
 });
+
+test('an app’s checks that recover one after the other: the end names every one that was down, in whole sentences', async () => {
+  const down = new Set(['/a', '/b']);
+  const web = createServer((req, res) => res.writeHead(down.has(req.url!) ? 500 : 200).end());
+  await new Promise<void>((r) => web.listen(0, '127.0.0.1', r));
+  const at = `http://127.0.0.1:${(web.address() as AddressInfo).port}`;
+  try {
+    const checks = ['a', 'b'].map((name) => ({ name, url: `${at}/${name}`, interval_s: 5, retries: 0 }));
+    await v.write('UpdateApp', { app: 'checked', config: { checks } });
+    const alert = async () => (await v.read<any[]>('ListAlerts', { query: { type: 'CheckFailing' } }))[0];
+    await until('both to be down', async () => (await alert())?.data.checks?.length === 2);
+    assert.match((await alert()).body, new RegExp(`Address: ${at}/[ab]\\. \\d+ failed probes in a row\\. On local\\.$`));
+    down.delete('/a');
+    await until('one to be left', async () => (await alert()).data.checks.length === 1);
+    down.delete('/b');
+    await until('the end', async () => (await alert()).resolved);
+    assert.match((await alert()).title, /^The checks on checked pass again: (a, b|b, a)$/);
+  } finally {
+    web.closeAllConnections();
+    web.close();
+  }
+});

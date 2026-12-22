@@ -142,7 +142,7 @@ test('a Browser alerter sends Web Push that the browser decrypts; a gone browser
   // no browser yet: the test says what to do
   await assert.rejects(
     v.run('TestNotificationChannel', { channel: a.id }, 30_000).then((u) => (u.success ? u : Promise.reject(new Error(v.logsOf(u))))),
-    /No browser has turned these notifications on yet/,
+    /No browser has turned on this channel's notifications yet/,
   );
 
   const mine = browser('admin-laptop');

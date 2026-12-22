@@ -294,6 +294,10 @@ function judge(r: Target, c: Check, st: State, shown: string) {
   const last = st.last!;
   // one CheckFailing for the target, naming every check of it that is down now
   const down = failingChecks(r);
+  // every check it named since it opened: its end speaks of all of them
+  const seen = () => [
+    ...new Set([...((openAlert(t, 'CheckFailing', GROUP_KEY)?.data.checks_seen as string[] | undefined) ?? []), ...down]),
+  ];
   if (!down.length) {
     // every open one of the target (nothing when none is open)
     resolveAlert(t, 'CheckFailing', undefined, { data: { ms: last.ms, code: last.code } });
@@ -302,7 +306,7 @@ function judge(r: Target, c: Check, st: State, shown: string) {
       t,
       'CheckFailing',
       'Critical',
-      { ...base, check: down[0], checks: down, error: last.error, code: last.code, fails: st.fails },
+      { ...base, check: down[0], checks: down, checks_seen: seen(), error: last.error, code: last.code, fails: st.fails },
       { key: GROUP_KEY },
     );
   } else if (openAlert(t, 'CheckFailing', GROUP_KEY)) {
