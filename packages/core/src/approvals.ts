@@ -76,7 +76,7 @@ import { core } from './core.ts';
 import { json, newId } from './db.ts';
 import { limitedKey, WORKFLOW_KEY_PREFIX } from './key-scope.ts';
 import { withoutLeaks } from './leaks.ts';
-import { can, canSecret, isAdmin } from './permissions.ts';
+import { can, isAdmin, maySeeLine } from './permissions.ts';
 import { findResource, quietField, resourceName, type ChangeAsked } from './resources.ts';
 import { groupIdsOf, hasCapability } from './roles.ts';
 import {
@@ -407,7 +407,7 @@ const isExecution = (operation: string) => ['DeployApp', 'RollbackApp', 'RunAppS
 function secretLines(change: ChangeRow | undefined, env: SecretEnv | undefined, user: User): ApprovalSecretLine[] {
   if (!change || !env) return [];
   return change.items
-    .filter((i) => canSecret(user, env, secretKey(i.path, i.name), 'View'))
+    .filter((i) => maySeeLine(user, env, i))
     .map((i) => ({
       key: secretKey(i.path, i.name),
       kind: i.kind,
@@ -425,8 +425,8 @@ function secretLines(change: ChangeRow | undefined, env: SecretEnv | undefined, 
  *                     there (its reach is in `can`), and never a secret change
  *   an approver       in one of the policy's groups; with none, whoever holds Manage on the app (a secret
  *                     environment: an admin)
- *   may act on it     Operate on the app; for a secret change, View on every name it touches (nobody approves what
- *                     they cannot see)
+ *   may act on it     Operate on the app; for a secret change, View on every name it touches and on the server a
+ *                     value is for (nobody approves what they cannot see)
  */
 function eligible(r: RequestRow, user: User): ApprovalBar {
   if (user.service_user || user.id === 'System') return 'service';
@@ -441,7 +441,7 @@ function eligible(r: RequestRow, user: User): ApprovalBar {
     if (r.kind === PROTECTION) return '';
     const env = findEnv(r.target_id);
     const change = r.change_id ? getChange(r.change_id) : undefined;
-    if (!env || !change || change.items.some((i) => !canSecret(user, env, secretKey(i.path, i.name), 'View'))) return 'no_permission';
+    if (!env || !change || change.items.some((i) => !maySeeLine(user, env, i))) return 'no_permission';
     return '';
   }
   const target = { type: 'App' as const, id: r.target_id };
@@ -502,17 +502,30 @@ export function mayReadRequest(id: string, user: User): boolean {
   return !!r && mayRead(r, user);
 }
 
-/** Whether this caller may see a request at all: theirs, on something they may read, or as an admin or an auditor. */
+/**
+ * Whether this caller may see a request at all: theirs, on something they may read, or as an admin or an auditor. A
+ * limited API key sees what its person asked for only where it reaches, as it does their runs (GetRun).
+ */
 function mayRead(r: RequestRow, user: User): boolean {
-  if (isAdmin(user) || hasCapability(user, 'audit.read') || requestersOf(r).has(user.id)) return true;
+  if (isAdmin(user) || hasCapability(user, 'audit.read') || (!limitedKey(user) && requestersOf(r).has(user.id))) return true;
   if (r.target_type === SECRET_ENV) {
     // a change of an environment's protection: whoever manages environments, and its approvers
     if (r.kind === PROTECTION) return hasCapability(user, 'secrets.environments.manage') || eligible(r, user) === '';
     const env = findEnv(r.target_id);
     const change = r.change_id ? getChange(r.change_id) : undefined;
-    return !!env && !!change && change.items.some((i) => canSecret(user, env, secretKey(i.path, i.name), 'View'));
+    return !!env && !!change && change.items.some((i) => maySeeLine(user, env, i));
   }
   return can(user, { type: 'App', id: r.target_id }, 'View');
+}
+
+/** A request in a line; a secret change's names only the names the reader may see (an auditor and whoever asked: all). */
+function summaryFor(r: RequestRow, user: User): string {
+  if (r.kind !== 'secret_change' || isAdmin(user) || hasCapability(user, 'audit.read')) return r.summary;
+  if (!limitedKey(user) && requestersOf(r).has(user.id)) return r.summary;
+  const change = r.change_id ? getChange(r.change_id) : undefined;
+  const env = findEnv(r.target_id);
+  const seen = change && env ? change.items.filter((i) => maySeeLine(user, env, i)) : [];
+  return change && env && seen.length < change.items.length ? summaryOf(env, seen, change.source) : r.summary;
 }
 
 function requestOut(r: RequestRow, user: User): ApprovalRequest {
@@ -527,7 +540,7 @@ function requestOut(r: RequestRow, user: User): ApprovalRequest {
     target_name: targetNameOf({ type: r.target_type, id: r.target_id }) || r.target_name,
     operation: r.operation,
     origin: r.origin as ApprovalOrigin,
-    summary: r.summary,
+    summary: summaryFor(r, user),
     comment: r.comment,
     requested_by: r.requested_by,
     requested_by_name: usernameOf(r.requested_by),

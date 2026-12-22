@@ -92,6 +92,8 @@ vigil secrets get STRIPE_KEY --env production --path /shop/payments
 
 `RevealSecret` needs Reveal on that secret. Once a [secrets password](/security/secrets#the-secrets-password) is set, it also needs a session that proved the password in the last five minutes, for admins and everyone else. Someone who holds Reveal on anything may unlock.
 
+A value for one server or swarm also needs View on that server or swarm, in every call that reads, exports, compares or lists it. Without it, the answer is that there is no such server.
+
 Every read is recorded in the [audit log](/security/audit-log) as `secret.revealed`: who, which secret, which environment and version, from which address, with which API key. It also leaves a run. The value is never part of either.
 
 Comparing two versions with their values, making a secret plain, exporting with values and making a share link are reads too. They are checked and recorded the same way.
@@ -116,7 +118,25 @@ vigil write CreateApiKey '{"name": "ci deploy", "access": "View",
 - If you lose Reveal, the key does too.
 - Each read is recorded with the key's name.
 
-A key with reveal paths may call `RevealSecret` and `ExportSecrets` and still nothing else that writes.
+A View only key with reveal paths may call `RevealSecret` and `ExportSecrets` and still nothing else that writes.
+
+### A key for chosen resources {#key-for-chosen-resources}
+
+A key that reaches only chosen resources or tags has no access to secrets outside its reveal paths, whatever its access and its person's. A secret feeds every app that names it, also the ones the key does not reach. So such a key, a Manage key included:
+
+- sets, imports, moves, rolls back and deletes no secret;
+- reads and uses (names in an app it saves) only secrets inside its reveal paths;
+- is told of no other secret, in no list, history or approval request.
+
+To let such a key save an app that names secrets, give it reveal paths that cover them:
+
+```sh
+vigil write CreateApiKey '{"name": "shop editor", "access": "Manage",
+  "resources": [{"type": "App", "id": "shop"}, {"type": "Server", "id": "edge-1"}],
+  "reveal_paths": ["production:/shop/**"]}'
+```
+
+An app such a key saved last runs as that key. If the app names a secret outside the key's paths, its next deploy stops and names the key: save the app again in Vigil. Deploying an app someone else saved needs none of this.
 
 ## AI clients
 
