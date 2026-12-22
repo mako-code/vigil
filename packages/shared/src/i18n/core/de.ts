@@ -158,7 +158,7 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'alert.vigilDoesNotSetItItself': "Vigil setzt ihn nicht selbst: {manual}.",
   'alert.updatesInItsNextWindow': "Die App aktualisiert sich nur in ihren Update-Fenstern selbst: im nächsten.",
   'alert.volumeBackupFailedVOnName': "Volume-Backup fehlgeschlagen: {v} auf {name}",
-  'alert.volumeHoldsOnlyPart': "Es wurde geleert und enthält nur einen Teil des Backups {backup}. {stopped, select, yes {Stell es noch einmal wieder her: Was es nutzt, bleibt bis dahin gestoppt.} other {Stell es noch einmal wieder her, bevor du es nutzt.}}",
+  'alert.volumeHoldsOnlyPart': "Es wurde geleert und enthält nur einen Teil des Backups {backup}. {how, select, stopped {Stell es noch einmal wieder her: Was Vigil dafür gestoppt hat, bleibt bis dahin gestoppt. Ist es in Ordnung, wie es ist, schließ diesen Alert: Dann startet alles wieder, und Vigil sichert das Volume wieder.} new {Es ist ein neues Volume: Lösch es und stell das Backup noch einmal in ein neues wieder her. Ist es in Ordnung, wie es ist, schließ diesen Alert.} other {Stell es noch einmal wieder her, bevor du es nutzt. Ist es in Ordnung, wie es ist, schließ diesen Alert: Dann sichert Vigil das Volume wieder.}}",
   'alert.volumeVOnNameHalfRestored': "Volume nur teilweise wiederhergestellt: {v} auf {name}",
   'alert.volumeVOnNameRestored': "Volume {v} auf {name} wiederhergestellt",
   'alert.volumesNotListed': "Die Volumes ließen sich nicht auflisten: {err}",

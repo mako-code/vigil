@@ -22,7 +22,8 @@
  * for that server) and `volume_backups:index:<server id>` (every backup Core made, with the checksum recorded when it
  * was made: a restore checks the archive against this, never against a file beside it). VolumeBackupFailed opens per
  * volume when a backup fails and resolves at its next good one; VolumeRestoreIncomplete when a restore cleared a volume
- * and did not fill it, until one does.
+ * and did not fill it, until one does or a person dismisses it: the volume is fine as it is then
+ * (`volume_backups:kept:<server id>` until its agent knows).
  *
  * What the agents are at is noted before it is asked for (`volume_backups:work:<server id>`): when the answer cannot be
  * heard (the connection was lost, Core was started again) the agent is asked how it ended once it is back, so a backup
@@ -36,7 +37,9 @@ import { Cron } from 'croner';
 import type {
   BackupFolderEntry,
   AgentMethods,
+  Alert,
   BackupOpen,
+  HalfVolume,
   Log,
   Resource,
   User,
@@ -66,6 +69,7 @@ import {
 import { s3Problem } from '../s3.ts';
 import { execute, read, startExecution, write } from '../api.ts';
 import { agent, isConnected } from '../agents.ts';
+import { bus } from '../bus.ts';
 import { onPoll } from '../monitor.ts';
 import { core } from '../core.ts';
 import { require_ } from '../permissions.ts';
@@ -329,7 +333,10 @@ interface Work {
   /** the backup key it is encrypted to, and the sha256 of the file key Core chose */
   key?: { id: string; file_key_sha256: string };
 }
-type Ended = AgentMethods['volume.outcome']['r'] & { older?: boolean };
+type Ended = AgentMethods['volume.outcome']['r'] & {
+  /** an agent of 1.1 had filled the volume; whether it started what it had stopped was not heard */
+  filled?: boolean;
+};
 
 const workKey = (sid: string) => `volume_backups:work:${sid}`;
 const workOf = (sid: string): Work[] => core.db.kvGet<Work[]>(workKey(sid)) ?? [];
@@ -368,12 +375,25 @@ async function askHowItEnded(s: Resource<'Server'>, w: Work, why: Error, signal?
         // an agent from before this call: all it can be asked is to remove what it may have made
         if (codeOf(e) === 'unknown_method') {
           if (w.method === 'volume.backup') return { found: false };
-          if (!getUpdate(w.run)?.logs.some((l) => l.stage === 'Restore')) throw new Error(why.message);
-          // it ends a restore with the connection, and starts what it had stopped
+          const steps = getUpdate(w.run)?.logs.slice(w.mark) ?? [];
+          const step = steps.find((l) => l.stage === 'Restore');
+          if (!step) throw new Error(why.message);
           const now = Date.now();
+          if (step.end_ts && step.success) {
+            if (!steps.some((l) => l.stage === 'Stop containers' || l.stage === 'Scale to 0'))
+              return { found: true, after: true, filled: true, logs: [] };
+            const stderr = `${why.message}. ${w.volume} holds the whole backup ${w.backup}. Whether what was stopped for it was started again is not known: the agent on ${s.name} is an older one, which cannot say. Look whether it runs.`;
+            return {
+              found: true,
+              after: true,
+              filled: true,
+              logs: [{ stage: 'Start containers', command: '', stdout: '', stderr, success: false, start_ts: now, end_ts: now }],
+            };
+          }
+          // it ends a restore with the connection, and starts what it had stopped
           const stderr = `${why.message}. The agent on ${s.name} is an older one, which stops then and cannot say how far it came: ${w.volume} may hold only part of the backup ${w.backup}. Restore it again, and upgrade the agent.`;
           const l: Log = { stage: 'Restore', command: '', stdout: '', stderr, success: false, start_ts: now, end_ts: now };
-          return { found: true, after: true, incomplete: true, older: true, logs: [l] };
+          return { found: true, after: true, incomplete: true, logs: [l] };
         }
         if (codeOf(e) !== 'disconnected') throw e;
         away = Date.now();
@@ -384,14 +404,73 @@ async function askHowItEnded(s: Resource<'Server'>, w: Work, why: Error, signal?
   throw new Away(`${why.message}. How this ended on ${s.name} is not known yet: Vigil asks, and says it here, once the server is back.`);
 }
 
-const alertHalf = (sid: string, w: Work, stopped: boolean) =>
+const alertHalf = (sid: string, volume: string, half: HalfVolume) =>
   raiseAlert({ type: 'Server', id: sid }, 'VolumeRestoreIncomplete', 'Critical', {
-    key: w.volume,
-    volume: w.volume,
-    backup: w.backup,
-    left_stopped: stopped,
-    run_id: w.run,
+    key: volume,
+    volume,
+    backup: half.backup,
+    half: half.id,
+    left_stopped: half.left_stopped,
+    new: half.new,
+    run_id: getUpdate(half.id) ? half.id : undefined,
   });
+
+// Dismissing that alert says that the volume is fine as it is. Its agent is told, now or once it is back: it starts what
+// it had left stopped, and backs the volume up again
+interface Kept {
+  half: string;
+  volume: string;
+}
+const keptKey = (sid: string) => `volume_backups:kept:${sid}`;
+const keptOf = (sid: string): Kept[] => core.db.kvGet<Kept[]>(keptKey(sid)) ?? [];
+function noteKept(a: Alert) {
+  const { volume, half, closed_by } = a.data as { volume?: string; half?: string; closed_by?: string };
+  if (a.type !== 'VolumeRestoreIncomplete' || !a.resolved || !closed_by || !volume || !half) return;
+  core.db.kvSet(keptKey(a.target.id), [...keptOf(a.target.id).filter((k) => k.half !== half), { half, volume }]);
+  void tellKept(a.target.id);
+}
+const telling = new Map<string, Promise<void>>();
+/** Tell a server's agent which volumes are fine as they are. */
+function tellKept(sid: string): Promise<void> {
+  const now = telling.get(sid);
+  if (now) return now.then(() => tellKept(sid));
+  if (!keptOf(sid).length || !isConnected(sid)) return Promise.resolve();
+  const p = (async () => {
+    for (const k of keptOf(sid)) {
+      let logs: Log[] = [];
+      try {
+        logs = (await agent(sid).call('volume.outcome', { run: k.half, keep: true }, { timeout: 0 })).logs ?? [];
+      } catch (e) {
+        // it is asked again once the server is back
+        if (codeOf(e) === 'disconnected') return;
+        // an older agent left nothing stopped, and refuses no backup
+        if (codeOf(e) !== 'unknown_method')
+          logs = [
+            {
+              stage: 'Keep the volume',
+              command: '',
+              stdout: '',
+              stderr: (e as Error).message,
+              success: false,
+              start_ts: Date.now(),
+              end_ts: Date.now(),
+            },
+          ];
+      }
+      core.db.kvSet(
+        keptKey(sid),
+        keptOf(sid).filter((x) => x.half !== k.half),
+      );
+      if (!logs.length) continue;
+      // what was started, or did not start, is said in a run of its own
+      const u = new UpdateLog('CloseAlert', { type: 'Server', id: sid }, SYSTEM_USER);
+      u.pushAll(logs);
+      u.finish();
+    }
+  })().finally(() => telling.delete(sid));
+  telling.set(sid, p);
+  return p;
+}
 
 /**
  * Ask an agent for a backup or a restore, and take in how it ended, whatever becomes of the connection meanwhile. A
@@ -445,7 +524,7 @@ async function takeIn(s: Resource<'Server'>, w: Work, r: Ended, update: UpdateLo
   }));
   if (r.after) {
     // the step it was at is where it failed
-    update.end(false);
+    if (!update.update.logs.at(-1)?.end_ts) update.end(false);
     update.pushAll(logs);
   } else if (r.found) update.settle(w.mark, logs);
   if (w.method === 'volume.backup') {
@@ -460,6 +539,8 @@ async function takeIn(s: Resource<'Server'>, w: Work, r: Ended, update: UpdateLo
       throw new Error(`The agent on ${s.name} does not know how this backup ended: it was stopped meanwhile, or is an older one. ${left}`);
     }
     if (r.backup) recordBackup(s.id, w, r.backup);
+    // it has an alert, unless its restore was asked for by a Core that opened none
+    if (r.half && !alertsOn(s.id, 'VolumeRestoreIncomplete').includes(w.volume)) alertHalf(s.id, w.volume, r.half);
     return;
   }
   if (!r.found)
@@ -469,8 +550,8 @@ async function takeIn(s: Resource<'Server'>, w: Work, r: Ended, update: UpdateLo
         : `The agent on ${s.name} was stopped in the middle. Some of the chosen files may be missing from ${w.volume}, or cut short: restore them again.`,
     );
   if (w.method !== 'volume.restore') return;
-  if (r.incomplete) alertHalf(s.id, w, !r.older);
-  else if (r.logs?.some((l) => l.stage === 'Restore' && l.success)) resolveAlert(target, 'VolumeRestoreIncomplete', w.volume);
+  if (r.incomplete) alertHalf(s.id, w.volume, { id: w.run, backup: w.backup, left_stopped: !!r.left_stopped, new: !!r.new });
+  else if (r.filled || r.logs?.some((l) => l.stage === 'Restore' && l.success)) resolveAlert(target, 'VolumeRestoreIncomplete', w.volume);
 }
 
 /** A backup an agent made, into the list: the one asked for, encrypted (when it is) with this backup's own file key. */
@@ -498,6 +579,13 @@ async function retain(sid: string, volume: string, ruleId: string | undefined, u
   const mine = backupsOf(sid).filter((b) => b.volume === volume && b.rule === rule.id && b.destination === rule.destination);
   const gone = expiredBackups(mine, rule);
   if (!gone.length) return;
+  if (alertsOn(sid, 'VolumeRestoreIncomplete').includes(volume)) {
+    // an agent of 1.1 backs half a volume up as any other
+    update.stage('Retention', '');
+    update.out(`${volume} is only partly restored, so its older backups are kept until it is restored or its alert is dismissed`);
+    update.end(true);
+    return;
+  }
   update.stage(
     'Retention',
     `keep ${[rule.keep_last ? `the last ${rule.keep_last}` : '', rule.keep_days ? `${rule.keep_days} days` : ''].filter(Boolean).join(' and ')}`,
@@ -847,8 +935,13 @@ export function startVolumeAlertCleanup() {
 /** What the agents were at when Core stopped is followed to its end; what a server that was away left, once it is back. */
 export function startVolumeWork() {
   for (const s of allResources('Server')) for (const w of workOf(s.id)) void followWork(s, w);
+  bus.on((e) => {
+    if (e.type === 'alert') noteKept(e.alert);
+  });
   onPoll((s) => {
-    if (isConnected(s.id)) for (const w of workOf(s.id)) void followWork(s, w);
+    if (!isConnected(s.id)) return;
+    for (const w of workOf(s.id)) void followWork(s, w);
+    void tellKept(s.id);
   });
 }
 
@@ -1003,6 +1096,7 @@ export function registerVolumes() {
       let s3: VolumeBackupS3 | undefined;
       try {
         if (destination === 's3') s3 = s3For(s.id);
+        await tellKept(s.id);
         const stamp = backupStamp(new Date(), randomBytes(2).toString('hex'));
         // encrypted to the backup key's public half (made on first use); the agent gets nothing that opens it
         const key = encryptBackups() ? ensureBackupKey() : null;

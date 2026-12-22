@@ -158,7 +158,7 @@ export const CORE_EN = {
   'alert.vigilDoesNotSetItItself': "Vigil does not set it itself: {manual}.",
   'alert.updatesInItsNextWindow': "It updates itself during its update windows only: in the next one.",
   'alert.volumeBackupFailedVOnName': "Volume backup failed: {v} on {name}",
-  'alert.volumeHoldsOnlyPart': "It was cleared, and only part of the backup {backup} is in it. {stopped, select, yes {Restore it again: what uses it stays stopped until then.} other {Restore it again before you use it.}}",
+  'alert.volumeHoldsOnlyPart': "It was cleared, and only part of the backup {backup} is in it. {how, select, stopped {Restore it again: what Vigil stopped for it stays stopped until then. If it is fine as it is, dismiss this alert: that starts it again, and Vigil backs the volume up again.} new {It is a new volume: delete it, and restore into a new one again. If it is fine as it is, dismiss this alert.} other {Restore it again before you use it. If it is fine as it is, dismiss this alert: Vigil backs the volume up again then.}}",
   'alert.volumeVOnNameHalfRestored': "Volume only partly restored: {v} on {name}",
   'alert.volumeVOnNameRestored': "Volume {v} on {name} restored",
   'alert.volumesNotListed': "The volumes could not be listed: {err}",
