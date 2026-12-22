@@ -10,6 +10,7 @@ import assert from 'node:assert/strict';
 import { createHmac } from 'node:crypto';
 import { readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, test } from 'node:test';
 import { dind } from './dind.ts';
 import { fullDiskEnv } from './full-disk.ts';
@@ -176,6 +177,75 @@ test('many deploys cut off at once start their workflow one after another', { ti
   runs.sort((a, b) => a.start_ts - b.start_ts);
   for (let i = 1; i < 4; i++) assert.ok(runs[i].start_ts >= runs[i - 1].end_ts, 'one began while another ran');
   for (const id of ids) assert.equal((await alertsOf('AppDeployFailed', id)).length, 1);
+});
+
+test('a workflow that waits its turn looks again, and waits through another restart', { timeout: 120_000 }, async () => {
+  const dir = testDataDir(0);
+  // no Docker: the runs are left in the store as a killed Core leaves them
+  const again = () => startCore({ keep: true, dataDir: dir, env: { VIGIL_LOCAL_AGENT: 'false' } });
+  let c = await again();
+  const restart = async (between = () => {}) => {
+    await c.stop();
+    between();
+    c = await again();
+  };
+  try {
+    const server_id = (await c.write('CreateServer', { name: 's1', config: { address: '127.0.0.1:1', enabled: false } })).id;
+    const ids: string[] = [];
+    for (let i = 0; i < 5; i++)
+      ids.push(
+        (
+          await c.write('CreateApp', {
+            name: `a${i}`,
+            config: { server_id, compose: 'services:\n  w:\n    image: busybox:1.37\n' },
+          })
+        ).id,
+      );
+    const make = async (name: string, names: string) =>
+      (await c.write('CreateWorkflow', { name, config: { steps: [nap(4000)], events: [{ on: 'deploy_failed', names }] } })).id as string;
+    const react = await make('react', 'a*');
+    const off = await make('off', 'a2');
+    const gone = await make('gone', 'a2');
+    await restart(() => {
+      const db = new DatabaseSync(join(dir, 'vigil.db'));
+      const add = db.prepare(
+        "INSERT INTO runs (id, operation, start_ts, success, status, operator, target_type, target_id, data) VALUES (?, 'DeployApp', ?, 0, 'InProgress', 'u', 'App', ?, ?)",
+      );
+      const t = Date.now() - 1000;
+      for (const [i, id] of ids.entries())
+        add.run(`cut${i}`, t + i, id, JSON.stringify({ operator_name: 'admin', target_name: `a${i}`, logs: [] }));
+      db.close();
+    });
+    /** what the cut-off runs started: the workflow and the run it reacts to */
+    const reactions = async () =>
+      (await c.read<any[]>('ListActivity', { operation: 'RunWorkflow', limit: 100 }))
+        .map((r) => [r.target.id, JSON.parse(r.other_data ?? '{}').parent as string])
+        .filter(([, parent]) => parent?.startsWith('cut'));
+    await until('the first reaction', async () => (await reactions()).length === 1);
+    // a1 is deployed by hand while its workflow waits; one workflow is switched off, one deleted
+    await c.execute('DeployApp', { app: ids[1] });
+    await c.write('UpdateWorkflow', { workflow: off, config: { events: [{ on: 'deploy_failed', names: 'a2', enabled: false }] } });
+    await c.write('DeleteWorkflow', { workflow: gone });
+    await until('the next reaction', async () => (await reactions()).length === 2);
+    const before = c.output();
+    await restart();
+    await until('the last reaction', async () => (await reactions()).some(([, run]) => run === 'cut4'));
+    await sleep(5000);
+    assert.deepEqual(
+      (await reactions()).sort(([, a], [, b]) => a!.localeCompare(b!)),
+      ['cut0', 'cut2', 'cut3', 'cut4'].map((run) => [react, run]),
+    );
+    const said = before + c.output();
+    assert.match(said, /react was not started for a1 that a restart of Core cut off: it was deployed since/);
+    assert.match(said, /off was not started for a2 that a restart of Core cut off: the workflow is switched off for it/);
+    assert.match(said, /A workflow was not started for a2 that a restart of Core cut off: the workflow was deleted/);
+    await restart();
+    await sleep(6000);
+    assert.equal((await reactions()).length, 4);
+  } finally {
+    await c.stop();
+    rmSync(dir, { recursive: true, force: true });
+  }
 });
 
 test('a volume backup Core stopped in is followed to its end: listed, or its alert opens', { timeout: 120_000 }, async () => {
