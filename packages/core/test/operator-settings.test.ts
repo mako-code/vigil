@@ -13,8 +13,9 @@ import { join } from 'node:path';
 import { RESOURCE_TYPES, VERSION } from '@vigil/shared';
 import { parseYamlDocs } from '@vigil/shared/sync-format';
 import { runHostCommand, startCore, testDataDir, testPort, type Vigil, agentBin } from './helpers.ts';
-import { parseFrameAncestors, passwordMinLength } from '../src/config.ts';
+import { ignoredSettings, ldapCheckS, mcpIdleS, parseFrameAncestors, passwordMinLength, readCoreConfig, timezone } from '../src/config.ts';
 import { escapeLabel, metricsAllowed } from '../src/metrics.ts';
+import { s3Problem } from '../src/s3.ts';
 import { core, initCore } from '../src/core.ts';
 import { createUserWithPassword, verifyPassword, getUserRow } from '../src/users.ts';
 
@@ -85,6 +86,106 @@ test('password minimum: default 8, never under 8 nor over 128', () => {
   assert.equal(passwordMinLength('many'), 8);
 });
 
+/** What `read` gives with these variables set; the environment is as it was afterwards. */
+function under<T>(vars: Record<string, string | undefined>, read: () => T): T {
+  const was = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  const set = (all: Record<string, string | undefined>) => {
+    for (const [k, v] of Object.entries(all)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  };
+  set(vars);
+  try {
+    return read();
+  } finally {
+    set(was);
+  }
+}
+
+test('settings: a value Core cannot read is said, and the default or the nearest one it takes is used', () => {
+  const said = (vars: Record<string, string>) => {
+    const c = under(vars, () => readCoreConfig());
+    const [name, value] = Object.entries(vars)[0]!;
+    return { c, used: ignoredSettings().find((x) => x.name === name && x.value === value)?.used };
+  };
+  for (const [name, value, used] of [
+    ['VIGIL_PORT', 'abc', '8460'],
+    ['VIGIL_PASSWORD_MIN_LENGTH', '12chars', '8'],
+    ['VIGIL_SESSION_IDLE_S', '30 minutes', '43200'],
+    ['VIGIL_SESSION_IDLE_S', '-1', '0'],
+    ['VIGIL_JWT_TTL_S', '0', '60'],
+    ['VIGIL_JWT_TTL_S', '401d', '34560000'],
+    // a timer set longer than this fires at once, again and again
+    ['VIGIL_RESOURCE_POLL_INTERVAL_S', '2592000', '2147483'],
+    ['VIGIL_MONITORING_INTERVAL_S', '5sec', '5'],
+    ['VIGIL_KEEP_STATS_FOR_DAYS', '14d', '14'],
+    ['VIGIL_KEEP_AUDIT_FOR_DAYS', 'forever', '365'],
+    ['VIGIL_MCP_IDLE_S', 'long', '1800'],
+    ['VIGIL_LDAP_CHECK_INTERVAL_S', '1', '5'],
+    ['VIGIL_TRUSTED_PROXIES', 'localhost', ''],
+    ['VIGIL_ALLOWED_ORIGINS', 'vigil.example.com', ''],
+  ] as const)
+    assert.equal(said({ [name]: value }).used, used, `${name}=${value}`);
+  assert.equal(said({ VIGIL_SESSION_IDLE_S: 'soon' }).c.session_idle_s, 43_200);
+  const zone = said({ VIGIL_TIMEZONE: 'Mars/Base' });
+  assert.equal(zone.used, zone.c.timezone);
+  assert.doesNotThrow(() => new Intl.DateTimeFormat('en', { timeZone: zone.c.timezone }));
+  // one that is right is not named
+  assert.equal(said({ VIGIL_SESSION_IDLE_S: '45m' }).used, undefined);
+  // a backup goes nowhere rather than to AWS when its own address is mistyped
+  const s3 = said({ VIGIL_BACKUP_S3_ENDPOINT: 'minio:9000' }).c.backup_s3;
+  assert.deepEqual(s3Problem({ ...s3, bucket: 'backups', access_key_id: 'a', secret_access_key: 'b' }), { code: 'err.s3.endpointHttps' });
+});
+
+test('settings: a public address no browser could sign in at stops Core, with the value and an example', () => {
+  for (const value of ['vigil.example.com', 'vigil.example.com:8460', 'https://'])
+    assert.throws(
+      () => under({ VIGIL_PUBLIC_URL: value }, () => readCoreConfig()),
+      (e: Error) =>
+        e.message === `VIGIL_PUBLIC_URL: ${JSON.stringify(value)} is not an http or https address (as https://vigil.example.com)`,
+      value,
+    );
+});
+
+test('settings: a time takes seconds or a unit; what was valid before still is, and an empty value is one not set', () => {
+  const idle = (v: string) => under({ VIGIL_SESSION_IDLE_S: v }, () => readCoreConfig().session_idle_s);
+  assert.deepEqual(
+    ['1800', '90s', '30m', '12h', '7d', '1.5h', ' 60 ', '0', ''].map(idle),
+    [1800, 90, 1800, 43_200, 604_800, 5400, 60, 0, 43_200],
+  );
+  const c = under(
+    {
+      VIGIL_PORT: '',
+      VIGIL_PUBLIC_URL: ' https://vigil.example.com:8443/ ',
+      VIGIL_TRUSTED_PROXIES: 'loopback, 10.0.0.7,172.16.0.0/12, 2001:db8::/32',
+      VIGIL_ALLOWED_ORIGINS: 'https://other.example.com, http://10.0.0.7:8460',
+      VIGIL_MONITORING_INTERVAL_S: '0.5',
+      VIGIL_RESOURCE_POLL_INTERVAL_S: '1d',
+    },
+    () => readCoreConfig(),
+  );
+  assert.deepEqual(
+    [c.port, c.public_url, c.monitoring_interval_s, c.resource_poll_interval_s],
+    [8460, 'https://vigil.example.com:8443/', 0.5, 86_400],
+  );
+  assert.deepEqual([mcpIdleS(), ldapCheckS()], [1800, 300]);
+});
+
+test('settings: the timezone is a name Vigil can read, also from a TZ only the C library reads', () => {
+  const zone = (TZ: string | undefined, VIGIL_TIMEZONE?: string) => under({ TZ, VIGIL_TIMEZONE }, timezone);
+  assert.equal(zone('Europe/Berlin'), 'Europe/Berlin');
+  assert.equal(zone('Asia/Tokyo', 'Europe/Berlin'), 'Europe/Berlin');
+  assert.equal(zone('Asia/Tokyo', ''), 'Asia/Tokyo');
+  assert.equal(zone(':Asia/Tokyo'), 'Asia/Tokyo');
+  assert.equal(zone('/usr/share/zoneinfo/Asia/Tokyo'), 'Asia/Tokyo');
+  assert.equal(zone('Nope/Nope'), 'UTC');
+  for (const tz of [undefined, '', ':/etc/localtime', 'CET-1CEST']) {
+    const z = zone(tz);
+    assert.doesNotThrow(() => new Intl.DateTimeFormat('en', { timeZone: z }), `${tz} gave ${z}`);
+  }
+});
+
 test('metrics token: a bearer of exactly the token, compared as digests in constant time', () => {
   const t = METRICS_TOKEN;
   assert.equal(metricsAllowed(`Bearer ${t}`, t), true);
@@ -148,12 +249,18 @@ test('start-up: a *_FILE that cannot be read, a setting given both ways, or a fr
     [{ VIGIL_SECRET_DB_FILE: join(files, 'gone') }, /VIGIL_SECRET_DB_FILE names .*gone/],
     [{ VIGIL_VAULT_KEY_FILE: files }, /VIGIL_VAULT_KEY_FILE names .*not a plain file/],
     [{ VIGIL_FRAME_ANCESTORS: 'https://dash.example.com; script-src *' }, /VIGIL_FRAME_ANCESTORS: .* is not an origin/],
+    [{ VIGIL_PUBLIC_URL: 'vigil.example.com' }, /VIGIL_PUBLIC_URL: .* is not an http or https address/],
+    [{ VIGIL_PORT: '84600', VIGIL_LOCAL_AGENT: 'false' }, /VIGIL_PORT: "84600" is not a port from 0 to 65535/],
+    [{ VIGIL_SIGN_UPS: 'on' }, /VIGIL_SIGN_UPS is .*on.*: it is off or approval/],
+    [{ VIGIL_SECURITY_POLICY: '{"two_step":{"required":"nobody"}}' }, /VIGIL_SECURITY_POLICY: .*two_step.required/],
+    [{ VIGIL_BIND: 'no-such-host.invalid', VIGIL_LOCAL_AGENT: 'false' }, /cannot listen on VIGIL_BIND no-such-host.invalid, VIGIL_PORT/],
   ];
   for (const [env, want] of cases) {
     const r = await runMain(MAIN, env);
     assert.equal(r.status, 1, `${JSON.stringify(env)}: ${r.stdout}${r.stderr}`);
-    assert.match(r.stderr, /Core did not start/);
+    assert.match(r.stderr, /level=ERROR msg="Core did not start: /);
     assert.match(r.stderr, want);
+    assert.doesNotMatch(r.stderr, /^\s+at /m, 'one line, no stack');
     assert.ok(
       !`${r.stdout}${r.stderr}`.includes(METRICS_TOKEN) && !`${r.stdout}${r.stderr}`.includes('plain-token-value'),
       'no value is printed',
@@ -441,6 +548,7 @@ test('reset-password: on the host, with Core running: a new password once, sessi
   assert.equal(r.status, 0, r.stderr);
   const pw = /^\s{2}(\S+)$/m.exec(r.stdout)?.[1] ?? '';
   assert.ok(pw.length >= 24, r.stdout);
+  assert.match(r.stdout, /Change the password after signing in \(Your account › Sign-in\)/);
   assert.equal(
     (await fetch(`${v.url}/auth/me`, { headers: { cookie: old } }).then((x) => x.json() as Promise<any>)).user,
     null,

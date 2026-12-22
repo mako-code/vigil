@@ -552,7 +552,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: mako-code/vigil/actions/blueprint-plan@v1.1.0
+      - uses: mako-code/vigil/actions/blueprint-plan@v1.1.4
         with:
           url: https://vigil.example.com
           blueprint: fleet

@@ -98,6 +98,7 @@ import {
   submitChange,
   updateEnv,
   updateSecretMeta,
+  versionOpens,
   usesOfSecret,
   versionOf,
   type ChangeItem,
@@ -1996,7 +1997,8 @@ function registerAccess() {
   );
 }
 
-const sameValue = (s: SecretRow, cur: VersionRow, value: string) => (s.is_secret ? openVersion(cur) === value : cur.value === value);
+const sameValue = (s: SecretRow, cur: VersionRow, value: string) =>
+  s.is_secret ? versionOpens(cur) && openVersion(cur) === value : cur.value === value;
 
 /** The grant every install starts with: everyone may use (and so read the names of) secrets of unprotected environments. */
 const EVERYONE_PATTERN = '*:/**';

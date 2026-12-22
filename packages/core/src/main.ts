@@ -17,6 +17,8 @@ import { checkCoreDowngrade, finishCoreUpgrade, pendingCoreUpgrade, startUpgrade
 import { volumeWorkRuns } from './modules/volumes.ts';
 import { alertRestored } from './modules/core-backup.ts';
 import { endInstancesOnStop } from './modules/build-machines.ts';
+import { replaceLostKeys, sayUnopened } from './lost-keys.ts';
+import { securityPolicy } from './policy.ts';
 import { log } from './log.ts';
 
 // `main.ts reset-password <username>`: a command on Core's host against its data dir, then out (reset-password.ts)
@@ -40,15 +42,19 @@ if (process.argv[2] === 'enable-password-sign-in') {
 let c: ReturnType<typeof initCore>;
 try {
   c = initCore();
+  // the environment's security policy (VIGIL_SIGN_UPS, VIGIL_SECURITY_POLICY) is read with the other settings
+  securityPolicy();
 } catch (e) {
-  // a setting that cannot be read (a *_FILE that is not there, both forms set, a frame origin that is not one)
+  // a setting that cannot be read (a *_FILE that is not there, both forms set, a number that is not one)
   log.error(`Core did not start: ${(e as Error).message}`);
   process.exit(1);
 }
 log.info(`Data in ${c.config.data_dir}`);
 // a vault key that cannot be read stops Core here, before anything sealed is needed (it is never replaced)
+let replaced = 0;
 try {
   checkVaultKey();
+  replaced = replaceLostKeys();
 } catch (e) {
   log.error(`Core did not start: ${(e as Error).message}`);
   process.exit(1);
@@ -66,6 +72,8 @@ reconcileAll();
 startMonitor();
 // the audit log: a restore says so in the chain, the head is signed every hour, old events go by retention, sinks are fed
 startAudit();
+// what no vault key here opens is named (a backup restored without its key)
+sayUnopened(replaced);
 // and everyone who is told of alerts hears of a restore, through the channels the database now holds
 alertRestored();
 startServer().once('listening', () => {

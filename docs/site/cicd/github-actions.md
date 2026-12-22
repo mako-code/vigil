@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { deployments: write }
     steps:
-      - uses: mako-code/vigil/actions/deploy@v1.1.0
+      - uses: mako-code/vigil/actions/deploy@v1.1.4
         with:
           url: https://vigil.example.com
           app: api-staging
@@ -52,7 +52,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions: { deployments: write }
     steps:
-      - uses: mako-code/vigil/actions/deploy@v1.1.0
+      - uses: mako-code/vigil/actions/deploy@v1.1.4
         with:
           url: https://vigil.example.com
           app: api
@@ -69,7 +69,7 @@ Here `api-staging` and `api` are [image apps](/deploying/apps#one-image): `image
 For an app from git, give its `commit` and the `images` it should run, one `service=image` a line:
 
 ```yaml
-      - uses: mako-code/vigil/actions/deploy@v1.1.0
+      - uses: mako-code/vigil/actions/deploy@v1.1.4
         with:
           url: https://vigil.example.com
           app: shop
@@ -126,7 +126,7 @@ jobs:
       deployments: write       # the Action reports a GitHub Deployment
       contents: read
     steps:
-      - uses: mako-code/vigil/actions/deploy@v1.1.0
+      - uses: mako-code/vigil/actions/deploy@v1.1.4
         with:
           url: https://vigil.example.com
           app: api
@@ -184,7 +184,7 @@ If `api` is a [protected app](/security/approvals), the deploy makes an approval
 
 ```yaml
       - id: vigil
-        uses: mako-code/vigil/actions/deploy@v1.1.0
+        uses: mako-code/vigil/actions/deploy@v1.1.4
         with:
           url: https://vigil.example.com
           app: api

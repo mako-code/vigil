@@ -38,7 +38,7 @@ The body is the call's params as a JSON object; `{}` for a call that takes none 
 { "app": "web" }
 ```
 
-The param that names a thing is its word, in every call on it: `GetApp`, `UpdateApp`, `RenameApp` and `DeleteApp` all take `app` (a sync's word is `sync`); a user is `user`, a group `user_group`, a tag `tag`, an image, network or volume `image`, `network` or `volume`. An Update, an alert or an API key is named by its `id` or `key`.
+The param that names a thing is its word, in every call on it: `GetApp`, `UpdateApp`, `RenameApp` and `DeleteApp` all take `app` (a blueprint's word is `blueprint`, a notification channel's `channel`); a user is `user`, a group `user_group`, a tag `tag`, an image, network or volume `image`, `network` or `volume`. An Update, an alert or an API key is named by its `id` or `key`.
 
 ```json
 { "app": "web", "config": { "verify_s": 30 } }

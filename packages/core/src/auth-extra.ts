@@ -56,6 +56,7 @@ import {
 } from './users.ts';
 import { directoryConfirm, directoryStillAllows, DirectoryUnreachable, isLdapUser, ldapOn } from './ldap.ts';
 import { openValue, sealValue, totpPurpose } from './at-rest.ts';
+import { storedOpens } from './vault.ts';
 import { refuseLimitedKey } from './key-scope.ts';
 import { failed, lockedSeconds, passed, secondFactorKey, throttle } from './lockout.ts';
 import { securityPolicy } from './policy.ts';
@@ -246,8 +247,21 @@ function secondFactorCode(user_id: string, code: string): boolean {
   if (!row?.totp_secret) return false;
   const c = code.trim();
   // kept sealed (at-rest.ts); opened for this check only
-  if (/^\d{3}\s?\d{3}$/.test(c)) return useTotp(user_id, openValue(row.totp_secret, totpPurpose(user_id)), c.replace(/\s/g, ''));
+  if (/^\d{3}\s?\d{3}$/.test(c))
+    return (
+      storedOpens(row.totp_secret, totpPurpose(user_id)) &&
+      useTotp(user_id, openValue(row.totp_secret, totpPurpose(user_id)), c.replace(/\s/g, ''))
+    );
   return useRecoveryCode(user_id, c);
+}
+/**
+ * Why a code was refused. Where Core cannot open the account's authenticator (a backup restored without its vault key)
+ * no code is ever right: the person is told that, and what to do, not to try again.
+ */
+function codeRefused(user: User): { code: string; params?: Record<string, string> } {
+  const sealed = getUserRow(user.id)?.totp_secret;
+  if (!sealed || storedOpens(sealed, totpPurpose(user.id))) return { code: 'err.authExtra.thatCodeIsNotRight' };
+  return { code: 'err.authExtra.authenticatorKeyIsGone', params: { username: user.username } };
 }
 
 /**
@@ -315,9 +329,7 @@ export async function reauth(user: User, p: { password?: string; code?: string; 
   throw new HttpError(
     403,
     // named for what was sent: a code alone is a wrong code, also on an account with a password
-    (p.password || !p.code) && (row.password_hash || directory)
-      ? { code: 'err.authExtra.thatPasswordIsNotRight' }
-      : { code: 'err.authExtra.thatCodeIsNotRight' },
+    (p.password || !p.code) && (row.password_hash || directory) ? { code: 'err.authExtra.thatPasswordIsNotRight' } : codeRefused(user),
   );
 }
 
@@ -444,7 +456,7 @@ async function strongProof(user: User, p: ProofParams, ctx: ApiContext) {
     accountLocked(user.id);
     if (!secondFactorCode(user.id, code)) {
       accountFailed(user.id);
-      throw refuse('err.authExtra.thatCodeIsNotRight');
+      throw new HttpError(403, codeRefused(user));
     }
   }
 }
@@ -733,8 +745,7 @@ export function extraAuthRoutes() {
     // a code from the app where the policy asks this person for their key: refused before it is looked at (a recovery
     // code, which is no six digits, goes on: it always works, once, counted and audited as before)
     if (/^\d{3}\s?\d{3}$/.test((p.code ?? '').trim())) refuseUnlessItCounts(t.user, 'code', { method: t.method, second: true });
-    if (!p.code || !secondFactorCode(t.user.id, p.code))
-      ticketFailed(t, new HttpError(401, { code: 'err.authExtra.thatCodeIsNotRight' }), 'totp');
+    if (!p.code || !secondFactorCode(t.user.id, p.code)) ticketFailed(t, new HttpError(401, codeRefused(t.user)), 'totp');
     return c.json({ user: ticketDone(c, t, /^\d{3}\s?\d{3}$/.test(p.code!.trim()) ? 'totp' : 'recovery_code') });
   });
   r.post('/mfa/passkey/options', async (c) => {

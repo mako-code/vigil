@@ -118,7 +118,7 @@ localhost:5000/vigil-agent:1.0.1 is sha256:9a54f0b6…
 Signature checked: a sigstore bundle signed with the key (key G2FmYDgTRQoU…)
 ```
 
-When Core runs from docker compose, change its image line afterwards, as **Settings › Core** says, or the next `docker compose up` starts the old version again:
+When Core runs from docker compose, change its image line afterwards, as **Settings › Core** says, or the old version comes back the next time compose makes the container again:
 
 ```yaml
     image: localhost:5000/vigil-core:1.0.1

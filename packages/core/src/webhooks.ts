@@ -792,7 +792,10 @@ async function handle(c: Context) {
   else {
     action ||= allowed[0];
     if (!allowed.includes(action))
-      return c.json({ error: `A ${slug} webhook does ${allowed.join(' or ')}, not ${action}`, usage: DOCS }, 400);
+      return c.json(
+        { error: `${slug === 'app' ? 'An' : 'A'} ${slug} webhook does ${allowed.join(' or ')}, not ${action}`, usage: DOCS },
+        400,
+      );
   }
   // the git host's own pings when a hook is saved
   const hostEvent =

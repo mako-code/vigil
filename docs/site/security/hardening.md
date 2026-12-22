@@ -13,7 +13,7 @@ Vigil drives Docker on every server it manages, and whoever drives Docker is roo
 | **Core's host** (its data directory and `keys/`) | everything: every secret, every server. Guard it as you would your most trusted machine |
 | **An admin account** | everything Vigil can do, on every server; read secrets once it proves the [secrets password](./secrets#the-secrets-password) |
 | **Terminal on a server** | root on that host |
-| **Manage on an app, build or repo** that runs on a server | a shell on that server, as its agent: their pre-deploy, post-deploy, pre-build, on-clone and on-pull commands run there, and a compose file or a volume setting may mount any folder of the host. Treat it as root on that host |
+| **Manage on an app or build** that runs on a server | a shell on that server, as its agent: the commands it runs before and after a deploy, or before a build, run there, and a compose file or a volume setting may mount any folder of the host. Treat it as root on that host |
 | **Manage on a server** | change how Vigil reaches it, its volumes' files and backups |
 | **Operate on an app** | deploy whatever its config says, as configured by someone with Manage |
 | **An agent's host** | that host, and the secrets of that host alone; never Core or other servers |
@@ -102,7 +102,7 @@ An inbound agent listens on every interface of its container, and refuses to lis
 
 | Address | What it gives |
 |---|---|
-| `/health` | `{"ok":true,"version":"1.1.0"}`: that Vigil runs, and its version |
+| `/health` | `{"ok":true,"version":"1.1.4"}`: that Vigil runs, and its version |
 | `/docs/` | this documentation |
 | `/openapi.json`, `/schema/vigil.json` | the shape of the API and of blueprint files; nothing of yours |
 | `/auth/…` | the sign-in pages and calls, and an invitation's page (`/auth/invite/<token>`: nothing without the token) |
@@ -117,11 +117,11 @@ Everything else needs a session or an API key. If the version in `/health` is mo
 
 All three images are built from one `Dockerfile` in the repository. What a build takes from outside is pinned to its content: the Node base image and microsandbox by digest, the Docker CLI by SHA-256, Compose and Buildx by Go module checksums, every npm package by the hash in the lockfile. The two images an agent pulls by itself are pinned by digest too: the vulnerability scanner, and the small busybox image that volume backups, restores and file edits run in. A check in CI fails when something is not. If you name your own with `VIGIL_SCANNER_IMAGE` or `VIGIL_HELPER_IMAGE`, give it a digest as well (`registry.example.com/busybox:1.37@sha256:…`): a tag alone can be moved.
 
-- **Run a version you chose.** `latest` is whatever the registry says it is on the day a host pulls it. Pin a version (`ghcr.io/mako-code/vigil-core:1.1.0`), or its digest, which cannot be moved at all:
+- **Run a version you chose.** `latest` is whatever the registry says it is on the day a host pulls it. Pin a version (`ghcr.io/mako-code/vigil-core:1.1.4`), or its digest, which cannot be moved at all:
 
   ```sh
-  docker pull ghcr.io/mako-code/vigil-core:1.1.0
-  docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/mako-code/vigil-core:1.1.0
+  docker pull ghcr.io/mako-code/vigil-core:1.1.4
+  docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/mako-code/vigil-core:1.1.4
   # ghcr.io/mako-code/vigil-core@sha256:4f1c…
   VIGIL_IMAGE=ghcr.io/mako-code/vigil-core@sha256:4f1c… docker compose up -d
   ```

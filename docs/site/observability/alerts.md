@@ -53,7 +53,7 @@ A resolved alert keeps the level it reached, and notification channels are told 
 | `ServerMem` | Memory | memory use is over its thresholds (75%, 95%) |
 | `ServerDisk` | Disk | a disk's use is over its thresholds (75%, 95%) |
 | `ServerVersionMismatch` | Agent version | the agent's version differs from Core's |
-| `SwarmUnhealthy` | Swarm unhealthy | a swarm's managers report it unhealthy, twice in a row |
+| `SwarmUnhealthy` | Swarm unhealthy | a swarm's managers report it unhealthy, or none of them can be asked, twice in a row (after Core starts, agents get 45 seconds to connect first) |
 | `ImageVulnerabilities` | Image vulnerabilities | a scheduled scan finds fixable vulnerabilities at the server's severity |
 | **Apps and sandboxes** | | |
 | `ContainerStateChange` | Container state | a container of an app stopped, died or turned unhealthy |
@@ -87,7 +87,7 @@ A resolved alert keeps the level it reached, and notification channels are told 
 | `BreakGlass` | Break-glass | an admin opened a [break-glass window](/security/approvals#break-glass): Critical, open until the window ends, and sent to every notification channel whatever it filters by |
 | `SecretsChangedSinceDeploy` | Secrets changed since deploy | a [secret an app was deployed with](/secrets/using-secrets#when-a-secret-changes) has another value now (until its next deploy, or until the value is what it was deployed with) |
 | **Vigil** | | |
-| `CoreDowngraded` | Core downgraded | Core started on an older version than the newest it was upgraded to from the app, often `docker compose up` with a file that still names the old image (until it runs that version again; see [Upgrading Vigil](/operations/upgrading)) |
+| `CoreDowngraded` | Core downgraded | Core started on an older version than the newest it was upgraded to from the app, often because compose made the container again from a file that still names the old image (until it runs that version again; see [Upgrading Vigil](/operations/upgrading)) |
 
 Each resource has switches for the alerts it raises: a server's **When CPU crosses a line**, an app's **Alert when its state changes**, a workflow's **Alert when a run fails**. `ListAlertTypes` returns this list. A notification channel's **Send a test** sends one more type, `Test`, which opens no alert.
 

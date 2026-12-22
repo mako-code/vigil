@@ -30,6 +30,7 @@ import {
 import { AUTO_UPDATE, read, startExecution, write, type ExecuteContext } from '../api.ts';
 import { agent } from '../agents.ts';
 import { core } from '../core.ts';
+import { scanHoldS } from '../config.ts';
 import { json } from '../db.ts';
 import { require_, requireAdmin } from '../permissions.ts';
 import { findResource, getResource, updateInfo } from '../resources.ts';
@@ -42,7 +43,7 @@ import { scanAndKeep } from './scans.ts';
 type Target = { type: 'App'; id: string };
 const KV = 'scan_policy';
 /** how long an auto update held up by a scan waits before the same new image(s) are scanned again */
-const HOLD_MS = () => Math.max(1, Number(process.env.VIGIL_SCAN_HOLD_S) || 86_400) * 1000;
+const HOLD_MS = () => scanHoldS() * 1000;
 
 function globalPolicy(): ScanPolicy {
   const p = core.db.kvGet<Partial<ScanPolicy>>(KV) ?? {};

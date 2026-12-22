@@ -16,7 +16,8 @@ A preview app runs a pull request's code on a server of its own, at an address o
     web:
       image: ghcr.io/acme/web:${WEB_TAG:-main}
       labels:
-        traefik.http.routers.${PREVIEW_NAME:-shop}.rule: Host(`${PREVIEW_HOST:-shop.preview.example.com}`)
+        # a list, not a map: compose fills a variable in a value, never in a key
+        - "traefik.http.routers.${PREVIEW_NAME:-shop}.rule=Host(`${PREVIEW_HOST:-shop.preview.example.com}`)"
   ```
 
   Turn on **Template** in its settings so it stays out of your lists.
@@ -45,7 +46,7 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - run: curl -fsSLo vigil.mjs https://github.com/mako-code/vigil/releases/download/v1.1.0/vigil-1.1.0.mjs
+      - run: curl -fsSLo vigil.mjs https://github.com/mako-code/vigil/releases/download/v1.1.4/vigil-1.1.4.mjs
       - name: Make or update the preview
         if: github.event.action != 'closed'
         run: |

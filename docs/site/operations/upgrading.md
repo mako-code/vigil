@@ -167,23 +167,27 @@ If the new Core doesn't come up, the copy of the database goes once it is back i
 
 ### Core run by docker compose
 
-The new container keeps the compose project's labels, but your compose file still names the old image, so the next `docker compose up` would start the old version again. Vigil sees the labels and says so:
+The new container keeps the compose project's labels, so a plain `docker compose up` sees no change and leaves it running. But your compose file still names the old image: the next time compose makes the container again (after a change to the file, a `down` and `up`, or with `--force-recreate`), the old version starts. Vigil sees the labels and says so:
 
 - before the upgrade, in the upgrade's dialog and on **Settings › Core**: which file and service, and the line to put in it;
 - after it, on **Settings › Core** and in the run: the exact line, by digest, with **Copy the line**:
 
 ```txt
-Core runs from /srv/vigil/compose.yaml, service vigil, and was upgraded from 1.0.0 to 1.1.0 here; change its image line to the one below (or the new tag, image: ghcr.io/mako-code/vigil-core:1.1.0), or the next docker compose up brings back 1.0.0.
+Core runs from /srv/vigil/compose.yaml, service vigil, and was upgraded from 1.0.0 to 1.1.0 here; change its image line to the one below (or the new tag, image: ghcr.io/mako-code/vigil-core:1.1.0), or 1.0.0 comes back the next time compose makes the container again (after a change to the file, a down and up, or with --force-recreate).
 image: ghcr.io/mako-code/vigil-core@sha256:4f1c…
 ```
 
 With the `compose.yaml` Vigil ships, you can set `VIGIL_IMAGE` instead of editing the file:
 
 ```sh
-VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.0 docker compose up -d
+VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.4 docker compose up -d
 ```
 
-The note goes once compose has made the container again from the file. If an older Core starts anyway, Core raises one **Core downgraded** alert (`CoreDowngraded`) at start, naming the line to fix. It stays open until Core runs the version it was upgraded to again.
+The note goes once compose has made the container again from the file.
+
+To start an older version on purpose, restore the data directory from before the upgrade ([Going back](/prologue/upgrade#going-back)), name the old image and tell compose to make the container again: `docker compose up -d --force-recreate`. Without that flag compose may leave the newer one running.
+
+If an older Core starts anyway, Core raises one **Core downgraded** alert (`CoreDowngraded`) at start, naming the line to fix. It stays open until Core runs the version it was upgraded to again.
 
 ### Core from a checkout
 

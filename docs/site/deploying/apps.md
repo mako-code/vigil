@@ -311,7 +311,7 @@ An agent can hold secrets that never leave its host: `VIGIL_SECRET_NAME=value` i
 1. **Clone or pull** the repository (git apps), or write the compose file (apps whose compose file is in Vigil, and image apps).
 2. **Registry login**, when the app names a registry account.
 3. **Command before deploy**, in its folder.
-4. **Take it down first**, when **Containers made again** (`recreate`) is **Every one, each deploy** (`always`): `docker compose down`, so every container is made again. With **The ones that changed** (`changed`, the default) compose makes again only the containers whose config or image changed.
+4. **Take it down first**, when **Recreate containers** (`recreate`) is **All of them, at every deploy** (`always`): `docker compose down`, so every container is made again. With **The ones that changed** (`changed`, the default) compose makes again only the containers whose config or image changed.
 5. **Pull images** (**Pull images first**, `pull`, on by default), and **Build images** when `compose_build` is on. A server whose agent has `VIGIL_PULL_POLICY=missing` pulls only the images it does not have yet (`docker compose pull --policy missing`); an [auto update](./auto-updates) and a CI's call still pull, and **Pull images only** always does. See [Pull policy](#pull-policy).
 6. **Compose up**: `docker compose up -d`, with the app's `up_args`.
 7. **Command after deploy**.

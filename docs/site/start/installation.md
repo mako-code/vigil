@@ -141,12 +141,45 @@ server {
 Then tell Core the proxy is one it can believe, so rate limits count each client rather than the proxy, set the public address, and publish Core's port to this host alone, so nobody reaches it around the proxy:
 
 ```yaml
+services:
+  vigil:
+    # … as above, plus:
     ports:
       - "127.0.0.1:8460:8460"
     environment:
       VIGIL_PUBLIC_URL: https://vigil.example.com
-      VIGIL_TRUSTED_PROXIES: loopback        # or the proxy's address
+      VIGIL_TRUSTED_PROXIES: 172.30.84.1     # the gateway of the network below
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.84.0/24
+          gateway: 172.30.84.1
 ```
+
+Core runs in a container here, so a proxy on the host does not reach it from `127.0.0.1`: the connection comes from the gateway of the compose project's network. The `networks` part gives that network a fixed address, so the gateway stays the same; take another private range if yours uses this one. Compose has to make the network again for it:
+
+```sh
+docker compose down
+docker compose up -d --wait
+```
+
+The address differs with where the proxy and Core run:
+
+| Setup | `VIGIL_TRUSTED_PROXIES` |
+|---|---|
+| Core in a container, the proxy on the same host | the gateway of Core's network, as above |
+| Core and the proxy in containers on one network | the proxy container's address, or that network's subnet |
+| Core run from source, the proxy on the same host | `loopback` |
+| The proxy on another machine | that machine's address |
+
+To check it, sign in and open **Settings › Security policy**: the address it shows as yours should be your own. When a proxy Core does not trust names a client, Core says so once in its log, with the address to set, and **Settings › Diagnostics** lists it:
+
+```txt
+level=WARN msg="172.30.84.1 names clients in X-Forwarded-For and Core does not trust it, so everyone who comes through it counts as 172.30.84.1: rate limits lock them out together. If it is your reverse proxy, set VIGIL_TRUSTED_PROXIES=172.30.84.1"
+```
+
+Anyone who reaches Core directly can send that header too. If you run no proxy, there is nothing to set.
 
 With an https address in `VIGIL_PUBLIC_URL`, the session cookie is sent over https only and browsers are told to keep to https. With an http one, sign-ins and sessions cross the network readable: fine on your own machine, nowhere else.
 

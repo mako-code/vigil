@@ -38,6 +38,7 @@ import type { ResourceTarget, User } from '@vigil/shared';
 import { coreText, type Coded } from '@vigil/shared/i18n/core';
 import { guardHost } from './probe.ts';
 import { core } from './core.ts';
+import { ldapCheckS } from './config.ts';
 import { json } from './db.ts';
 import { openValue, sealValue } from './at-rest.ts';
 import { recordWrite } from './updates.ts';
@@ -857,10 +858,7 @@ export async function oneDirectorySignIn<T>(fn: () => Promise<T>): Promise<T> {
 
 // ------------------------------------------------------------------ the check every few minutes
 
-const checkMs = () => {
-  const v = Number(process.env.VIGIL_LDAP_CHECK_INTERVAL_S);
-  return Number.isFinite(v) && v >= 5 ? v * 1000 : 5 * 60_000;
-};
+const checkMs = () => ldapCheckS() * 1000;
 let checking = false;
 /** Every directory user Vigil knows, asked about once: refused ones are marked. Returns how many were refused. */
 async function checkDirectoryUsers(): Promise<number> {

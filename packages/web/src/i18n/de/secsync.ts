@@ -38,7 +38,7 @@ export default {
   'secsync.notPushed': "Nicht gepusht",
   'secsync.off': "Aus",
   'secsync.openAppPermissions': "Berechtigungen der App auf GitHub öffnen",
-  'secsync.openGithubApp': "Einstellungen › GitHub öffnen",
+  'secsync.openGithubApp': "Einstellungen › GitHub-App öffnen",
   'secsync.permissionLine': "Die GitHub-App braucht Secrets (write) für Repository-Secrets oder Environments (write) für die Secrets einer Umgebung. Vigil fragt nur hier danach.",
   'secsync.permissionStays': "Die App behält ihre Berechtigung auf GitHub",
   'secsync.permissionStaysLine': "Es gibt keinen Sync mehr, aber auf GitHub behält die App die Berechtigungen Secrets und Environments, bis du sie dort in den Einstellungen der App entfernst.",

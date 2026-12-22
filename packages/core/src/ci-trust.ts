@@ -88,7 +88,7 @@ import {
   CI_KEY_PREFIX,
   type CiSessionScope,
 } from './users.ts';
-import { open as vaultOpen, seal as vaultSeal } from './vault.ts';
+import { open as vaultOpen, seal as vaultSeal, storedOpens } from './vault.ts';
 import { log } from './log.ts';
 
 // ------------------------------------------------------------------ rules
@@ -740,6 +740,13 @@ export function rotateCiReceiveKey(by: string): { key_id: string; key: string; c
   const next = newReceiveKey(by);
   core.db.kvSet(RECEIVE_KV, [...kept, next]);
   return { key_id: next.key_id, key: next.public, created_at: next.created_at };
+}
+/** At start (lost-keys.ts): a receive key whose private half no vault key here opens is replaced; jobs ask for the new one. */
+export function replaceLostCiReceiveKey(): number {
+  const cur = receiveKeys().find((k) => !k.retired_at);
+  if (!cur || storedOpens(cur.private, RECEIVE_PURPOSE)) return 0;
+  rotateCiReceiveKey('System');
+  return 1;
 }
 /** Rotation of the vault key (modules/vault-rotate.ts): the private halves sealed again. */
 export function resealCiReceiveKeys(re: (sealed: string, purpose: string) => string) {

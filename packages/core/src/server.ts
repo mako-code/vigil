@@ -96,9 +96,27 @@ export function clientAddress(socketAddress: string | undefined, forwardedFor: s
   }
   return seen;
 }
+/**
+ * Addresses Core does not trust that named a client in X-Forwarded-For: most often a reverse proxy nobody told Core
+ * about, and then everyone behind it is one address to the rate limits, the networks and the audit log. Each is said
+ * once in the log and kept for Settings › Diagnostics; a few at most, as anyone who reaches Core can send the header.
+ */
+const untrusted = new Set<string>();
+export const untrustedForwarders = (): string[] => [...untrusted];
+function noteForwarder(socketAddress: string | undefined, forwardedFor: string | undefined) {
+  if (!forwardedFor || untrusted.size >= 5) return;
+  const sock = normalIp((socketAddress ?? '').replace(/^::ffff:/, ''));
+  if (!ipBytes(sock) || untrusted.has(sock) || isTrustedProxy(sock, trustedProxies())) return;
+  untrusted.add(sock);
+  log.warn(
+    `${sock} names clients in X-Forwarded-For and Core does not trust it, so everyone who comes through it counts as ${sock}: rate limits lock them out together. If it is your reverse proxy, set VIGIL_TRUSTED_PROXIES=${[...trustedProxies(), sock].join(',')}`,
+  );
+}
 export function clientIp(c: Context): string {
   const env = c.env as { incoming?: { socket?: { remoteAddress?: string } } } | undefined;
-  return clientAddress(env?.incoming?.socket?.remoteAddress, c.req.header('x-forwarded-for'));
+  const sock = env?.incoming?.socket?.remoteAddress;
+  noteForwarder(sock, c.req.header('x-forwarded-for'));
+  return clientAddress(sock, c.req.header('x-forwarded-for'));
 }
 
 /**
@@ -470,7 +488,9 @@ export function startServer() {
       const key = header(req.headers['x-api-key']);
       const viaKey = !!key;
       const session = viaKey ? undefined : cookieOf(req.headers.cookie, SESSION_COOKIE);
-      const ip = clientAddress(req.socket.remoteAddress, header(req.headers['x-forwarded-for']));
+      const forwardedFor = header(req.headers['x-forwarded-for']);
+      noteForwarder(req.socket.remoteAddress, forwardedFor);
+      const ip = clientAddress(req.socket.remoteAddress, forwardedFor);
       const user = viaKey ? userFromApiKey(key, header(req.headers['x-api-secret']), ip) : userFromSession(session, { ip });
       if (!viaKey && !sameOrigin(req.headers.origin, req.headers.host, req.headers['x-forwarded-host'])) {
         socket.write('HTTP/1.1 403 Forbidden\r\n\r\n');
@@ -582,7 +602,13 @@ export function startServer() {
     socket.destroy();
   };
 
+  const failed = (e: Error) => {
+    log.error(`Core did not start: it cannot listen on VIGIL_BIND ${core.config.bind}, VIGIL_PORT ${core.config.port}: ${e.message}`);
+    process.exit(1);
+  };
+  server.once('error', failed);
   server.listen(core.config.port, core.config.bind, () => {
+    server.off('error', failed);
     log.info(`Vigil Core ${core.config.version} on http://${core.config.bind}:${core.config.port}`);
   });
   return server;

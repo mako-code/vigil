@@ -1,10 +1,11 @@
 #!/usr/bin/env node
 // Settings › Core and Settings › Diagnostics, driven in a real browser against a Core, with a stand-in release
-// channel (packages/core/test/fake-registry.ts, started here: 1.0.1 is out), a second agent of its own (sets-core-edge,
-// the Go agent started here, outbound, so it is behind the channel) and a server nothing answers (sets-core-gone).
+// channel (packages/core/test/fake-registry.ts, started here: the version after this checkout's is out), a second agent
+// of its own (sets-core-edge, the Go agent started here, outbound, so it is behind the channel) and a server nothing
+// answers (sets-core-gone).
 // Checks, in order:
 //   1 Core: its version, the versions' rows, identity and addresses, the agents with the one behind
-//   2 Check now: the run ends, the newest Core and agent are read (1.0.1), the header says 1.0.1 is out, Upgrade agents
+//   2 Check now: the run ends, the newest Core and agent are read, the header says it is out, Upgrade agents
 //     offers the one behind; it asks first (cancelled), then runs (and fails: an agent outside a container is upgraded
 //     by hand, said in a toast)
 //   3 a release channel whose registry gives no token (the answer rewritten in the browser): one sentence, its words
@@ -16,7 +17,7 @@
 //   6 upkeep: each asked first; Rotate Core's key and Clear the git cache cancelled, Rotate server keys and Clear the git
 //     cache run, each with its last run under it
 //   7 Diagnostics: the figures, the checks worst first with their fixes, each engine's facts, what failed last; Check
-//     again reads afresh (fresh: true); the edge agent stopped: its check fails without a reload
+//     again reads afresh (fresh: true); what no vault key opens and a proxy Core does not trust, named; the edge agent stopped: its check fails without a reload
 //   8 someone who is not an admin: no Check now, no upgrade settings, no upkeep, the language as a value; Diagnostics
 //     without Core's reach to git and registries
 //   9 the language switched live on both pages; Rotate Core's key run last (the fingerprint changes)
@@ -32,7 +33,7 @@
 // Everything it makes is named sets-core-* (SETTINGS_CORE_PREFIX) and removed at the end.
 import { DIND } from '../packages/core/test/dind.ts';
 import { fileURLToPath } from 'node:url';
-import { mkdirSync, rmSync } from 'node:fs';
+import { mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { spawn } from 'node:child_process';
 import { chromium } from 'playwright-core';
@@ -89,7 +90,12 @@ const runEnds = (id, ms = 60000) =>
   }, ms);
 
 // ---------------------------------------------------------------- the stand-in channel, the edge agent, the gone server
-const tags = ['1.0.0-rc.4', '1.0.0', '1.0.1'];
+// what is out: the version after the one this checkout runs, so there is always something to upgrade to
+const NEXT = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8')).version.replace(
+  /^(\d+\.\d+\.)(\d+).*$/,
+  (_, line, patch) => `${line}${Number(patch) + 1}`,
+);
+const tags = ['1.0.0-rc.4', '1.0.0', NEXT];
 const registry = await fakeRegistry({ port: REG_PORT, repos: { 'mako-code/vigil-core': tags, 'mako-code/vigil-agent': tags } });
 const ours = (n) => n.startsWith(`${PREFIX}-`);
 async function cleanServers() {
@@ -298,9 +304,9 @@ check(await has('Release notes'), 'Versions: release notes, breaking changes, ho
 // ---------------------------------------------------------------- 2 Check now
 console.log('2 Check now');
 await button('Check now').click();
-check(!!(await until(async () => (await rowValue('Newest Core')) === '1.0.1', 30000)), 'Check now: the newest Core is read (1.0.1)');
-check((await rowValue('Newest agent')) === '1.0.1', 'Check now: the newest agent is read (1.0.1)');
-check(!!(await until(() => has('1.0.1 out'), 10000)), 'the header says 1.0.1 is out');
+check(!!(await until(async () => (await rowValue('Newest Core')) === NEXT, 30000)), `Check now: the newest Core is read (${NEXT})`);
+check((await rowValue('Newest agent')) === NEXT, `Check now: the newest agent is read (${NEXT})`);
+check(!!(await until(() => has(`${NEXT} out`), 10000)), `the header says ${NEXT} is out`);
 check(!!(await until(() => has('1 of 2 behind'), 10000)), 'Agents: 1 of 2 behind (the facts line)');
 check(
   !!(await until(async () => (await inPage().getByText('Check for upgrades').count()) >= 1, 10000)),
@@ -309,7 +315,7 @@ check(
 await button('Upgrade agents').click();
 const dialog = page.getByRole('dialog');
 await dialog.waitFor({ timeout: 5000 });
-check(/Upgrade 1 agent to 1\.0\.1/.test(await dialog.innerText()), 'Upgrade agents asks first, step by step');
+check((await dialog.innerText()).includes(`Upgrade 1 agent to ${NEXT}`), 'Upgrade agents asks first, step by step');
 await page.waitForTimeout(400);
 await page.screenshot({ path: join(out, 'core', 'flow-upgrade-agents-en-light-1440.png') });
 await button('Cancel', dialog).click();
@@ -317,7 +323,7 @@ await dialog.waitFor({ state: 'hidden' });
 expected = /Upgrade agents/;
 await button('Upgrade agents').click();
 await dialog.waitFor({ timeout: 5000 });
-await button('Upgrade to 1.0.1', dialog).click();
+await button(`Upgrade to ${NEXT}`, dialog).click();
 check(!!(await toastSays('Upgrade agents failed')), 'Upgrade agents runs: an agent outside a container is said to fail in a toast');
 expected = null;
 
@@ -359,7 +365,7 @@ const inContainer = async (route) => {
   body.core.by_hand_commands = undefined;
   body.core.compose = {
     before: {
-      line: 'image: 127.0.0.1:8496/mako-code/vigil-core:1.0.1',
+      line: `image: 127.0.0.1:8496/mako-code/vigil-core:${NEXT}`,
       text: 'Core runs from compose.yaml; after the upgrade, change its image line to the new tag.',
     },
   };
@@ -371,7 +377,7 @@ check(!(await has('Upgrade Core manually')), 'in a container: no way by hand');
 check(!!(await until(() => has('Copy the line'), 5000)), 'in a container run by compose: the line its file needs');
 await button('Upgrade Core').click();
 await dialog.waitFor({ timeout: 5000 });
-check(/Upgrade Core to 1\.0\.1/.test(await dialog.innerText()), 'Upgrade Core asks first, with what happens');
+check((await dialog.innerText()).includes(`Upgrade Core to ${NEXT}`), 'Upgrade Core asks first, with what happens');
 await page.waitForTimeout(400);
 await page.screenshot({ path: join(out, 'core', 'flow-upgrade-core-en-light-1440.png') });
 await button('Cancel', dialog).click();
@@ -458,6 +464,33 @@ await button('Check again').click();
 check(!!(await until(() => has('Checked'), 15000)), 'Check again: Checked');
 check(freshReads > before, 'Check again reads afresh (fresh: true)');
 await page.screenshot({ path: join(out, 'diagnostics', 'flow-check-again-en-light-1440.png'), fullPage: true });
+// what no vault key opens and a proxy Core does not trust (the answer rewritten in the browser): named, with what to do
+await page.route('**/api/v1/GetDiagnostics', async (route) => {
+  const res = await route.fetch();
+  const body = await res.json();
+  body.core.unopened = {
+    secrets: [{ key: '/shop/DB_PW', env: 'production' }],
+    accounts: ['ada'],
+    others: [{ kind: 'resource', type: 'NotificationChannel', name: 'ops' }],
+  };
+  body.core.untrusted_forwarders = ['172.30.84.1'];
+  await route.fulfill({ response: res, json: body });
+});
+await go(page, '/settings/diagnostics');
+const rowSays = async (name, ...words) => {
+  const text = await checkRows().filter({ hasText: name }).first().innerText();
+  return words.every((w) => text.includes(w));
+};
+check(
+  await rowSays('The stored secrets open', '/shop/DB_PW (production)', 'Enter these secrets again'),
+  'a secret that does not open is named',
+);
+check(await rowSays('Codes from authenticator apps', 'ada', 'Reset the two-step sign-in'), 'and whose authenticator cannot be checked');
+check(await rowSays('The other values Vigil keeps sealed', 'ops'), 'and what else is entered again');
+check(await rowSays("Core sees each client's own address", '172.30.84.1', 'VIGIL_TRUSTED_PROXIES'), 'a proxy Core does not trust is named');
+await page.screenshot({ path: join(out, 'diagnostics', 'flow-does-not-open-en-light-1440.png'), fullPage: true });
+await page.unroute('**/api/v1/GetDiagnostics');
+await go(page, '/settings/diagnostics');
 expected = new RegExp(`${PREFIX}-edge`);
 edge.kill();
 await new Promise((r) => edge.once('exit', r));

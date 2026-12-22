@@ -32,6 +32,8 @@ import { putObject } from '../s3.ts';
 import { pipeline } from 'node:stream/promises';
 import { DecryptStream, EncryptStream, ENCRYPTED_EXT, fingerprint, readHeader, withKeys } from '@vigil/shared/node/backup-crypt';
 import { allBackupKeys, encryptBackups, ensureBackupKey } from '../backup-key.ts';
+import { unopenedAccounts, unopenedLines } from '../lost-keys.ts';
+import { unopenedSecrets } from '../secret-store.ts';
 import { log } from '../log.ts';
 import { raiseAlert } from './alerts.ts';
 
@@ -203,6 +205,9 @@ export function registerCoreBackup() {
       `A Vigil database at schema ${facts.schema} with ${facts.users} user${facts.users === 1 ? '' : 's'} and ${facts.resources} resource${facts.resources === 1 ? '' : 's'}; integrity ok`,
     );
     ctx.update.end(true);
+
+    // what this Core has no vault key for is said now, while the restore can still be taken back
+    for (const line of unopenedIn(tmp)) ctx.update.out(line);
 
     ctx.update.stage('Keep a copy of the current database');
     const keepDir = join(backupsDir(), 'pre-restore');
@@ -399,6 +404,17 @@ function checkBackupFile(path: string): { schema: number; users: number; resourc
     if (!admin) throw new HttpError(400, { code: 'err.misc.thatBackupHasNoEnabledAdmin' });
     const resources = (db.prepare('SELECT COUNT(*) AS n FROM resources').get() as { n: number }).n;
     return { schema, users: users.length, resources };
+  } finally {
+    db.close();
+  }
+}
+
+/** What of a backup would not open here, in lines for its run: its secrets and the accounts with an authenticator. */
+function unopenedIn(path: string): string[] {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const all = <T>(q: string) => db.prepare(q).all() as T[];
+    return unopenedLines({ secrets: unopenedSecrets(all), accounts: unopenedAccounts(all) });
   } finally {
     db.close();
   }
