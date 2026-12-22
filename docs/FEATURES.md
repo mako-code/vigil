@@ -463,7 +463,7 @@ configuration fields and cross-cutting features. Their status and notes are main
 | `EnableApiKey` | answered | [policy-api.test.ts](../packages/core/test/policy-api.test.ts) | `packages/core/test/policy-api.test.ts`, `packages/core/test/scoped-keys-attacks.test.ts` |
 | `EndBreakGlass` | answered | [approvals.test.ts](../packages/core/test/approvals.test.ts) | `packages/core/test/approvals.test.ts` |
 | `EndImport` | answered | [import-arcane.test.ts](../packages/core/test/import-arcane.test.ts) | `packages/core/test/import-komodo.test.ts`, `import-folders.test.ts`, `import-portainer.test.ts`, `import-arcane.test.ts` |
-| `ExecuteContainerExec` | answered | [fleet.test.ts](../packages/core/test/fleet.test.ts) | `packages/core/test/fleet.test.ts` |
+| `ExecuteContainerExec` | answered | [fleet.test.ts](../packages/core/test/fleet.test.ts) | `packages/core/test/fleet.test.ts`; `packages/core/test/long-commands-and-rebuilds.test.ts` (up to 10,000 characters) |
 | `ExecuteSandboxExec` | answered | [sandboxes.test.ts](../packages/core/test/sandboxes.test.ts) | `packages/core/test/sandboxes.test.ts`, `packages/core/test/checks-and-sandboxes-attacks.test.ts` |
 | `ExecuteAppExec` | answered | [fleet.test.ts](../packages/core/test/fleet.test.ts) | `packages/core/test/fleet.test.ts`, `packages/core/test/security.test.ts` |
 | `ExecuteTerminal` | answered | [fleet.test.ts](../packages/core/test/fleet.test.ts) | `packages/core/test/fleet.test.ts` |

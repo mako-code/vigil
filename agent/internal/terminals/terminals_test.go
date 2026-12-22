@@ -224,6 +224,10 @@ func TestExecuteEndsWhateverTheCommandIs(t *testing.T) {
 		}{
 			{"echo hi # a comment", "hi", 0}, {"sleep 0 &", "", 0}, {"echo a;", "a", 0}, {"echo it's", "", -1}, {"echo 'one\ntwo'", "one\r\ntwo", 0},
 			{"cd /; X=kept", "", 0}, {"echo $PWD-$X", "/-kept", 0}, {"(exit 7)", "", 7}, {"cat <<E\nin here\nE", "in here", 0},
+			// longer than a line of the terminal holds, parted at a quote, between lines and inside a letter's bytes
+			{"echo '" + strings.Repeat("x é ! $HOME ", 900) + "' | wc -c; (exit 5)", "11701", 5},
+			{"X=long; cat <<'E' | tail -n 1\n" + strings.Repeat("!no it's a \\line\n", 400) + "end $X\nE", "end $X", 0}, {"echo $X; set | grep -c vigil_", "long\r\n0", 1},
+			{"echo " + strings.Repeat("y ", 900) + "; echo it's", "", -1}, {"echo after", "after", 0},
 		} {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			var ev events

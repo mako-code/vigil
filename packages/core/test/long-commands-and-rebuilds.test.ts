@@ -1,10 +1,13 @@
 /**
- * A build started the moment a cancelled one has ended.
+ * A command run in a container whatever its length (a terminal's line holds only so much), and a build started the
+ * moment a cancelled one has ended.
  *
  *   node --test packages/core/test/long-commands-and-rebuilds.test.ts
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { dind } from './dind.ts';
+import { ensure } from './images.ts';
 import { RUN, startCore, type Vigil } from './helpers.ts';
 
 const P = `lcr-${RUN}-`;
@@ -13,7 +16,40 @@ let v: Vigil;
 before(async () => {
   v = await startCore({ env: { VIGIL_RESOURCE_POLL_INTERVAL_S: '3600', VIGIL_CARE_ONLY: P } });
 });
-after(() => v?.stop());
+after(async () => {
+  await v?.stop();
+  for (const what of ['sh', 'ash', 'bash'])
+    try {
+      dind('rm', '-f', `${P}${what}`);
+    } catch {
+      // it was not made
+    }
+});
+
+test('a long command in a container runs whole, in a new session and in one that is there', { timeout: 180_000 }, async () => {
+  for (const [shell, image] of [
+    ['sh', 'busybox:1.37'],
+    ['ash', 'alpine'],
+    ['bash', 'node:22-bookworm-slim'],
+  ] as const) {
+    ensure(image);
+    const container = `${P}${shell}`;
+    dind('run', '-d', '--init', '--name', container, image, 'sleep', '3600');
+    for (const n of [10, 1_000, 3_000, 10_000, 3_000]) {
+      // quotes, a dollar, more than one line and letters of several bytes, wherever the line is parted
+      const word = `it's "é" $HOME \\ `;
+      const text = word.repeat(Math.ceil(n / word.length));
+      const command = `cat <<'END' | md5sum; X=${n}; echo "kept $X"; (exit 7)\n${text}\nEND`;
+      const want = (await import('node:crypto')).createHash('md5').update(`${text}\n`).digest('hex');
+      const r = await Promise.race([
+        v.write('ExecuteContainerExec', { server: 'local', container, command }),
+        sleep(20_000).then(() => 'still running after 20 s'),
+      ]);
+      assert.equal(typeof r, 'object', `${image}, ${n} characters: ${JSON.stringify(r)}`);
+      assert.match(JSON.stringify(r), new RegExp(want), `${image}, ${n} characters: ${JSON.stringify(r).slice(0, 500)}`);
+    }
+  }
+});
 
 test('a build started the moment a cancelled one has ended finds its Dockerfile', { timeout: 180_000 }, async () => {
   const b = await v.write('CreateBuild', {
