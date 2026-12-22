@@ -69,7 +69,7 @@ Open `http://localhost:8460`. The sign-in page says where that file is; sign in 
 
 ### Pin a version
 
-`latest` follows every release. To upgrade only when you choose, pin a version with `VIGIL_IMAGE`: `1.1` follows that line's fixes, `1.1.2` stays put.
+`latest` follows every release. To upgrade only when you choose, pin a version with `VIGIL_IMAGE`: `1.1` follows that line's fixes, `1.1.3` stays put.
 
 ```sh
 VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1 docker compose up -d
@@ -80,8 +80,8 @@ A tag is what the registry says it is on the day you pull. A digest names the im
 Each release is signed with cosign and the project's key by the release workflow. Its public key is `cosign.pub` at the root of the repository. To check an image before you run it, with that file beside you:
 
 ```sh
-cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.2
-docker buildx imagetools inspect ghcr.io/mako-code/vigil-core:1.1.2 --format '{{ json .SBOM }}'        # its SBOM
+cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.3
+docker buildx imagetools inspect ghcr.io/mako-code/vigil-core:1.1.3 --format '{{ json .SBOM }}'        # its SBOM
 ```
 
 The signatures are not in a public transparency log, so the check skips it (`--insecure-ignore-tlog=true`); the key is what proves the image came from the release workflow. Each image also carries an SBOM and a provenance attestation.
@@ -252,7 +252,7 @@ docker run -d --name vigil-agent --restart unless-stopped \
   -e VIGIL_CONNECT_AS=web-1 \
   -e VIGIL_CORE_PUBLIC_KEYS=… \
   -e VIGIL_PROC_DIR=/host/proc -e VIGIL_PORT=0 \
-  ghcr.io/mako-code/vigil-agent:1.1.2
+  ghcr.io/mako-code/vigil-agent:1.1.3
 ```
 
 Use your Core's own version as the image tag, as **Connect a server** does, never `latest`: an agent that speaks another protocol is refused, and a server whose agent is behind says so until you [upgrade it](/operations/upgrading). `/etc/vigil` holds the agent's key and its apps' folders; keep it on the host so they survive a new container. The socket is all of Docker on that server, and so root on it: see [Hardening › The Docker socket](/security/hardening#the-docker-socket). `VIGIL_PORT=0` means this agent listens on nothing; it only dials Core. [Connecting a server](/fleet/connecting) explains each mode, the keys, and what to do when one does not connect.

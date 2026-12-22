@@ -23,7 +23,7 @@ docker run -d --name vigil-agent --restart unless-stopped \
   -e VIGIL_CONNECT_AS=web-1 \
   -e VIGIL_CORE_PUBLIC_KEYS=… \
   -e VIGIL_PROC_DIR=/host/proc -e VIGIL_PORT=0 \
-  ghcr.io/mako-code/vigil-agent:1.1.2
+  ghcr.io/mako-code/vigil-agent:1.1.3
 ```
 
 On a host without the images, install msb (`curl -fsSL https://install.microsandbox.dev | sh`); the agent finds it through `VIGIL_MSB_BIN`, then `PATH`, then `~/.microsandbox/bin/msb`.

@@ -1,6 +1,6 @@
 /** @vigil/shared: everything both ends and the browser agree on. Node-only helpers live under ./node/. */
 /** Vigil's version: the root package.json's, set with `npm run release -- <version>` (scripts/release.mjs). */
-export const VERSION = '1.1.2';
+export const VERSION = '1.1.3';
 export * from './common.ts';
 export * from './common-schema.ts';
 export * from './resources.ts';

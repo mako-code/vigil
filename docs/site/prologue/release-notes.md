@@ -10,13 +10,13 @@ What each version of Vigil brings, newest first. Anything in a later version tha
 
 Vigil follows semantic versioning. Core and every agent report one version; an agent whose version differs from Core's raises a **ServerVersionMismatch** alert (turn it off on a server's **Settings** tab with **When its agent's version differs from Core's**). Upgrade Core first, then the agents.
 
-Each release is published as three images, `ghcr.io/mako-code/vigil-core`, `ghcr.io/mako-code/vigil-agent` and `ghcr.io/mako-code/vigil-cli`, for linux/amd64 and linux/arm64, signed with cosign and the project's key (`cosign.pub` in the repository; see [Installation](/start/installation)) and carrying an SBOM and provenance. Each is tagged with its version (`1.1.2`), its minor line (`1.1`, which moves to each patch), its major (`1`) and `latest`. The public release workflow gives a pre-release its exact version tag (for example, `1.1.0-rc.1`). Until the first stable version is tagged, it also assigns `latest` to pre-release images. Pin the exact version when testing. The GitHub release attaches the CLI as one file (`vigil-<version>.mjs`) and the agent as one file per platform, each signed with the same key (`<file>.sigstore.json`) and with its SHA-256, and lists every change since the release before.
+Each release is published as three images, `ghcr.io/mako-code/vigil-core`, `ghcr.io/mako-code/vigil-agent` and `ghcr.io/mako-code/vigil-cli`, for linux/amd64 and linux/arm64, signed with cosign and the project's key (`cosign.pub` in the repository; see [Installation](/start/installation)) and carrying an SBOM and provenance. Each is tagged with its version (`1.1.3`), its minor line (`1.1`, which moves to each patch), its major (`1`) and `latest`. The public release workflow gives a pre-release its exact version tag (for example, `1.1.0-rc.1`). Until the first stable version is tagged, it also assigns `latest` to pre-release images. Pin the exact version when testing. The GitHub release attaches the CLI as one file (`vigil-<version>.mjs`) and the agent as one file per platform, each signed with the same key (`<file>.sigstore.json`) and with its SHA-256, and lists every change since the release before.
 
 The API, the file formats, the settings and the environment variables keep their names within a major version. [Compatibility](/reference/compatibility) says what that promise covers.
 
-## Unreleased {#unreleased}
+## 1.1.3 {#v1-1-3}
 
-This release fixes several security problems. Upgrade Core and every agent, and read [what to check](./upgrade#unreleased).
+This release fixes several security problems that let people with limited access reach further than their grants: see the [security advisory](https://github.com/mako-code/vigil/security/advisories/GHSA-fqr9-jpxc-859w). Upgrade Core and every agent, and read [what to check](./upgrade#v1-1-3).
 
 ### Security
 
@@ -48,7 +48,7 @@ This release fixes several security problems. Upgrade Core and every agent, and 
 - **New secret** and **Import** ask before Escape discards what you typed or pasted. Signing in with an empty password or a missing two-step code says what is missing, and no longer counts as a wrong try.
 - A server without the Docker Compose plugin is named as such when a deploy fails.
 
-[What to check when you upgrade](./upgrade#unreleased).
+[Upgrade from 1.1.2](./upgrade#v1-1-3).
 
 ## 1.1.2 {#v1-1-2}
 
