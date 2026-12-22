@@ -21,7 +21,7 @@ import { SLUG } from '../lib/paths';
 import { ago, dateTime, duration, tick } from '../lib/format';
 import { runOutcome, runState } from '../lib/runs';
 import { runLine } from '../lib/run-words';
-import { scheduleWords } from '../lib/schedule-words';
+import { scheduleWords, zoneOf } from '../lib/schedule-words';
 import { ALERT_WORDS } from '../lib/alert-words';
 import { alertSaid } from '../lib/alert-said';
 import { opWords } from '../lib/format';
@@ -191,7 +191,9 @@ function ComingUp({ type, items }: { type: ResourceType; items: ListItem[] }) {
                   <span className="truncate text-foreground">{r.name}</span>
                   <span className="shrink-0 text-muted-foreground tabular-nums">{ago(r.info.next_run)}</span>
                 </span>
-                <span className="truncate text-meta text-muted-foreground">{scheduleWords(r.info.schedule_format, r.info.schedule)}</span>
+                <span className="truncate text-meta text-muted-foreground">
+                  {scheduleWords(r.info.schedule_format, r.info.schedule, zoneOf(r.info.schedule_timezone), r.info.next_run)}
+                </span>
               </span>
               {/* its state, its mark and its word, at the row's end */}
               <StateMark state={r.state} type={type} className="shrink-0" />

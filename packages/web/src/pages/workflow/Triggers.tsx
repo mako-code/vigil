@@ -14,13 +14,13 @@ import { Switch } from '@/etro/ui/switch';
 import { AlarmIcon, ClockIcon, CloseIcon, PlusIcon } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
 import { kindName } from '../../lib/kinds';
-import { cronWords } from '../../lib/schedule-words';
+import { cronInZone, cronWords, zoneOf } from '../../lib/schedule-words';
 import { ALERT_WORDS } from '../../lib/alert-words';
 import { useCanChange } from '../../lib/access';
 import { Columns, Section } from '../../components/page';
 import { BoolRow, FormSection, ReadOnlyFence, SaveBar, TextField, useDraft } from '../../components/ConfigForm';
 import { Countdown, WebhookRows } from '../../components/RunParts';
-import { eventWords, hookVerbs, META, zoneOf, type Ev, type Sched, type WorkflowConfig } from './model';
+import { eventWords, hookVerbs, META, type Ev, type Sched, type WorkflowConfig } from './model';
 import { unreadWords } from '../../components/NewFlow';
 import { fmt, lower, t } from '../../i18n';
 
@@ -298,7 +298,9 @@ function NextRuns({ schedules, on, typed }: { schedules: Sched[]; on: boolean; t
     .filter((s) => s.enabled && s.schedule.trim())
     .flatMap((s) => {
       const r = nextRuns(s.format ?? 'English', s.schedule.trim(), zoneOf(s.timezone), 5);
-      return r.error ? [] : r.runs.map((at) => ({ at, zone: zoneOf(s.timezone), words: cronWords(r.cron!) }));
+      return r.error
+        ? []
+        : r.runs.map((at) => ({ at, zone: zoneOf(s.timezone), words: cronInZone(r.cron!, zoneOf(s.timezone), at.getTime()) }));
     })
     .sort((a, b) => a.at.getTime() - b.at.getTime())
     .slice(0, 6);

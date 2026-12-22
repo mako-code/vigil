@@ -18,7 +18,7 @@ import { cn } from '@/etro/lib/utils';
 import { read, write, errorText } from '../../lib/api';
 import { useRead } from '../../lib/reads';
 import { readSchedule } from '../../lib/schedule-read';
-import { withZone } from '../../lib/schedule-words';
+import { withZone, zoneOf } from '../../lib/schedule-words';
 import { useValue } from '../../lib/signal';
 import { store } from '../../lib/store';
 import { dateTime } from '../../lib/format';
@@ -27,7 +27,7 @@ import { FaultNotice } from '../../components/FaultNotice';
 import { useAsk } from '../../components/AskFirst';
 import { useWork } from '../../components/use-work';
 import { Why } from '../../components/why';
-import { ScheduleField, unreadWords, zoneOf } from '../../components/NewFlow';
+import { ScheduleField, unreadWords } from '../../components/NewFlow';
 import { Choice, keepWords, whereWords, SwitchLine } from '../volume/backups';
 import { locale, t, tk } from '../../i18n';
 
