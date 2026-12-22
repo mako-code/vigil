@@ -51,12 +51,36 @@ test('what is typed is what a deploy reads, whatever is in it', () => {
     '#x',
     'C:\\dir\\',
     "'",
+    'pa$word1',
+    'a#b "c" $$x',
+    "it's $x $$ y",
+    'cost$',
+    '$1 $ {',
+    'open ${b',
+    '${}',
+    'dir\\$x\\',
   ])
     for (const text of ['A=1\nMODE=blue # why\nB=2', 'A=1\nMODE="blue"\nB=2']) {
       const got = reads(edit(open(text), 'MODE', value));
       assert.equal(got.get('MODE'), value, JSON.stringify([text, value]));
       assert.deepEqual([got.get('A'), got.get('B')], ['1', '2']);
     }
+});
+
+test('a $ is filled in only where it names something: a variable here, or ${NAME}', () => {
+  const text = 'HOST=db\nURL=x';
+  assert.equal(edit(open(text), 'URL', 'http://$HOST/a'), 'HOST=db\nURL=http://$HOST/a');
+  assert.equal(edit(open(text), 'URL', '${PORT:-80}'), 'HOST=db\nURL=${PORT:-80}');
+  assert.equal(edit(open(text), 'URL', '${OTHER}'), 'HOST=db\nURL=${OTHER}');
+  assert.equal(edit(open(text), 'URL', 'pa$word1'), "HOST=db\nURL='pa$word1'");
+  assert.equal(reads(edit(open(text), 'URL', '$HOST:pa$word1')).get('URL'), 'db:pa$word1');
+  // quotes and references are the person's own, and so is a $$ that stood there before
+  assert.equal(edit(open(text), 'URL', '"$HOST"'), 'HOST=db\nURL="$HOST"');
+  assert.equal(edit(open(text), 'URL', '${{ secrets.A }}$x'), 'HOST=db\nURL=${{ secrets.A }}$x');
+  assert.equal(edit(open('URL=pa$$word'), 'URL', 'pa$$word2'), 'URL=pa$$word2');
+  assert.equal(writeEnv(open('URL=pa$word')), 'URL=pa$word');
+  // a sandbox and a swarm fill nothing in
+  assert.equal(edit(open(text, 'lines'), 'URL', 'pa$word1'), 'HOST=db\nURL=pa$word1');
 });
 
 test('a row added stands under the row above it, one removed takes its lines, moved rows leave the comments', () => {
