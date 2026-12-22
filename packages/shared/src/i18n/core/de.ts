@@ -954,6 +954,7 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'err.workflow.cycle': "{names} würde im Kreis laufen: Ein Workflow darf sich nicht selbst starten, weder direkt noch über einen anderen Workflow",
   'err.workflow.cancelled': "Abgebrochen",
   'err.workflow.itFailed': "Fehlgeschlagen",
+  'err.workflow.badWait': "Eine Wartezeit steht in Millisekunden (1500) oder als Zeit wie 30s, 5m oder 1h, nicht als {value}",
   'err.workflow.stepFailed': "Schritt {n} ({step}) ist fehlgeschlagen: {error}. Die Schritte danach liefen nicht.",
   'err.workflow.groupFailed': "{failed} von {total} in {step} fehlgeschlagen",
   'err.workflow.cancelledAt': "Bei Schritt {n} ({step}) abgebrochen",

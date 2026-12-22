@@ -56,7 +56,7 @@ A call names an execution by its API name (`call`) and gives it its params (`par
 
 A pattern is names separated by commas, with `*` and `?` as wildcards, or a regular expression between backslashes (`\^web-[0-9]{1,2}$\`). Only what the person running it may read is matched. A call that starts another workflow (`RunWorkflow`) waits for it.
 
-`Wait` (`Sleep` with `duration_ms`) pauses the run.
+`Wait` (`Sleep` with `duration_ms`) pauses the run: a number of milliseconds (`1500`), or a time as `30s`, `5m` or `1h`. An input can say it too, `duration_ms: "${{ inputs.nap }}"`. A value that is no time (`soon`) fails the step, which says what it got.
 
 ### Scripts
 
@@ -151,7 +151,7 @@ inputs:
     description: The apps to deploy
   - name: nap
     default: '100'
-    description: Milliseconds to wait between two deploys
+    description: How long to wait between two deploys (200, 5s, 2m)
 ```
 
 A script reads them as `inputs.apps`; any text in a call (its params, its targets, a checkout's server, repository, branch and commands) takes `${{ inputs.apps }}` (in a checkout's commands, [one plain word](#checkouts)). A value that is only `${{ inputs.NAME }}` keeps its type. **Run with inputs…** beside **Run** asks for them; a run started any other way takes the defaults.

@@ -954,6 +954,7 @@ export const CORE_EN = {
   'err.workflow.cycle': "{names} would run in a circle: a workflow may not start itself, directly or through another workflow",
   'err.workflow.cancelled': "Cancelled",
   'err.workflow.itFailed': "It failed",
+  'err.workflow.badWait': "A wait is milliseconds (1500) or a time such as 30s, 5m or 1h, not {value}",
   'err.workflow.stepFailed': "Step {n} ({step}) failed: {error}. The steps after it did not run.",
   'err.workflow.groupFailed': "{failed} of {total} in {step} failed",
   'err.workflow.cancelledAt': "Cancelled at step {n} ({step})",
