@@ -965,6 +965,7 @@ export const CORE_EN = {
   'err.workflowsUser.ranAs': "{error}. This workflow ran as the service user {username}, which is not an admin and has what Settings › Users gives it (Operate on every resource type to begin with): give it more there, or run the workflow manually as someone who may",
   'err.workflowsUser.noFreeName': "No free name for the Workflows user",
   'err.workflowsUser.disabled': "The service user {username}, which workflows set up by an admin run as, is disabled: enable it in Settings › Users",
+  'alert.buildMachineEnded': "The build machine's instance {v} is terminated now",
   'alert.buildMachineLeftRunning': "The build machine's instance {v} could not be terminated",
   'err.builds.filesOnAHostAreRead': "Files on a host are read on the server the build runs on: pick it in Runs on. Without one they would be on Core's own host, which only admins may use.",
   'err.builds.filesOnAHostNeedAServer': "{name}'s files are on a host: pick that server in Runs on",

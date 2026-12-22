@@ -965,6 +965,7 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'err.workflowsUser.ranAs': "{error}. Dieser Workflow lief als Service-Benutzer {username}. Dieser ist kein Admin und hat nur, was ihm unter Einstellungen › Benutzer gegeben wurde (anfangs „Bedienen“ auf jedem Ressourcentyp): Gib ihm dort mehr oder starte den Workflow manuell als jemand, der es darf",
   'err.workflowsUser.noFreeName': "Kein freier Name für den Workflows-Benutzer",
   'err.workflowsUser.disabled': "Der Service-Benutzer {username}, als der von einem Admin eingerichtete Workflows laufen, ist deaktiviert: Reaktiviere ihn unter Einstellungen › Benutzer",
+  'alert.buildMachineEnded': "Die Instanz {v} der Build-Maschine ist jetzt beendet",
   'alert.buildMachineLeftRunning': "Die Instanz {v} der Build-Maschine konnte nicht beendet werden",
   'err.builds.filesOnAHostAreRead': "Dateien auf einem Host werden auf dem Server gelesen, auf dem der Build läuft: Wähle ihn unter „Läuft auf“. Ohne ihn lägen sie auf dem Host von Core, den nur Admins verwenden dürfen.",
   'err.builds.filesOnAHostNeedAServer': "Die Dateien von {name} liegen auf einem Host: Wähle diesen Server unter „Läuft auf“",

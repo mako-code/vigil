@@ -15,6 +15,7 @@ import { checkVaultKey, dropOldVaultKeyCopy } from './vault.ts';
 import { resumeWebhookQueue } from './webhooks.ts';
 import { checkCoreDowngrade, finishCoreUpgrade, pendingCoreUpgrade, startUpgradeChecks } from './modules/upgrades.ts';
 import { alertRestored } from './modules/core-backup.ts';
+import { endInstancesOnStop } from './modules/build-machines.ts';
 import { log } from './log.ts';
 
 // `main.ts reset-password <username>`: a command on Core's host against its data dir, then out (reset-password.ts)
@@ -84,8 +85,13 @@ const stop = () => {
   log.info('Stopping');
   // the audit chain's head is signed before Core goes
   auditCheckpoint();
-  stopLocalAgent();
-  process.exit(0);
+  // an EC2 instance a build holds is not left to cost money while Core is down
+  void endInstancesOnStop()
+    .catch((e) => log.error('Build machines were not terminated', e))
+    .finally(() => {
+      stopLocalAgent();
+      process.exit(0);
+    });
 };
-process.on('SIGTERM', stop);
-process.on('SIGINT', stop);
+process.once('SIGTERM', stop);
+process.once('SIGINT', stop);

@@ -16,7 +16,7 @@ import { registerProviderAccounts } from './provider-accounts.ts';
 import { registerOnboardingKeys } from './onboarding-keys.ts';
 import { registerCoreBackup } from './core-backup.ts';
 import { registerBackground, startResourcePolling } from './background.ts';
-import { registerBuildMachines } from './build-machines.ts';
+import { registerBuildMachines, startBuildMachineCleanup } from './build-machines.ts';
 import { registerBuilds } from './builds.ts';
 import { registerWorkflows, startWorkflowScheduler } from './workflows.ts';
 import { registerSync, startBlueprintRefresh } from './sync.ts';
@@ -153,4 +153,5 @@ export function startModuleJobs() {
   startShareCleanup();
   startSecretRotation();
   startVolumeAlertCleanup();
+  startBuildMachineCleanup();
 }

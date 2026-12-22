@@ -845,8 +845,10 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
       break;
     }
     case 'BuildMachineLeftRunning':
-      title = L('alert.buildMachineLeftRunning', { v: d.instance_id ?? '' }).trim();
-      body = told('message') ?? String(d.message ?? '');
+      title = resolution
+        ? L('alert.buildMachineEnded', { v: d.instance_id ?? '' })
+        : L('alert.buildMachineLeftRunning', { v: d.instance_id ?? '' }).trim();
+      body = resolution ? '' : (told('message') ?? String(d.message ?? ''));
       break;
     case 'BlueprintChangesPending':
       title = resolution ? L('alert.syncNameHasNothingWaiting', { name: name }) : L('alert.syncNameHasChangesWaiting', { name: name });
