@@ -72,7 +72,7 @@ Turn **Encrypt new backups** off in **Settings › Backups** (`UpdateBackupEncry
 <data dir>/backups/vigil-2026-11-23T03-00-00-000Z.db.vgb
 ```
 
-With encryption off, it is a plain SQLite file ending in `.db`. The folder is readable by Core's user only. The last 14 are kept; older ones are removed.
+Core goes on answering while a large database is copied. With encryption off, it is a plain SQLite file ending in `.db`. The folder is readable by Core's user only. The last 14 are kept; older ones are removed.
 
 ```sh
 vigil run BackupCoreDatabase

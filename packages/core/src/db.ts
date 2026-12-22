@@ -7,6 +7,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, re
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { Worker } from 'node:worker_threads';
 import { log } from './log.ts';
 
 export type Row = Record<string, unknown>;
@@ -386,9 +387,22 @@ export class Db {
     this.run('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
   }
 
-  /** Back the database up to a file (VACUUM INTO: a consistent copy while Core runs). */
-  backup(path: string) {
-    this.sql.exec(`VACUUM INTO '${path.replace(/'/g, "''")}'`);
+  /**
+   * Back the database up to a file (VACUUM INTO: a consistent copy while Core runs), on a thread and a connection of its
+   * own: a large one takes seconds, which Core does not stop for. The copy is Core's user's alone from its first byte.
+   */
+  async backup(path: string) {
+    closeSync(openSync(path, 'wx', 0o600));
+    const from = this.sql.location();
+    await new Promise<void>((resolve, reject) => {
+      const w = new Worker(BACKUP_THREAD, { eval: true, workerData: { from, into: `VACUUM INTO '${path.replace(/'/g, "''")}'` } });
+      w.once('error', reject);
+      w.once('exit', (code) => (code ? reject(new Error(`The copy ended with code ${code}`)) : resolve()));
+    }).catch((e) => {
+      // one cut short is no copy
+      rmSync(path, { force: true });
+      throw e;
+    });
   }
 
   /** Write the WAL into the database and empty it: what was deleted or replaced is then gone from both files. */
@@ -405,6 +419,15 @@ export class Db {
     this.checkpoint();
   }
 }
+
+const BACKUP_THREAD = `
+  const { workerData } = require('node:worker_threads');
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(workerData.from, { readOnly: true });
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec(workerData.into);
+  db.close();
+`;
 
 /** The database and its WAL and shared-memory files, Core's user's alone (SQLite gives the WAL the database's mode). */
 function keepDbPrivate(dir: string, file: string) {

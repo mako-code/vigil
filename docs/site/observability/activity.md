@@ -82,7 +82,7 @@ An execution returns its run immediately. Follow it with `GetRun` or live over t
 
 ## How long they are kept
 
-For ever, by default. Set `VIGIL_KEEP_RUNS_FOR_DAYS` to delete older ones. Alerts and server stats have their own (`VIGIL_KEEP_ALERTS_FOR_DAYS`, 30; `VIGIL_KEEP_STATS_FOR_DAYS`, 14).
+For ever, by default. Set `VIGIL_KEEP_RUNS_FOR_DAYS` to delete older ones: once an hour, a few at a time, so the first time may take a while and Core goes on answering. Alerts and server stats have their own (`VIGIL_KEEP_ALERTS_FOR_DAYS`, 30; `VIGIL_KEEP_STATS_FOR_DAYS`, 14).
 
 ## Related
 

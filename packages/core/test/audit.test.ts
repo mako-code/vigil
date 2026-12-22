@@ -324,12 +324,12 @@ test('retention: a signed pruned anchor first, then the delete; verification sta
   }
 });
 
-test('a restored database gets a signed restored anchor and an audit.chain.restored event, and verifies', () => {
+test('a restored database gets a signed restored anchor and an audit.chain.restored event, and verifies', async () => {
   fresh();
   fill(4);
   // a backup taken now, then more happens, then the backup is staged as RestoreCoreDatabase stages it
   const backup = join(dir, 'backup.db');
-  core.db.backup(backup);
+  await core.db.backup(backup);
   fill(3);
   assert.equal(all().length, 7);
   core.db.sql.close();
