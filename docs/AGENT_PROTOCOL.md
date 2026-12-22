@@ -481,7 +481,7 @@ the handlers).
 | `docker.volume.write` | `docker_off` | `{ name: string; path: string; contents: string }` | `{ size: number }` |
 | `docker.volumes` | `docker_off` | `{ sizes?: boolean }` | `VolumeListItem[]` |
 | `files.compose_folders` | works | `{ dir: string }` | `ComposeFolders` |
-| `files.list` | works | `{ dir: string }` | `{ entries: { name: string; dir: boolean; size: number }[] }` |
+| `files.list` | works | `{ dir: string }` | `{ entries: { name: string; dir: boolean; size: number; link?: boolean }[] }` |
 | `files.read` | works | `{ dir: string; paths: string[] }` | `{ files: FileContents[]; errors: FileContents[] }` |
 | `files.remove` | works | `{ dir: string; path?: string }` | `Log` |
 | `files.write` | works | `{ dir: string; path: string; contents: string }` | `Log` |

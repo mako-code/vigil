@@ -7,9 +7,13 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Document } from 'yaml';
 import {
   editYamlDocument,
   editYamlDocuments,
+  EditRefused,
+  misnamed,
+  parseYamlDocs,
   problemText,
   readSyncFiles,
   removeYamlDocument,
@@ -420,4 +424,107 @@ test('environment as a map gives each value whole, and Commit writes it back int
   assert.equal(configOf(file).environment, 'A="abc #def"\nB="\\"quoted\\""\nC="one\\ntwo"\nD=true\nE=pa$w\n');
   const edited = editYamlDocument(file, 0, app({ environment: 'A="abc #xyz"\nB="\\"quoted\\""\nC="one\\ntwo"\nD=true\nE=pa$w\n' }));
   assert.equal(edited, file.replace('abc #def', 'abc #xyz'));
+});
+
+test('a file of a walked folder that does not read in full is never dropped without a word', () => {
+  const walked = (path: string, contents: string) => readSyncFiles([{ path, contents }], { walked: () => true });
+  // a mistake in a file that says a kind is an error, as in one that is named
+  for (const bad of [
+    'kind: App\nname: two\ntags: [a\n',
+    '<<<<<<< HEAD\nkind: App\n=======\n',
+    'kind: App\nname: a\nname: a\n',
+    '{"kind": "App",, }',
+  ])
+    assert.ok(
+      walked('a.yaml', bad).problems.some((p) => p.level === 'error'),
+      bad,
+    );
+  // anything else that may have been a declaration is `unread`, for all names or for its own
+  const unread = (text: string, path = 'a.yaml') => walked(path, text).unread.map((u) => [u.code.slice(9), u.names]);
+  assert.deepEqual(unread('a: [\n').slice(0, 1), [['yamlSyntax', undefined]]);
+  assert.deepEqual(unread('name: shop\nconfig: {}\n'), [['noKind', undefined]]);
+  assert.deepEqual(unread('- kind: App\n  name: shop\n'), [['notADocument', ['shop']]]);
+  assert.deepEqual(unread(' \n'), [['emptyFile', undefined]]);
+  // other tools' files hold nothing up
+  assert.deepEqual(unread('name: shop\nservices: {}\n'), [['noKind', []]]);
+  assert.deepEqual(unread('{ // c\n "strict": true, "a": [1 }', 'tsconfig.json'), []);
+  assert.deepEqual(misnamed({ path: 'a.yaml.bak', contents: 'kind: App\nname: shop\n' })?.names, ['shop']);
+  assert.equal(misnamed({ path: 'pod.yaml.bak', contents: 'apiVersion: v1\nkind: Secret\nname: x\n' }), undefined);
+});
+
+test('commit-back: what cannot be edited in place is written whole, and what cannot be written at all is refused', () => {
+  // to YAML 5 is a number: where the schema has no say (a step's own params) the text "5" is written as text
+  const file =
+    '# ours\nkind: Workflow\nname: w\nconfig:\n  steps:\n    - call: Sleep\n      params: { x: 5 } # five\n---\n# b\nkind: Server\nname: b\n';
+  const want = { kind: 'Workflow', name: 'w', config: { steps: [{ call: 'Sleep', params: { x: '5' } }] } };
+  const out = editYamlDocument(file, 0, want);
+  assert.equal(out, `# ours\n${yamlDocument(want)}---\n# b\nkind: Server\nname: b\n`);
+  // a value its own reader refuses
+  assert.throws(() => editYamlDocument(file, 0, { ...want, template: 'yes' }), EditRefused);
+});
+
+test('commit-back: random edits of steps, maps and lists in files people wrote read back exactly as asked', () => {
+  let seed = 11;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = <T>(xs: T[]) => xs[Math.floor(random() * xs.length)]!;
+  // prettier-ignore
+  const words = ['a', 'release/*', '1.10', '007', '', 'true', 'null', '~', '- x', '# c', 'a # b', 'a: b', 'x:', '@h', '*st', '&an', '%d', 'a,b', '[x]', '{y}', '"q"', "it's", ' lead', 'trail ', 'l1\nl2', 'l1\nl2\n', '\n', '  i\nj', '---', '--- a', '${{ secrets.A }}', '-1', '.5', '-', '?', '| x', '<<', '1e5', 'no', '[ -f x ]\nq', 'a\n---\nb', 'x'.repeat(80)];
+  const list = <T>(f: () => T) => Array.from({ length: 1 + Math.floor(random() * 3) }, f);
+  type O = Record<string, unknown>;
+  const step = (): O => {
+    const o: O = {};
+    if (random() < 0.6) o.name = pick(words);
+    if (random() < 0.4) o.enabled = random() < 0.5;
+    if (random() < 0.4) o.params = { app: pick(words), n: 3 };
+    if (random() < 0.4) o.targets = list(() => pick(words));
+    return { ...o, call: 'Sleep' };
+  };
+  const make: Record<string, () => unknown> = {
+    s: () => pick(words),
+    n: () => Math.floor(random() * 99),
+    links: () => list(() => pick(words)),
+    m: () => ({ x: pick(words), z: list(() => pick(words)) }),
+    steps: () => list(step),
+  };
+  const config = () => Object.fromEntries(Object.entries(make).flatMap(([k, f]) => (random() < 0.6 ? [[k, f()]] : [])));
+  const change = (c: O): O => {
+    const out = structuredClone(c);
+    for (const k of Object.keys(make)) {
+      const r = random();
+      if (r < 0.15) delete out[k];
+      else if (r < 0.3) out[k] = make[k]!();
+      else if (k === 'steps' && out.steps && r < 0.8)
+        out.steps = (out.steps as O[]).map((s) => {
+          const next = { ...s, ...(random() < 0.5 ? step() : {}) };
+          for (const x of ['name', 'enabled', 'params']) if (random() < 0.3) delete next[x];
+          return next;
+        });
+    }
+    return out;
+  };
+  const values = (text: string) =>
+    parseYamlDocs(text).docs.map((d) => {
+      assert.deepEqual(d.errors, [], text);
+      return d.toJS() as O;
+    });
+  for (let i = 0; i < 500; i++) {
+    const docs = ['x', 'y', 'z'].map((name) => ({ kind: 'Workflow', name, config: config() }));
+    // as another tool, or a person, lays the same out: blocks where Vigil writes a line
+    const text = docs
+      .map((d) => new Document(d).toString({ indentSeq: random() < 0.5, lineWidth: 0, blockQuote: 'literal' }))
+      .join('---\n');
+    assert.deepEqual(values(text), docs);
+    const next = docs.map((d) => ({ ...d, config: change(d.config) }));
+    const out = editYamlDocuments(
+      text,
+      next.map((want, index) => ({ index, want })).filter((e) => e.index),
+    );
+    const said = values(out).map((d) => ({ ...d, config: d.config ?? {} }));
+    assert.deepEqual(said, [docs[0], next[1], next[2]], `${text}\n=====\n${out}`);
+  }
 });

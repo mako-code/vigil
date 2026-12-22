@@ -33,7 +33,7 @@ A document has these keys:
 | `after` | an app only: the apps it deploys after |
 | `config` | its settings, by the names the [resource configuration](/reference/resources) gives |
 
-A file may hold several documents, separated by `---`. Vigil reads `.yaml`, `.yml` and `.json` files. Point a blueprint at a folder and it reads every such file inside, at any depth; a YAML file there with no `kind` in it at all (a compose file next to your Vigil files, say) is left out.
+A file may hold several documents, separated by `---`. Vigil reads `.yaml`, `.yml` and `.json` files. Point a blueprint at a folder and it reads every such file inside, at any depth; a YAML file there with no `kind` in it at all (a compose file next to your Vigil files, say) is left out. Files are UTF-8 text.
 
 ### A whole fleet
 
@@ -462,6 +462,7 @@ With the switch off, the files are still an admin of everything else the bluepri
 A blueprint's page has **Overview** (with the number of changes waiting on its tab), **Files**, **Runs** and **Settings**; **Export everything** is under **More**. The header says **Its files have errors** when the files were read and something in them is refused, and **Its files cannot be read** when they could not be read at all.
 
 - **A path that cannot be read deletes nothing**: with **Delete what the files leave out** on, a path that is not there, or folders that hold no blueprint file (an unmounted disk, say), stop every delete. Applying still creates and updates what the other paths declare, and the run ends as failed, naming the path.
+- **A file that cannot be read in full deletes nothing either**: with **Delete what the files leave out** on, Vigil deletes something only when it has read every file. When a delete is due and a declaration may be hidden, the plan stops, and names the file and line and what would have been deleted. That is so for a YAML mistake (in any file of the folder), an empty file, text that is not UTF-8, a document that lost its `kind` or its place in the file, a file that declares it under a name Vigil does not read (`db.yaml.bak`, `db.txt`), a link to a folder in a repository, and a secret's value skipped for its `env` or `target`. Mend the file, or take it away if the delete is what you want.
 - **Overview** shows what applying the files would change: each resource, secret, group and role to create, update or delete, as a diff, the deploys it would run, and the problems, each at its `file:line:col`. It is worked out again when the repository changes, on **Refresh** (`RefreshBlueprintPlan`), and on a push to its webhook (`/listener/github/blueprint/<name>/refresh`). Beside it: **How it works** (where its files are, what it manages, what happens to resources the files leave out, how it runs), its webhooks and its last runs.
 - **Files** shows the YAML the blueprint reads. A blueprint written in the app has one editor, named `vigil.yaml`; one from git or Core's host shows each of its files.
 - **Export everything**, under **More**, opens everything you can read as YAML in a panel, with **Copy** and **Download** (`vigil.yaml`).
@@ -505,8 +506,12 @@ Commit edits your files the way you would:
 
 - **Each resource is changed in the file that declares it**, and nothing else there moves: comments, the order of keys, blank lines and anchors stay. A changed value is replaced where it is.
 - **A value that comes from an anchor is left alone.** The document that uses it gets a key of its own with the new value, so the other documents sharing the anchor do not change.
-- **A new resource gets a file of its own**, `<kind's folder>/<name>.yaml` under the blueprint's first path (`vigil/apps/cache.yaml`), or goes at the end of the blueprint's file when its path is a single file.
+- **A new resource gets a file of its own**, `<kind's folder>/<name>.yaml` under the blueprint's first path (`vigil/apps/cache.yaml`), or goes at the end of the blueprint's file when its path is a single YAML file.
 - **A resource deleted in Vigil leaves its file**: its document is taken out, and a file left with nothing in it is removed. What the files declare and Vigil never had, such as a file a colleague pushed since the last apply, stays, and the run names it.
+- **What a colleague changed in the files and nobody applied is left alone**: Vigil's version of that resource is not written over it, and the run names it under **Changed in the files**. Apply the blueprint to take the files' version, or change the file to say what you want to keep.
+- **What is written reads back the same.** Vigil reads the edited file before it writes it. When an edit in place would not say what Vigil holds, that one document is written whole (its comments go); when a file has a mistake in it, nothing is written and the run says where.
+- **What only the files say stays**: an app's `deploy` and `after`, and keys that start with `x-`.
+- **A `.json` file stays JSON.** It holds one document, so a new resource goes to the first resource path that is a folder or a YAML file; with none, the run says it was not written.
 - **Secrets never go into the files.** Secret settings are written as `********` and a secret's value is left out; both keep what Vigil holds when the files are applied again.
 
 ## Checking files before they land {#ci}

@@ -700,12 +700,19 @@ func (a *Agent) baseHandlers() rpc.Handlers {
 			}
 			for _, e := range list {
 				size := int64(0)
+				file := false
 				if full, err := paths.Inside(dir, e.Name()); err == nil {
 					if st, err := os.Stat(full); err == nil {
 						size = st.Size()
+						file = !st.IsDir()
 					}
 				}
-				entries = append(entries, map[string]any{"name": e.Name(), "dir": e.IsDir(), "size": size})
+				entry := map[string]any{"name": e.Name(), "dir": e.IsDir(), "size": size}
+				// a link to a folder is not walked: whoever lists is told it is there
+				if e.Type()&os.ModeSymlink != 0 && !file {
+					entry["link"] = true
+				}
+				entries = append(entries, entry)
 			}
 			return map[string]any{"entries": entries}, nil
 		},
