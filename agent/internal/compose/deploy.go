@@ -215,6 +215,7 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 			}
 			if s.Verify != nil && s.Verify.Rollback {
 				if o := rollbackOverride(ctx, s, files, s.Verify.Seconds); o != "" {
+					defer os.Remove(filepath.Join(s.Dir, o))
 					args = append(args, "-c", o)
 				}
 			}

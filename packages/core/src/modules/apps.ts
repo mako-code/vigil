@@ -1239,6 +1239,14 @@ async function deploy(
     refuseHidden(kept);
     spec.write = [...kept, ...(spec.write ?? [])];
   }
+  // files on the host are someone's own: a release put back runs from copies beside them, there for this run only
+  const beside = extra.rollback && s.config.source === 'host' ? besideTheirs(spec, extra.rollback.files, saved.config) : [];
+  const clearBeside = () =>
+    Promise.all(beside.map((path) => agent(server.id).call('files.remove', { dir: spec.dir, path }, { timeout: 60_000 }))).catch((e) =>
+      log.warn(`Removing the copies ${s.name}'s roll back ran from failed`, e),
+    );
+  if (beside.length)
+    ctx.update.push(noteLog('Files', `The files in ${spec.dir} stay as they are: the ones of that release run from copies beside them.`));
   // a command's secrets are its environment, never its text
   const cmd = (c: { path: string; command: string; shell_mode: boolean }) =>
     c.command.trim() ? { cwd: c.path, ...ip.forCommand(c.command, c.shell_mode) } : undefined;
@@ -1352,7 +1360,11 @@ async function deploy(
     );
     r = res ? { ...res, logs: [...before, ...res.logs, ...after] } : { logs: before, services: [] };
     if (r.logs.every((l) => l.success)) updateInfo('App', s.id, { adopted_container: undefined });
-  } else r = await run();
+  } else
+    r = await run().catch(async (e) => {
+      await clearBeside();
+      throw e;
+    });
   ctx.update.settle(mark, r.logs);
   const ok = r.logs.every((l) => l.success);
   // an agent from before 1.1.4 runs what the files name, unasked
@@ -1379,11 +1391,12 @@ async function deploy(
   else {
     try {
       const files = await agent(server.id).call('compose.files', { dir: spec.dir, files: spec.files, env_files: [] });
-      deployed = files.files.map((f) => ({ ...f, contents: redact(f.contents, spec.redact ?? []) }));
+      deployed = files.files.map((f) => ({ path: theirName(f.path), contents: redact(f.contents, spec.redact ?? []) }));
     } catch {
       // the files as deployed are a fact for the history, not needed for the deploy
     }
   }
+  await clearBeside();
   const redactedConfig = r.config ? redact(r.config, spec.redact ?? []) : r.config;
   // the tracked env and config files as this deploy left them (digests; compared by a deploy with only_if_changed)
   const digests = ok ? await trackedDigests(s, server.id, spec.dir) : undefined;
@@ -1516,6 +1529,29 @@ const noteLog = (stage: string, text: string, success = true): Log => ({
 /** What is kept for the services that were not deployed (none named: all of them were). */
 const dropped = <T>(m: Record<string, T> | undefined, services: string[] | undefined) =>
   m && services?.length ? Object.fromEntries(Object.entries(m).filter(([k]) => !services.includes(k))) : undefined;
+
+const BESIDE = '.vigil-rollback-';
+/** A copy's name in the same folder as the file, so what the file names by a relative path is what it was. */
+const besideName = (path: string) => posix.join(posix.dirname(path), BESIDE + posix.basename(path));
+const theirName = (path: string) =>
+  posix.basename(path).startsWith(BESIDE) ? posix.join(posix.dirname(path), posix.basename(path).slice(BESIDE.length)) : path;
+/**
+ * A roll back in a folder on the host: its compose files, and an env file the app no longer keeps in Vigil (one there
+ * is someone's own since), are written beside the ones there under another name, and compose is given those. The copies.
+ */
+function besideTheirs(spec: AppDeploySpec, files: FileContents[], now: App['config']): string[] {
+  const kept = new Set(files.map((f) => f.path));
+  if (kept.size) spec.files = files.map((f) => besideName(f.path));
+  const ours = now.environment.trim() ? now.env_file || '.env' : undefined;
+  const copies: string[] = [];
+  spec.write = (spec.write ?? []).map((f) => {
+    if (!kept.has(f.path) && f.path === ours) return f;
+    copies.push(besideName(f.path));
+    return { ...f, path: besideName(f.path) };
+  });
+  spec.env_files = spec.env_files?.map((path) => (copies.includes(besideName(path)) ? besideName(path) : path));
+  return copies;
+}
 
 /** what stands in a text where a secret's value was taken out (shared text.ts redact) */
 const HIDDEN = '«secret»';

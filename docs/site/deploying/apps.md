@@ -109,7 +109,7 @@ The [Tailscale container](https://tailscale.com/blog/docker-tailscale-guide) sha
 
 ### A folder on the server
 
-Choose **Files on host** and give the folder as the **Directory**: an absolute path on the server, `/srv/app`. Vigil runs compose there and changes nothing in it. On an agent with `VIGIL_ALLOWED_PATHS` set, the folder must be under one of those paths.
+Choose **Files on host** and give the folder as the **Directory**: an absolute path on the server, `/srv/app`. Vigil runs compose there and never changes your files. A [roll back](./deploy-safety) runs the earlier release from copies beside them (`.vigil-rollback-compose.yaml`), gone again when it ends, so an edit that failed is still there to fix. Only the **Environment** you give the app in Vigil is written, to its env file. On an agent with `VIGIL_ALLOWED_PATHS` set, the folder must be under one of those paths.
 
 ### A git repository
 
