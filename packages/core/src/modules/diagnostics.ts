@@ -16,6 +16,7 @@ import { can, isAdmin, require_ } from '../permissions.ts';
 import { allResources, findResource } from '../resources.ts';
 import { HttpError } from '../users.ts';
 import { secretNamesHidden } from '../key-scope.ts';
+import { unopened } from '../lost-keys.ts';
 import { agentSecretNames } from './servers.ts';
 import { registerScans } from './scans.ts';
 
@@ -191,7 +192,13 @@ export function registerDiagnostics() {
         version: core.config.version,
         uptime_s: Math.round((Date.now() - core.started_at) / 1000),
         ...(admin
-          ? { node: process.version, platform: `${process.platform} ${process.arch}`, secrets: Object.keys(core.config.secrets).length }
+          ? {
+              node: process.version,
+              platform: `${process.platform} ${process.arch}`,
+              secrets: Object.keys(core.config.secrets).length,
+              // what no vault key here opens, by name (nobody is told which secrets exist whom a key hides them from)
+              unopened: secretNamesHidden(ctx.user) ? undefined : unopened(),
+            }
           : {}),
       },
       servers: rows.sort((a, b) => Number(b.connection.connected) - Number(a.connection.connected) || a.name.localeCompare(b.name)),

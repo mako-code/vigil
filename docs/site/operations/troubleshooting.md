@@ -16,6 +16,7 @@ Vigil tries to say what went wrong in plain words, where it went wrong, and what
 | Sign-ups are closed. Ask an admin for an account. | sign-up is turned off | an admin adds you |
 | Password sign-in is turned off: sign in through a provider | an admin turned it off in **Settings › Sign-in** | sign in with the provider's button; if the provider is down, [turn it back on from Core's host](/security/sso#locked-out) |
 | This account's credentials are locked | the account is in `VIGIL_LOCKED_LOGINS` | its password cannot be changed here |
+| Vigil cannot check your authenticator app or recovery codes | a backup was restored without the `keys/` folder they were made with | an admin resets your two-step sign-in in **Settings › Users**, or on Core's host: `docker exec -it vigil vigil reset-two-step ada`. See [Without the old vault key](/operations/backups#without-the-vault-key) |
 | Choose your password | the first sign-in of `admin` with the password Core made | choose one; the password file is deleted then |
 
 Forgot the only admin's password? Reset it from Core's host: see [Users › Locked out](/security/users#locked-out). Lost the only admin's security key or phone, with no recovery code left? Reset their two-step sign-in from Core's host: see [Locked out of your second step](/security/users#reset-two-step).
@@ -38,6 +39,7 @@ Forgot the only admin's password? Reset it from Core's host: see [Users › Lock
 | Message | Means | Do |
 |---|---|---|
 | DB_PASSWORD is not defined, so nothing was deployed | the config uses `${{ secrets.DB_PASSWORD }}` and no such secret exists | make it in **Secrets** (in the sidebar), in the environment the app uses or as a base value |
+| The value of /WEB_PW does not open: the vault key that sealed it is not here | a backup was restored without its vault key, or `keys/` was lost | enter the value again in **Secrets**; **Settings › Diagnostics** lists every one. With the old key at hand, see [Without the old vault key](/operations/backups#without-the-vault-key) |
 | Port 8080 is already in use on web-1 (app could not start) | another container or process holds the port | change the published port, or stop what holds it |
 | The image acme/app:1.4 could not be pulled on web-1: it does not exist, or its registry wants a sign-in | | check the name and tag; add a registry account for a private registry |
 | The image nginx:9.99 does not exist in its registry (no such tag) | | fix the tag |

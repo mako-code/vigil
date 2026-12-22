@@ -15,6 +15,7 @@ import { checkVaultKey, dropOldVaultKeyCopy } from './vault.ts';
 import { resumeWebhookQueue } from './webhooks.ts';
 import { checkCoreDowngrade, finishCoreUpgrade, pendingCoreUpgrade, startUpgradeChecks } from './modules/upgrades.ts';
 import { alertRestored } from './modules/core-backup.ts';
+import { replaceLostKeys, sayUnopened } from './lost-keys.ts';
 import { log } from './log.ts';
 
 // `main.ts reset-password <username>`: a command on Core's host against its data dir, then out (reset-password.ts)
@@ -45,8 +46,10 @@ try {
 }
 log.info(`Data in ${c.config.data_dir}`);
 // a vault key that cannot be read stops Core here, before anything sealed is needed (it is never replaced)
+let replaced = 0;
 try {
   checkVaultKey();
+  replaced = replaceLostKeys();
 } catch (e) {
   log.error(`Core did not start: ${(e as Error).message}`);
   process.exit(1);
@@ -63,6 +66,8 @@ reconcileAll();
 startMonitor();
 // the audit log: a restore says so in the chain, the head is signed every hour, old events go by retention, sinks are fed
 startAudit();
+// what no vault key here opens is named (a backup restored without its key)
+sayUnopened(replaced);
 // and everyone who is told of alerts hears of a restore, through the channels the database now holds
 alertRestored();
 startServer().once('listening', () => {

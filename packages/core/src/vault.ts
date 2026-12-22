@@ -6,7 +6,7 @@
  *
  * Used for the GitHub App's private key, client secret and webhook secret, the tokens of stored git
  * and registry accounts, and (at-rest.ts) every other secret the database keeps. A database restored on a host without the key opens the rest as before; those cannot be
- * opened there and are entered again.
+ * opened there and are entered again (lost-keys.ts names them).
  *
  * Rotation (RotateVaultKey: modules/vault-rotate.ts): a new keys/vault.key is made and every sealed value
  * sealed again with it. The key before is kept by its id in keys/old/<id>.key (and as keys/vault.key.old until the next
@@ -14,7 +14,7 @@
  * then with each old one. The id is a hash of the key (it says nothing about it).
  */
 import { createCipheriv, createDecipheriv, createHash, randomBytes } from 'node:crypto';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import { envOrFile } from '@vigil/shared/node/env';
 import { core, keepPrivate, writePrivateFile } from './core.ts';
@@ -30,6 +30,8 @@ interface Keys {
   fromEnv: boolean;
   /** keys before (keys/old/<id>.key, keys/vault.key.old), by id */
   old: Map<string, Buffer>;
+  /** key files that hold no key (cut short, or something else): what they once held is not known to be gone */
+  unread: string[];
 }
 let cached: Keys | null = null;
 
@@ -39,19 +41,38 @@ const keysDir = (dir: string) => join(dir, 'keys');
 const oldDir = (dir: string) => join(keysDir(dir), 'old');
 const oldCopy = (dir: string) => join(keysDir(dir), 'vault.key.old');
 
-/** The keys before, from keys/old/ and keys/vault.key.old. One that does not parse is said and left out. */
-function loadOld(dir: string): Map<string, Buffer> {
-  const out = new Map<string, Buffer>();
+/** Whether a file is there. Only "no such file" is no: a folder that cannot be read is an error, never a key that is gone. */
+function isThere(path: string): boolean {
+  try {
+    statSync(path);
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === 'ENOENT') return false;
+    throw e;
+  }
+}
+
+/**
+ * The keys before, from keys/old/ and keys/vault.key.old, and keys/vault.key while VIGIL_VAULT_KEY is the key. One that
+ * does not parse is said and left out.
+ */
+function loadOld(dir: string, fromEnv: boolean): Pick<Keys, 'old' | 'unread'> {
+  const old = new Map<string, Buffer>();
+  const unread: string[] = [];
   const add = (file: string) => {
     const k = parseKey(readFileSync(file, 'utf8'));
-    if (!k) return log.warn(`${file} is not a vault key: left out`);
+    if (!k) {
+      unread.push(file);
+      return log.warn(`${file} is not a vault key: left out`);
+    }
     keepPrivate(file, 0o600);
-    out.set(vaultKeyId(k), k);
+    old.set(vaultKeyId(k), k);
   };
-  if (existsSync(oldDir(dir)))
+  if (isThere(oldDir(dir)))
     for (const f of readdirSync(oldDir(dir)).sort()) if (f.endsWith('.key') && !f.startsWith('backup-')) add(join(oldDir(dir), f));
-  if (existsSync(oldCopy(dir))) add(oldCopy(dir));
-  return out;
+  if (isThere(oldCopy(dir))) add(oldCopy(dir));
+  if (fromEnv && isThere(join(keysDir(dir), 'vault.key'))) add(join(keysDir(dir), 'vault.key'));
+  return { old, unread };
 }
 
 function parseKey(s: string): Buffer | null {
@@ -84,11 +105,11 @@ function loadKey(dir: string): Buffer {
     return k;
   }
   const file = join(dir, 'keys', 'vault.key');
-  if (existsSync(file)) {
+  if (isThere(file)) {
     const k = parseKey(readFileSync(file, 'utf8'));
     if (!k)
       throw new Error(
-        `${file} is not a vault key (32 bytes, as base64 or 64 hex digits). Core does not replace it: what is sealed with it would be lost. Restore it from a backup of keys/, or move it aside to start with a new key (the GitHub App and stored account tokens are then entered again).`,
+        `${file} is not a vault key (32 bytes, as base64 or 64 hex digits). Core does not replace it: what is sealed with it would be lost. Restore it from a backup of keys/, or move it aside to start with a new key (every secret it sealed is then entered again).`,
       );
     keepPrivate(file, 0o600);
     return k;
@@ -100,10 +121,11 @@ function loadKey(dir: string): Buffer {
 
 function load(dir: string): Keys {
   const key = loadKey(dir);
-  const old = loadOld(dir);
+  const fromEnv = !!envOrFile('VIGIL_VAULT_KEY');
+  const { old, unread } = loadOld(dir, fromEnv);
   const id = vaultKeyId(key);
   old.delete(id);
-  return { dir, key, id, fromEnv: !!envOrFile('VIGIL_VAULT_KEY'), old };
+  return { dir, key, id, fromEnv, old, unread };
 }
 
 function keys(): Keys {
@@ -118,10 +140,10 @@ function keys(): Keys {
 }
 const key = () => keys().key;
 
-/** The current key's id and the old keys' ids (none is a secret). */
-export function vaultKeyInfo(): { id: string; from_env: boolean; old_ids: string[] } {
+/** The current key's id and the old keys' ids (none is a secret), and the key files that hold no key. */
+export function vaultKeyInfo(): { id: string; from_env: boolean; old_ids: string[]; unread: string[] } {
   const k = keys();
-  return { id: k.id, from_env: k.fromEnv, old_ids: [...k.old.keys()] };
+  return { id: k.id, from_env: k.fromEnv, old_ids: [...k.old.keys()], unread: k.unread };
 }
 
 /**
@@ -162,7 +184,7 @@ export function dropOldVaultKeyCopy() {
  */
 export function checkVaultKey() {
   const dir = core.config.data_dir;
-  if (!envOrFile('VIGIL_VAULT_KEY') && !existsSync(join(dir, 'keys', 'vault.key'))) return;
+  if (!envOrFile('VIGIL_VAULT_KEY') && !isThere(join(dir, 'keys', 'vault.key'))) return;
   cached = load(dir);
 }
 
@@ -201,6 +223,20 @@ export function open(sealed: string, purpose: string): string {
     if (plain !== undefined) return plain;
   }
   throw new HttpError(500, { code: 'err.vault.coreCannotOpenItsSealedPurpose', params: { purpose } });
+}
+
+/**
+ * Whether a sealed value (stored, `vault:` + blob, or a bare blob) opens with a key Core has. Keys that cannot be read
+ * are an error, never a value that does not open.
+ */
+export function storedOpens(sealed: string, purpose: string): boolean {
+  keys();
+  try {
+    open(sealed.startsWith(STORED) ? sealed.slice(STORED.length) : sealed, purpose);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /** Whether a blob was sealed with the current key (not one from before a rotation). */

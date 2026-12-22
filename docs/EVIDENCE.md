@@ -449,6 +449,11 @@ with its header actions, changes stubbed, and lists any call Core would refuse.
   kept. A run records it with the key ids and counts, never a secret. A value that opens with no key Core has
   stays as it was and is named in the run. A key from `VIGIL_VAULT_KEY` is not rotated by Core (refused, nothing
   changes). Tests: `first-run-and-vault-key.test.ts` "RotateVaultKey: …".
+- **A vault key that is gone** (a backup restored with only its backup key; `lost-keys.ts`). At start, a data key, the
+  digest key or the CI receive key that no vault key here opens is replaced and the old one kept as it was sealed (kv
+  `secret_keys_kept`), so values can be entered again; with the old key in `keys/old/` the old values open again. Never
+  when a key file is unreadable or holds no key. What does not open is named in the restore's run, the log and
+  Settings › Diagnostics. Tests: `restore-lost-vault-key.test.ts`.
 - **Encrypted backups**. Every backup Vigil writes (Core's database copies, a volume's archive and its
   manifest) is encrypted with the backup key, an X25519 key pair kept in `keys/backup.key` and separate from the vault
   key, so a backup restores on a fresh Core given that key alone. Each backup has a random 32-byte file key; the data

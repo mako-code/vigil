@@ -40,6 +40,12 @@ Core holds the data keys in memory and no values. A value is opened when a deplo
 
 `vigil rotate-vault-key` makes a new vault key and seals the data keys again with it. It does not touch a single version, so it takes as long with a million values as with ten. See [A new vault key](/security/secrets#rotating-the-vault-key) for the old key and backups.
 
+## If the vault key is lost {#lost-vault-key}
+
+Nothing opens the values it protected. When Core starts and none of its vault keys opens an environment's data key, it makes a new data key, so you can store values again, and keeps the old one sealed. **Settings › Diagnostics** names each secret that does not open until you enter it again. If the old key turns up, put it into `keys/old/` and restart Core: the old values open again. See [Without the old vault key](/operations/backups#without-the-vault-key).
+
+Core never does this because a key file is damaged or cannot be read: then it stops, or leaves the data keys alone, and its log names the file.
+
 ## Rotating an environment's data key
 
 If you think one environment's data key leaked, give it a new one:

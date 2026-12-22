@@ -79,6 +79,7 @@ import {
   listSecrets,
   markDeleted,
   openVersion,
+  versionOpens,
   setSecretKind,
   submitChange,
   updateSecretMeta,
@@ -530,7 +531,8 @@ function currentVariables(): (VarDecl & { value: string })[] {
         name: s.name,
         path: s.path,
         env: env.id === 'base' ? '' : env.slug,
-        value: openVersion(v),
+        // (one whose data key is gone stands empty: an entry that declares a value sets it again)
+        value: versionOpens(v) ? openVersion(v) : '',
         description: scope.scope || env.id !== 'base' ? '' : s.description,
         is_secret: s.is_secret,
         ...scope,

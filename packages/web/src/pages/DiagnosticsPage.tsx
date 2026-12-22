@@ -18,7 +18,8 @@ import { onLive } from '../lib/live';
 import { useRead } from '../lib/reads';
 import { useValue } from '../lib/signal';
 import { store } from '../lib/store';
-import { ago, num, plainError, uptime } from '../lib/format';
+import { ago, list as listWords, num, plainError, uptime } from '../lib/format';
+import { kindName } from '../lib/kinds';
 import { runFailed } from '../lib/runs';
 import { A } from '../lib/router';
 import type { Icon } from '../lib/icons';
@@ -95,12 +96,40 @@ const CHECK: Record<Check['state'], { rank: number; mark: MarkStatus; word: () =
   skipped: { rank: 3, mark: 'skipped', word: () => t('diagnostics.skipped'), ink: 'text-muted-foreground' },
 };
 
+type Unopened = NonNullable<Diagnostics['core']['unopened']>;
+/** what a sealed value that does not open belongs to, as its place in the app is called */
+const otherName = (o: NonNullable<Unopened['others']>[number]): string =>
+  o.kind === 'resource'
+    ? `${kindName(o.type ?? '')} ${o.name}`
+    : o.kind === 'github_app'
+      ? t('settings.githubApp')
+      : o.kind === 'directory'
+        ? t('settings.directorySignIn')
+        : o.name;
+/** What Core keeps sealed and no vault key it has opens (a backup restored without its key): named, to be entered again. */
+function unopenedOf(u: Unopened | undefined): Check[] {
+  if (!u) return [];
+  const row = (key: string, name: string, items: string[], fix: string, href?: string): Check[] =>
+    items.length ? [{ key: `sealed:${key}`, state: 'failed', name, result: listWords(items), fix, href }] : [];
+  return [
+    ...row(
+      'secrets',
+      t('diagnostics.checkSecretsOpen'),
+      u.secrets.map((s) => `${s.key} (${[s.env, s.target].filter(Boolean).join(', ')})`),
+      t('diagnostics.fixSecretsOpen'),
+      '/secrets',
+    ),
+    ...row('accounts', t('diagnostics.checkAuthenticatorsOpen'), u.accounts, t('diagnostics.fixAuthenticatorsOpen'), '/settings/users'),
+    ...row('others', t('diagnostics.checkOthersOpen'), (u.others ?? []).map(otherName), t('diagnostics.fixOthersOpen')),
+  ];
+}
+
 /**
- * Every check the diagnostics answer, the worst first: each server's connection, its agent, its engine, compose and
- * the engine's own warnings; then Core's reach to the git providers and registries it holds accounts for.
+ * Every check the diagnostics answer, the worst first: what Core keeps sealed and cannot open; each server's
+ * connection, its agent, its engine, compose and the engine's own warnings; then Core's reach to the git providers and registries it holds accounts for.
  */
 function checksOf(d: Diagnostics): Check[] {
-  const out: Check[] = [];
+  const out: Check[] = unopenedOf(d.core.unopened);
   for (const s of d.servers) {
     const href = `/servers/${s.id}`;
     const connect = t('diagnostics.checkConnect', { name: s.name });
