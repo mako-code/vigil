@@ -285,3 +285,19 @@ test('the username rule names what it takes', async () => {
   assert.equal(r.status, 400);
   assert.match(((await r.json()) as any).error, /a–z, A–Z, digits and \. _ @ \+ -/);
 });
+
+test('a server to use names both permissions it takes', async () => {
+  const kim = await v.as('fxc-kim', 'a-long-password-9');
+  const id = (await v.read<any[]>('ListUsers')).find((x) => x.username === 'fxc-kim').id;
+  const server = (await v.read('GetServer', { server: 'local' })).id;
+  await v.write('GrantOnResource', {
+    user_target: { type: 'User', id },
+    resource_target: { type: 'Server', id: server },
+    permission: { level: 'None', specific: ['Attach'] },
+  });
+  await assert.rejects(kim.write('CreateApp', { name: `${P}kim`, config: { server_id: server, compose: sleeper('a') } }), (e: any) => {
+    assert.equal(e.status, 403);
+    assert.match(e.message, /You need View and Attach on the server local/);
+    return true;
+  });
+});

@@ -291,7 +291,8 @@ export function releaseNotesUrl(labels: Record<string, unknown> | undefined | nu
 // ---------------------------------------------------------------- rewriting where a tag is written
 export type ComposeImageAt =
   | { kind: 'literal'; text: string }
-  | { kind: 'variable'; name: string }
+  /** repo: the image as written before its tag */
+  | { kind: 'variable'; name: string; repo: string }
   /** found: the service writes an image, in a form Vigil does not change */
   | { kind: 'none'; why: string; found?: boolean };
 
@@ -323,7 +324,7 @@ export function composeImageAt(compose: string, service: string): ComposeImageAt
   if (!v.includes('$')) return { kind: 'literal', text: v };
   const held = tagVariable(v);
   return held
-    ? { kind: 'variable', name: held.name }
+    ? { kind: 'variable', name: held.name, repo: held.repo }
     : { kind: 'none', why: `${service}'s image is built from variables (${v})`, found: true };
 }
 

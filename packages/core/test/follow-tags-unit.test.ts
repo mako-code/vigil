@@ -262,22 +262,42 @@ test('listTags: the address guard holds for the registry and its realm; redirect
 test('where a new tag is written: a UI compose text, an app variable, never a git or on-host file', () => {
   const compose = `services:\n  web:\n    # the front\n    image: "${reg.host}/g1/app:1.9.0" # kept\n  db:\n    image: ${reg.host}/g1/app:\${DB_TAG}\n  calc:\n    image: \${REGISTRY}/x:1.0\n`;
   const files = [{ path: 'compose.yaml', contents: compose }];
-  assert.deepEqual(planAppTag({ ui: true, files, environment: '', service: 'web', from: '1.9.0', to: '1.10.0' }), { apply: 'compose' });
+  const plan = (o: Omit<Parameters<typeof planAppTag>[0], 'files' | 'image' | 'rule'>) =>
+    planAppTag({ ...o, files, image: `${reg.host}/g1/app:${o.from}`, rule: '1.x' });
+  assert.deepEqual(plan({ ui: true, environment: '', service: 'web', from: '1.9.0', to: '1.10.0' }), { apply: 'compose' });
   const out = rewriteComposeTag(compose, 'web', '1.9.0', '1.10.0').text!;
   assert.equal(out, compose.replace('app:1.9.0"', 'app:1.10.0"'), 'only that value changes: comments and quotes stay');
   assert.match(
-    planAppTag({ ui: false, files, environment: '', service: 'web', from: '1.9.0', to: '1.10.0' }).why!,
+    plan({ ui: false, environment: '', service: 'web', from: '1.9.0', to: '1.10.0' }).why!,
     /compose.yaml, which Vigil does not rewrite/,
   );
-  assert.deepEqual(planAppTag({ ui: false, files, environment: 'DB_TAG=1.9.0', service: 'db', from: '1.9.0', to: '1.10.0' }), {
+  assert.deepEqual(plan({ ui: false, environment: 'DB_TAG=1.9.0', service: 'db', from: '1.9.0', to: '1.10.0' }), {
     apply: 'env',
     variable: 'DB_TAG',
   });
+  assert.match(plan({ ui: true, environment: 'DB_TAG=2.0.0', service: 'db', from: '1.9.0', to: '1.10.0' }).why!, /DB_TAG is 2.0.0/);
+  // the app names a tag after the one it runs (rolled back by hand): it moves on from there, never back, never another image's
+  assert.deepEqual(plan({ ui: true, environment: '', service: 'web', from: '1.8.0', to: '1.10.0' }), { apply: 'compose', from: '1.9.0' });
+  assert.deepEqual(plan({ ui: true, environment: 'DB_TAG=1.9.0', service: 'db', from: '1.8.0', to: '1.10.0' }), {
+    apply: 'env',
+    variable: 'DB_TAG',
+    from: '1.9.0',
+  });
+  assert.match(plan({ ui: true, environment: '', service: 'web', from: '1.8.0', to: '1.8.5' }).why!, /not the tag 1.8.0/);
   assert.match(
-    planAppTag({ ui: true, files, environment: 'DB_TAG=1.8.0', service: 'db', from: '1.9.0', to: '1.10.0' }).why!,
-    /DB_TAG is 1.8.0/,
+    planAppTag({
+      ui: true,
+      files,
+      environment: '',
+      service: 'web',
+      image: 'ghcr.io/other/app:1.8.0',
+      from: '1.8.0',
+      to: '1.10.0',
+      rule: '1.x',
+    }).why!,
+    /not the tag 1.8.0/,
   );
-  assert.match(planAppTag({ ui: true, files, environment: '', service: 'calc', from: '1.0', to: '1.1' }).why!, /built from variables/);
+  assert.match(plan({ ui: true, environment: '', service: 'calc', from: '1.0', to: '1.1' }).why!, /built from variables/);
   assert.equal(
     rewriteEnvValue('A=1\nexport DB_TAG="1.9.0" # pinned\nDB_TAG_X=1.9.0', 'DB_TAG', '1.9.0', '1.10.0').text,
     'A=1\nexport DB_TAG="1.10.0" # pinned\nDB_TAG_X=1.9.0',

@@ -147,7 +147,7 @@ A [workflow's script](/automation/workflows#scripts) takes a value of several li
 
 ## In extra arguments
 
-An app's **Extra up arguments** and **Extra build arguments** (`up_args`, `build_args`) and a build's **Extra build arguments** (`extra_args`) are options you add to `docker compose` or `docker build`. A value filled in there is one argument, or a part of one, whatever spaces and quotes it holds:
+An app's **Extra up arguments** and **Extra build arguments** (`up_args`, `build_args`) and a build's **Extra build arguments** (`extra_args`) are options you add to `docker compose` or `docker build`. An entry is split into words as a shell would, so an option and its value may share one (`--pull always`); quote a value with a space of its own. A secret's value filled in there is one argument, or a part of one, whatever spaces and quotes it holds:
 
 ```yaml
 kind: Build
@@ -165,7 +165,7 @@ The value of ${{ secrets.FLAG }} starts with a dash where it begins an argument,
 
 ## When a secret changes
 
-An app remembers which secrets it was deployed with. When one changes, the resource shows **Secrets changed since deploy** with the names, and an alert of the same name stays open until its next deploy. It keeps running with the old value until then.
+An app remembers which secrets it was deployed with. When one changes, the resource shows **Secrets changed since deploy** with the names, and an alert of the same name stays open until its next deploy. It keeps running with the old value until then. A deploy of only some of its services (or an [auto update](/deploying/auto-updates) of one) does not end it: the others still run the old value.
 
 To deploy by itself when a secret changes, set **Settings › Secrets › When a secret changes** to **Redeploy** (`deploy_on.secret_change`). It is **Tell me** by default.
 

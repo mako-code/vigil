@@ -103,6 +103,7 @@ and is removed again. The header of each says how to start its Core.
 |---|---|
 | `dashboard.mjs` | the Dashboard (`dashboard-home.mjs`, seeded `dash-*` and a fresh Core's first look), Your account (`dashboard-account.mjs`: the name, the password, two-step codes, passkeys, linked identities, API keys, theme, sky, colour and language, a Sign-in section's address, sessions) and the API reference (`dashboard-api.mjs`), one after the other (`VIGIL_DATA_DIR=<core's data folder> node e2e/dashboard.mjs <core> <empty core> [<out dir>]`) |
 | `apps.mjs` | the Apps list and an app's page: the row's morph, every tab, Deploy turning Running over the socket, Stop asking first (`node e2e/apps.mjs <base> <app name>`) |
+| `app-moved.mjs` | an app moved to another server: the card that says where its old copy still runs, in both languages, themes and three widths, and Take it down there (`node e2e/app-moved.mjs <base> [out dir]`) |
 | `flows.mjs` | the flows area: runs `flows-apps.mjs`, `flows-builds.mjs` and `flows-sandboxes.mjs` one after the other against one Core (with the stand-in msb), each with its frames in a folder of its own; fails when any of them fails (`node e2e/flows.mjs <core> [<out dir>]`) |
 | `creation-previews.mjs` | `node e2e/creation-previews.mjs --both` checks saved rollback triggers, deployment choices with signed test pushes and exact image tags using loopback Git and GitHub fixtures. |
 | `operational-status.mjs` | `node e2e/operational-status.mjs --both` checks effective protection, failed reads, recovery, Dashboard scope and alert paging. |

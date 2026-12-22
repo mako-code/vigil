@@ -64,7 +64,7 @@ vigil app deploy web
 
 An app's name is also its compose project's name (unless you set **Project name**), and its folder on the server: `apps/<name>` under the agent's root. Two servers can use the same project name. Vigil uses the server and project name together to link each container to its app.
 
-On Core's own host the folder is `/var/lib/vigil/agent/apps/<name>`.
+On Core's own host the folder is `/var/lib/vigil/agent/apps/<name>`. The folder and the project keep the name the app had at its first deploy: rename the app, and its files and containers stay where they are.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../public/shots/app-new-dark.jpg">
@@ -109,7 +109,7 @@ The [Tailscale container](https://tailscale.com/blog/docker-tailscale-guide) sha
 
 ### A folder on the server
 
-Choose **Files on host** and give the folder as the **Directory**: an absolute path on the server, `/srv/app`. Vigil runs compose there and changes nothing in it. On an agent with `VIGIL_ALLOWED_PATHS` set, the folder must be under one of those paths.
+Choose **Files on host** and give the folder as the **Directory**: an absolute path on the server, `/srv/app`. Vigil runs compose there and never changes your files. A [roll back](./deploy-safety) runs the earlier release from copies beside them (`.vigil-rollback-compose.yaml`), gone again when it ends, so an edit that failed is still there to fix. Only the **Environment** you give the app in Vigil is written, to its env file. On an agent with `VIGIL_ALLOWED_PATHS` set, the folder must be under one of those paths.
 
 ### A git repository
 
@@ -333,9 +333,9 @@ Only one deploy, pull, start, stop, restart or destroy runs on an app at a time;
 | Execution | Button | What it does |
 |---|---|---|
 | `DeployApp` | Deploy | the stages above |
-| `PullApp` | Pull images | pulls without restarting |
-| `StartApp`, `StopApp`, `RestartApp` | Start, Stop, Restart | `docker compose start`, `stop`, `restart` (all services, or the ones named) |
-| `DestroyApp` | Destroy | `docker compose down`; asks first |
+| `PullApp` | Pull images | pulls without restarting; refused on a swarm, where each node pulls its own images: deploy instead |
+| `StartApp`, `StopApp`, `RestartApp` | Start, Stop, Restart | `docker compose start`, `stop`, `restart` (all services, or the ones named); when the compose file does not read, by the project's name alone |
+| `DestroyApp` | Destroy | `docker compose down`; asks first. With `left_on`, only what the app still runs [where it was moved from](#moving-an-app) |
 | `RunAppService` | Run service | a one-off `docker compose run` of a service. A command of your own needs **Terminal** on the app too; without one the service's own command runs |
 | `CancelAppServiceRun` | Cancel service run | stops a one-off run that is still going: its run ends cancelled and its container is taken down |
 | `RollbackApp` | Roll back | deploys an earlier release again |
@@ -344,7 +344,7 @@ What `DeployApp` takes besides the app:
 
 | Param | |
 |---|---|
-| `services` | only these services (a swarm app deploys whole) |
+| `services` | only these services (a swarm app deploys whole). While the others still run earlier files, settings or secrets, the app keeps saying so, and **Deploy if changed** deploys them |
 | `only_if_changed` | only what changed since the last deploy: its files, its settings (the environment among them), a secret's value or watched files (**Deploy if changed**); nothing changed deploys nothing |
 | `ref`, `commit` | a tag, a branch or an exact commit of the app's repository |
 | `images` | `{ "service": "image" }`: a new image for each service named, of the repository it runs |
@@ -410,9 +410,21 @@ vigil app adopt web-1 --container api
 vigil app deploy api
 ```
 
+## Moving an app to another server {#moving-an-app}
+
+Change the **Server** (or **Swarm**) in the app's settings, save, and deploy: Vigil starts the app on the new one. It does not stop the old copy by itself, because only you know when the new one has taken over (its volumes and files are not copied).
+
+From the moment you save, the app's **Overview** says "web still runs on web-1" while its old containers are there, and the run that deploys it on the new server says so as well. Press **Take it down there** when you are ready:
+
+```sh
+vigil run DestroyApp web left_on=web-1
+```
+
+This needs **Operate** on the app, as **Destroy** does, and **Attach** on the old server (yours, or that of whoever last saved the app). The old containers and their network go. Volumes and the app's files stay on the old server; **Delete** removes the files there too, and takes down a copy that still runs. An app you move back before that finds its copy as it left it. A [blueprint](/automation/blueprints) that moves an app does the same.
+
 ## Removing an app
 
-**Destroy** takes its containers down (`docker compose down`; asks first). **Delete** removes the app from Vigil and its containers with it; named volumes stay.
+**Destroy** takes its containers down (`docker compose down`; asks first). **Delete** removes the app from Vigil, its containers, and the folder Vigil made for it on the server, with everything in it (a `./data` your compose file mounts from there too). Named volumes stay, and so do a **Host folder** and a **Checkout folder** you set yourself.
 
 ## Related
 

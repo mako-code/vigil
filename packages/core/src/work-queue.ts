@@ -1,7 +1,8 @@
 /**
  * Work that waits for a busy resource: a push that landed while the same work ran, an app's redeploy after a build that
- * ended while it deployed. Started once the resource is free, as whoever it runs as then, and once: more of the same
- * while it waits is folded into it. Kept in SQLite (webhook_queue) until it starts and queued again when Core starts
+ * ended while it deployed. One line per resource: what came first starts first once the resource is free, so a newer
+ * release is never followed by an older one. It runs as whoever the resource runs as then, and once: more of the same
+ * while it waits is folded into it, in its place. Kept in SQLite (webhook_queue) until it starts and queued again when Core starts
  * (resumeWebhookQueue), so work taken before a restart is not lost (a delivery's redelivery is refused as a replay).
  */
 import type { ResourceType } from '@vigil/shared';
@@ -31,7 +32,8 @@ const KEEP_REPORTS = 50;
 const WAIT_MS = 60 * 60_000;
 /** how long until the store is tried again when it cannot be written (a full disk) */
 const STORE_WAIT_MS = 5000;
-const pending = new Set<string>();
+/** the resources whose line is being worked through */
+const working = new Set<string>();
 let ready = false;
 function ensureQueue() {
   if (ready) return;
@@ -40,49 +42,74 @@ function ensureQueue() {
   );
   ready = true;
 }
-function jobOf(k: string): (QueuedJob & { ts: number }) | undefined {
-  const row = core.db.get<{ job: string; ts: number }>('SELECT job, ts FROM webhook_queue WHERE key = ?', k);
-  if (!row) return undefined;
+type Row = { key: string; job: string; ts: number };
+/** What waits longest for a resource (`last`: what came last). */
+const inLine = (target: Target, last = false) =>
+  core.db.get<Row>(
+    `SELECT key, job, ts FROM webhook_queue WHERE target_type = ? AND target_id = ? ORDER BY ts ${last ? 'DESC' : 'ASC'} LIMIT 1`,
+    target.type,
+    target.id,
+  );
+/** Whether work waits for a resource: what comes now goes behind it, also while the resource is free for a moment. */
+export function hasWaiting(target: Target): boolean {
+  ensureQueue();
+  return !!inLine(target);
+}
+function jobOf(row: Row): QueuedJob | undefined {
   try {
-    return { ...(JSON.parse(row.job) as QueuedJob), ts: row.ts };
+    return JSON.parse(row.job) as QueuedJob;
   } catch {
     // a queued job that no longer reads is not run
     return undefined;
   }
 }
-/** Takes a job out of the queue. While the disk is full it is tried again, and never takes out one queued since. */
-function remove(k: string, ts?: number) {
-  try {
-    core.db.run('DELETE FROM webhook_queue WHERE key = ? AND ts = coalesce(?, ts)', k, ts ?? null);
-  } catch (e) {
-    log.error('Queued work that is over could not be removed; trying again', e);
-    setTimeout(() => remove(k, ts), STORE_WAIT_MS).unref();
-  }
+
+/** what was started or dropped and is still to be taken out of the queue (a full disk): never started a second time */
+const over = new Map<string, number>();
+function takeOut(key: string) {
+  const ts = over.get(key);
+  // only the one that is over: the same work queued since stays
+  if (ts !== undefined) core.db.run('DELETE FROM webhook_queue WHERE key = ? AND ts = ?', key, ts);
+  over.delete(key);
 }
 
-function schedule(k: string, target: Target, delay: number) {
-  pending.add(k);
-  const t0 = Date.now();
+/** Start what waits for a resource, one after the other, each once the resource is free. */
+function work(target: Target, delay: number) {
+  const id = `${target.type}:${target.id}`;
+  if (working.has(id)) return;
+  working.add(id);
+  let t0 = Date.now();
+  let last: string | undefined;
   const again = (ms = 500) => void setTimeout(tick, ms).unref();
   const tick = () => {
     try {
       start();
     } catch (e) {
-      // the disk is full, say: nothing started, and the work waits until it can. A timer's error would end Core
-      if (storeUnavailable(e)) return again(STORE_WAIT_MS);
-      pending.delete(k);
-      remove(k);
-      log.error(`queued work on ${target.id} failed to start`, e);
+      // the disk is full, say: the line waits until it can go on. A timer's error would end Core
+      log.error(`queued work on ${target.id} waits`, e);
+      again(STORE_WAIT_MS);
     }
   };
   const start = () => {
+    if (last) takeOut(last);
+    // the first in the line, as it is now: a newer one may have taken its place
+    const row = inLine(target);
+    if (!row) return void working.delete(id);
     const waited = Date.now() - t0 > WAIT_MS;
     if (runningFor(target).length && !waited) return again();
-    // the job as it is now: a newer one may have taken the place of the one first queued
-    const job = jobOf(k);
+    const job = jobOf(row);
+    const next = () => {
+      over.set(row.key, row.ts);
+      last = row.key;
+      try {
+        takeOut(row.key);
+      } catch (e) {
+        log.error('Queued work that is over could not be removed; trying again', e);
+      }
+      again();
+    };
     const drop = (why: string, e?: unknown) => {
-      pending.delete(k);
-      remove(k, job?.ts);
+      next();
       log.error(`queued ${job?.name ?? 'work'} on ${findResource(target.type, target.id)?.name ?? target.id} ${why}`, e);
       if (job?.reports?.length) report(target, job.reports, undefined);
     };
@@ -95,49 +122,50 @@ function schedule(k: string, target: Target, delay: number) {
     try {
       run = startExecution(job.name, job.params, { user: runner, parent: job.parent });
     } catch (e) {
+      // nothing started, and the work waits until it can
       if (storeUnavailable(e)) throw e;
       // busy with something that is no run (a delete, a scan), or taken by other work a moment ago
       if (e instanceof HttpError && e.status === 409 && !(e instanceof ApprovalPending) && !waited) return again();
       return drop('failed to start', e);
     }
-    pending.delete(k);
-    remove(k, job.ts);
+    // it got free: the next one waits for this one, not since it came
+    t0 = Date.now();
+    next();
     if (job.reports?.length) report(target, job.reports, run);
   };
   setTimeout(tick, delay).unref();
 }
 
 /**
- * Queue work to start once the resource is free. False when the same work waits already: it is folded into that one
- * (whose run then answers for the commits of both), or with `replace` (a CI body), takes its place.
+ * Queue work to start once the resource is free, behind what waits already. False when the same work waits: it is folded
+ * into that one and keeps its place (whose run then answers for the commits of both), or with `replace` (a CI body),
+ * takes the place of it and goes last: what came between the two is older.
  */
 export function queueAfter(target: Target, name: string, job: QueuedJob, o: { replace?: boolean } = {}): boolean {
   ensureQueue();
   const k = `${target.type}:${target.id}:${name}`;
-  if (pending.has(k)) {
-    const waits = jobOf(k);
-    const reports = [...(waits?.reports ?? []), ...(job.reports ?? [])].slice(-KEEP_REPORTS);
-    const next = { ...(o.replace || !waits ? job : waits), ...(reports.length ? { reports } : {}) };
-    core.db.run('UPDATE webhook_queue SET job = ?, ts = ? WHERE key = ?', JSON.stringify(next), Date.now(), k);
-    return false;
-  }
+  const row = core.db.get<Row>('SELECT key, job, ts FROM webhook_queue WHERE key = ?', k);
+  const waits = row && over.get(k) !== row.ts ? jobOf(row) : undefined;
+  const reports = [...(waits?.reports ?? []), ...(job.reports ?? [])].slice(-KEEP_REPORTS);
+  const keep = waits && !o.replace;
   core.db.run(
     'INSERT OR REPLACE INTO webhook_queue (key, target_type, target_id, job, ts) VALUES (?, ?, ?, ?, ?)',
     k,
     target.type,
     target.id,
-    JSON.stringify(job),
-    Date.now(),
+    JSON.stringify({ ...(keep ? waits : job), ...(reports.length ? { reports } : {}) }),
+    // after everything that waits, whatever the clock says
+    keep ? row!.ts : Math.max(Date.now(), (inLine(target, true)?.ts ?? 0) + 1),
   );
-  schedule(k, target, 500);
-  return true;
+  work(target, 500);
+  return !waits;
 }
 
 /** On start, the work queued before the restart is queued again (once agents have had a moment to connect). */
 export function resumeWebhookQueue(delay = 5000) {
   ensureQueue();
-  for (const row of core.db.all<{ key: string; target_type: ResourceType; target_id: string }>(
-    'SELECT key, target_type, target_id FROM webhook_queue',
+  for (const row of core.db.all<{ target_type: ResourceType; target_id: string }>(
+    'SELECT DISTINCT target_type, target_id FROM webhook_queue',
   ))
-    if (!pending.has(row.key)) schedule(row.key, { type: row.target_type, id: row.target_id }, delay);
+    work({ type: row.target_type, id: row.target_id }, delay);
 }
