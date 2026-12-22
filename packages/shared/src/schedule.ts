@@ -324,10 +324,13 @@ const WAIT_UNITS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600
  * no wait; undefined for anything else.
  */
 export function waitMs(v: unknown): number | undefined {
-  const text = typeof v === 'number' || typeof v === 'string' ? String(v).trim() : v == null ? '' : undefined;
-  if (text === '' || Number(text) < 0) return 0;
-  const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)?$/i.exec(text ?? '-');
-  return m ? Math.round(Number(m[1]) * WAIT_UNITS[(m[2] ?? 'ms').toLowerCase()]!) : undefined;
+  if (v === undefined || v === null) return 0;
+  if (!['number', 'string', 'boolean'].includes(typeof v)) return undefined;
+  // whatever reads as a number is one (1e3, +5, 0x10)
+  const ms = Number(v);
+  if (Number.isFinite(ms)) return Math.max(0, Math.round(ms));
+  const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)$/i.exec(String(v).trim());
+  return m ? Math.round(Number(m[1]) * WAIT_UNITS[m[2]!.toLowerCase()]!) : undefined;
 }
 
 /** "Every day at 03:00" for a cron the UI shows next to raw cron. */
