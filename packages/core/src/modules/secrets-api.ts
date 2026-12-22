@@ -1624,12 +1624,14 @@ function registerHistory() {
       if (!items.length) return { status: 'unchanged', change_id: null };
       // (a name they may not know of is not said)
       const { canRead } = secretListing(ctx.user, [env]);
-      if (items.some((i) => !canRead(env, findSecret(i.path, i.name) ?? { ...i, is_secret: true })))
+      if (items.some((i) => !canRead(env, findSecret(i.path, i.name) ?? { ...i, is_secret: true }))) {
         requireSecret(ctx.user, env, '/', 'Manage', '/**');
       requireWriteAll(ctx.user, env, items);
       // put back into a name that is plain now, a sealed value would be shown
       for (const i of items) if (i.opens) requireReveal(ctx.user, env, secretKey(i.path, i.name));
       const note: ChangeNote = { code: 'restore', at: ts, ...(p.snapshot ? { snapshot: label } : {}) };
+        throw new HttpError(403, { code: 'err.secrets.youNeedLevel', params: { level: 'Manage', key: '/**', env: env.name } });
+      }
       return resultOut(submitChange({ env, items, user: ctx.user, source: 'restore', comment: p.comment, note }), ctx.user);
     },
     {
