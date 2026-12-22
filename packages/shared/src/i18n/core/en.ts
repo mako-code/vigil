@@ -589,6 +589,7 @@ export const CORE_EN = {
   'err.scans.noSuchScan': "No such scan",
   'err.scans.thatImageHasNotBeenScanned': "That image has not been scanned there",
   'err.scans.thatIsNotAnImageReference': "That is not an image reference",
+  'err.schedule.every': "\"{input}\" cannot be counted: a schedule starts again with every {unit, select, seconds {minute} minutes {hour} other {day}}. Write 1 to {most} {unit, select, seconds {seconds} minutes {minutes} other {hours}}, or several schedules.",
   'err.schedule.empty': "The schedule is empty",
   'err.schedule.time': "I couldn't read the time \"{rest}\"",
   'err.schedule.day': "I couldn't read the day \"{day}\"",

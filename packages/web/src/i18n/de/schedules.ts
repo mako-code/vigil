@@ -5,6 +5,7 @@ export default {
   'schedules.everyDayAt': "Jeden Tag um {time}",
   'schedules.everyDaysAt': "{days} um {time}",
   'schedules.everyHour': "Jede Stunde",
+  'schedules.everyHourAt': "Stündlich um {at}",
   'schedules.everyNHours': "Alle {n} Stunden",
   'schedules.everyNMinutes': "Alle {n} Minuten",
   'schedules.everyNSeconds': "Alle {n} Sekunden",

@@ -3,6 +3,7 @@ export default {
   'schedules.everyDayAt': "Every day at {time}",
   'schedules.everyDaysAt': "Every {days} at {time}",
   'schedules.everyHour': "Every hour",
+  'schedules.everyHourAt': "Hourly at {at}",
   'schedules.everyNHours': "Every {n} hours",
   'schedules.everyNMinutes': "Every {n} minutes",
   'schedules.everyNSeconds': "Every {n} seconds",

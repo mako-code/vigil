@@ -589,6 +589,7 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'err.scans.noSuchScan': "Kein solcher Scan",
   'err.scans.thatImageHasNotBeenScanned': "Dieses Image wurde dort nicht gescannt",
   'err.scans.thatIsNotAnImageReference': "Das ist keine Image-Referenz",
+  'err.schedule.every': "„{input}“ lässt sich nicht zählen: Ein Zeitplan beginnt mit {unit, select, seconds {jeder Minute} minutes {jeder Stunde} other {jedem Tag}} neu. Schreib 1 bis {most} {unit, select, seconds {seconds} minutes {minutes} other {hours}} oder nutze mehrere Zeitpläne.",
   'err.schedule.empty': "Der Zeitplan ist leer",
   'err.schedule.time': "Die Uhrzeit „{rest}“ lässt sich nicht lesen",
   'err.schedule.day': "Der Tag „{day}“ lässt sich nicht lesen",

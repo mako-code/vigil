@@ -219,6 +219,8 @@ Write when it runs the way you would say it. The form shows the next five runs a
 | `every 30 seconds` | |
 | `hourly`, `daily`, `weekly`, `monthly`, `at midnight` | |
 
+An interval counts from the start of the hour or the day. `every 45 minutes` runs at :00 and :45 of every hour, so its gaps are 45 and 15 minutes; the form says the times. An interval that fits no hour or day, such as `every 90 minutes`, is refused: write several schedules.
+
 Times can be `03:00`, `3am`, `3:30 pm`, `noon` or `midnight`. A schedule Vigil cannot read says so, with examples, and is not saved: "I couldn't read "every other tuesday". Try "every day at 03:00", "every monday at 9am" or "every 15 minutes"."
 
 ### As cron
