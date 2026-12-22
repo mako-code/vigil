@@ -6,11 +6,23 @@
  * app's compose text, or an app variable that carries the tag. A tag written in a git or on-host compose file is
  * reported (and alerted), never rewritten.
  */
-import type { AppTagUpdate, FileContents, RegistryAuth } from '@vigil/shared';
-import { composeImageAt, envValue, pickNewerTag, releaseNotesUrl, rewriteComposeTag, rewriteEnvValue, splitImageRef } from '@vigil/shared';
+import type { AppTagUpdate, FileContents, RegistryAuth, Resource } from '@vigil/shared';
+import {
+  composeImageAt,
+  composeImageLine,
+  envValue,
+  pickNewerTag,
+  releaseNotesUrl,
+  rewriteComposeTag,
+  rewriteEnvValue,
+  splitImageRef,
+} from '@vigil/shared';
+import { expandComposeText, readComposeEnv } from '@vigil/shared/compose-env';
 import { agent, isConnected } from '../agents.ts';
 import { core } from '../core.ts';
 import { listTags, registryTrust } from '../registry.ts';
+
+type App = Resource<'App'>;
 
 export interface TagFollow {
   from?: string;
@@ -105,11 +117,25 @@ function imageLine(files: FileContents[], service: string) {
   return { at, file };
 }
 
-/** The tag an app's files name for a service now (undefined when they do not say it plainly). */
-export function namedTag(files: FileContents[], environment: string, service: string): string | undefined {
-  const { at } = imageLine(files, service);
-  if (at.kind === 'variable') return envValue(environment, at.name);
-  return at.kind === 'literal' ? splitImageRef(at.text)?.tag : undefined;
+/**
+ * The whole image a deploy of an app would start for a service, from its files and environment: its variables filled in
+ * with their values or their defaults (`fill` does Vigil's own references). Undefined when it cannot be told from here:
+ * another env file, the command wrapper or the server may decide a variable, or the files name no image for it.
+ */
+export function namedImage(files: FileContents[], c: App['config'], service: string, fill: (t: string) => string): string | undefined {
+  // the last file that writes one wins, as compose merges them
+  const line = files.map((f) => composeImageLine(f.contents, service)).findLast((x) => x !== undefined);
+  let image = line && fill(line);
+  if (image?.includes('$')) {
+    if (c.env_files.length || c.command_wrapper.trim() || c.swarm_id) return undefined;
+    // (a .env may be there already where the folder is not Vigil's alone)
+    if (!c.environment.trim() && (c.source === 'git' || c.source === 'host')) return undefined;
+    const env = readComposeEnv([c.environment]);
+    if (env.unread.length) return undefined;
+    const known = new Map([...env.values].map(([k, v]) => [k, fill(v)]));
+    image = expandComposeText(image, known);
+  }
+  return image && splitImageRef(image) ? image : undefined;
 }
 
 /**

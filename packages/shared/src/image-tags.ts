@@ -424,7 +424,7 @@ export function setEnvValue(env: string, name: string, value: string): { text?: 
 }
 
 /** A compose service's `image:` value as written (variables and all), or undefined when it writes none. */
-function composeImageText(compose: string, service: string): string | undefined {
+export function composeImageLine(compose: string, service: string): string | undefined {
   const doc = parseDocument(compose);
   if (doc.errors.length) return undefined;
   const services = doc.get('services', true);
@@ -497,7 +497,7 @@ export function planAppImages(o: {
     let file = '';
     const files = o.ui && compose !== undefined ? [{ path: o.files[0]!.path, contents: compose }] : o.files;
     for (const f of files) {
-      const t = composeImageText(f.contents, service);
+      const t = composeImageLine(f.contents, service);
       if (t !== undefined) {
         text = t;
         file = f.path;

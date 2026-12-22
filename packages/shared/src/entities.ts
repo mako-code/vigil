@@ -123,8 +123,10 @@ export interface AppInfo extends ResourceSaveInfo {
   first_seen_update?: number;
   /** when each service's newer image was first seen, and which one it is (its digest, tag or version) */
   update_seen?: Record<string, { at: number; what?: string }>;
-  /** the images, tags and versions each service was rolled back from: an auto update does not bring those again */
-  rolled_back_from?: Record<string, string[]>;
+  /** the image (or version) each service was rolled back from last: an auto update does not bring that one again */
+  rolled_back_from?: Record<string, string>;
+  /** every image, tag and version of each service an auto update does not bring again, that one with them */
+  held_back?: Record<string, string[]>;
   next_window_at?: number;
   services_with_update?: string[];
   digest_services?: string[];
