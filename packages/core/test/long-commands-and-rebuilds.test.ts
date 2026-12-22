@@ -18,9 +18,10 @@ before(async () => {
 });
 after(async () => {
   await v?.stop();
-  for (const what of ['sh', 'ash', 'bash'])
+  const made = dind('image', 'ls', '--format', '{{.Repository}}:{{.Tag}}', `${P}again`).split('\n').filter(Boolean);
+  for (const args of [...['sh', 'ash', 'bash'].map((x) => ['rm', '-f', `${P}${x}`]), ...made.map((x) => ['rmi', '-f', x])])
     try {
-      dind('rm', '-f', `${P}${what}`);
+      dind(...args);
     } catch {
       // it was not made
     }
