@@ -129,7 +129,7 @@ import { eachBounded, followTag, namedTag, planAppTag, releaseNotesOf } from './
 import { recordWrite } from '../updates.ts';
 import { sanitize } from './resources-api.ts';
 import { redactDeep, registryForImage, searchRedacted } from '../secrets.ts';
-import { buildImageOf } from './builds.ts';
+import { argWords, buildImageOf } from './builds.ts';
 import { handOver, serviceFromInspect } from './app-adopt.ts';
 import { HttpError } from '../users.ts';
 import { bus } from '../bus.ts';
@@ -888,8 +888,8 @@ function composeSpec(
     files: composeFiles(s),
     write,
     env_files: envFiles,
-    extra_args: ip.args(s.config.up_args),
-    build_extra_args: ip.args(s.config.build_args),
+    extra_args: s.config.up_args.flatMap((a) => argWords(a, ip)),
+    build_extra_args: s.config.build_args.flatMap((a) => argWords(a, ip)),
     wrapper: wrapper?.command.split(WRAPPER_COMMAND).join(AGENT_COMPOSE_COMMAND),
     wrapper_env: wrapper?.env,
     wrapper_own_env: wrapper?.own_env,

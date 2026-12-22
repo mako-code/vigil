@@ -258,6 +258,21 @@ test('a version typed in and rolled back by hand is not brought by an update of 
   assert.equal(runs('typed-web-1'), `running ${w1}`);
 });
 
+test('an extra argument written with its value in one entry, as the settings page offers it', { timeout: 240_000 }, async () => {
+  const at = `${REG}/rbi/w8:latest`;
+  const first = pushed(at);
+  const id = await app('args', {
+    compose: `services:\n${service('web', at)}`,
+    up_args: ['--pull always', "--scale 'web=1'", '--wait'],
+  });
+  ok(await v.run('DeployApp', { app: id }));
+  assert.equal(runs('args-web-1'), `running ${first}`);
+  pushed(at, BAD);
+  const [u] = await autoUpdate(id);
+  assert.equal(u.success, false);
+  assert.match(v.logsOf(u), /up -d --pull always --scale web=1 --wait/);
+});
+
 test('an update a swarm rolled back itself is not tried again', { timeout: 400_000 }, async (t) => {
   if (!ensureSwarmManager()) return t.skip('dind is not a swarm manager');
   const swarm = await v.write('CreateSwarm', { name: `${P}swarm`, config: { server_ids: ['local'] } });

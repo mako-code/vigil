@@ -241,11 +241,11 @@ defineResourceType('Build', {
 });
 
 /**
- * A line of extra arguments as `docker build` gets them. It is split into words as written, each
+ * A line of extra arguments as `docker build` (or an app's `docker compose`) gets them. It is split into words as written, each
  * reference held whole, and only then filled in: a value is one argument or a part of one, whatever spaces and quotes
  * it holds, and never an option of its own.
  */
-function argWords(line: string, ip: Pick<Interpolator, 'arg'>): string[] {
+export function argWords(line: string, ip: Pick<Interpolator, 'arg'>): string[] {
   const refs: string[] = [];
   const HOLD = '\u0000';
   const held = replaceSecretRefs(line.replaceAll(HOLD, ''), (_ref, whole) => `${HOLD}${refs.push(whole) - 1}${HOLD}`);
