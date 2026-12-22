@@ -115,7 +115,25 @@ The commands above give the agent three things from the host, and nothing else:
 |---|---|---|
 | `/var/run/docker.sock` | everything Vigil does with Docker on this server | no. The socket is all of the Docker API, and **whoever holds it is root on the host** (a container can be started with the host's disk in it). An agent that should run no Docker work gets no socket and `VIGIL_DOCKER=off` |
 | `/etc/vigil` | the agent's key and the Core keys it trusts (`keys/`), every app's folder (`apps/`), checkouts and builds (`.cache/`), volume backups kept on this server (`volume-backups/`) | keep it at the same path inside and outside: Docker reads an app's relative bind mounts on the host. It holds secrets (each app's `.env`, written for its owner only): no other container should mount it |
-| `/proc` as `/host/proc`, read-only | the host's usage figures and process list (`VIGIL_PROC_DIR`) | it is read-only, and it is every process's command line and environment on the host. Leave the mount and `VIGIL_PROC_DIR` out and the server shows the agent container's own view |
+| `/proc` as `/host/proc`, read-only | the host's CPU, memory, network and process list, and which disks it has (`VIGIL_PROC_DIR`); see [Every disk of the host](#every-disk) | it is read-only, and it is every process's command line and environment on the host. Leave the mount and `VIGIL_PROC_DIR` out and the server shows the agent container's own view |
+
+### Every disk of the host {#every-disk}
+
+The agent's container has the disk Docker keeps its data on, and the disks of the folders mounted into it. A partition of its own that is not among them (`/home`, `/data`) cannot be measured from there: the server's **Usage** names it under **Not measured**, and no **ServerDisk** alert opens when it fills. To measure it, mount it into the agent's container read-only, anywhere under `/host`, with one more line in its `docker run`:
+
+```sh
+  -v /home:/host/home:ro \
+```
+
+or, for every partition the host has now or gets later, the host's whole file system:
+
+```sh
+  -v /:/host:ro,rslave \
+```
+
+The second one lets the agent's container read every file on the host, and Docker Desktop refuses it. For Core's own server, add the same mount to `volumes:` in `compose.yaml` (`- /home:/host/home:ro`). To leave a partition out for good, name it under **Ignore mounts** in the server's settings.
+
+### What it can do
 
 The agent needs no `--privileged`, no added capability, no host network and no host PID namespace, and the commands above give it none. It runs as root in its container because the Docker socket and the folders Docker writes belong to root.
 

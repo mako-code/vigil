@@ -19,6 +19,37 @@ func files(t *testing.T, dir string, list map[string]string) {
 	}
 }
 
+// An agent in a container never gives a host's disk another disk's numbers: it tells those it has too, whatever place
+// they have in it, and names the others.
+func TestDisksOfTheHostAreTheHosts(t *testing.T) {
+	dir := t.TempDir()
+	shared := filepath.Join(dir, "hosts")
+	files(t, dir, map[string]string{
+		"hosts": "",
+		"proc/1/mountinfo": `20 1 8:1 / / rw - ext4 /dev/sda1 rw
+21 20 7:0 / /home rw shared:2 - ext4 /dev/loop0 rw
+22 20 7:1 / /my\040data rw - xfs /dev/loop1 rw
+23 20 7:1 /x /again rw - xfs /dev/loop1 rw
+24 20 7:2 / /boot rw - ext4 /dev/sda2 rw
+25 20 0:30 / /tmp rw - tmpfs tmpfs rw
+26 20 7:3 / /hidden rw - ext4 /dev/loop3 rw
+`,
+		// /home is a folder of the container's own root; 7:3 was at a place something else is at now
+		"self": `1 0 0:99 / / rw - overlay overlay rw
+2 1 8:1 /docker/containers/x/hosts ` + shared + ` rw - ext4 /dev/sda1 rw
+3 1 7:3 / ` + dir + `/a/b rw - ext4 /dev/loop3 rw
+4 1 0:98 / ` + dir + `/a rw - tmpfs tmpfs rw
+`,
+	})
+	got, unseen := hostDisks(Settings{ProcDir: filepath.Join(dir, "proc"), IgnoreMounts: []string{"/boot"}}, filepath.Join(dir, "self"))
+	if len(got) != 1 || got[0].Mount != "/" || got[0].FileSystem != "ext4" || got[0].TotalGB <= 0 {
+		t.Errorf("%+v", got)
+	}
+	if len(unseen) != 3 || unseen[0] != "/home" || unseen[1] != "/my data" || unseen[2] != "/hidden" {
+		t.Errorf("%q", unseen)
+	}
+}
+
 // <proc>/net is the network of whoever reads it: in a container, the container's.
 func TestTheNetworkIsTheHosts(t *testing.T) {
 	dir := t.TempDir()
