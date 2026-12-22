@@ -384,18 +384,24 @@ test('a secret reaches the container exactly from every field, whatever characte
   assert.ok(deployed.success, v.logsOf(deployed));
   const c = seen(`${P}exactc-web-1`);
   assert.deepEqual([c.env.A, c.env.C, c.labels.l], [value, '0123', value]);
+  const inside = (name: string) =>
+    v.write('UpdateApp', { app: own.id, config: { compose: file(`    environment:\n      A: "\${NOPE:-\${{ secrets.${name} }}}"\n`) } });
+  await inside('IMG_NASTY');
+  const default_ = await v.run('DeployApp', { app: own.id });
+  assert.ok(default_.success, v.logsOf(default_));
+  assert.equal(seen(`${P}exactc-web-1`).env.A, value);
   const id = docker('inspect', '-f', '{{.Id}}', `${P}exactc-web-1`);
-  await v.write('UpdateApp', {
-    app: own.id,
-    config: { compose: file('    environment:\n      A: "${NOPE:-${{ secrets.IMG_NASTY }}}"\n') },
-  });
+  // compose would end its own variable at this one's brace
+  const brace = 'open}and{shut';
+  await v.write('CreateSecret', { name: 'IMG_BRACE', value: brace });
+  await inside('IMG_BRACE');
   const refused = await v
     .execute('DeployApp', { app: own.id })
     .then((x: any) => v.waitUpdate(x.id))
     .catch((e: Error) => e);
   const said = refused instanceof Error ? refused.message : v.logsOf(refused);
-  assert.match(said, /The secret \$\{\{ secrets\.IMG_NASTY \}\} contains a \$ or a brace/);
-  assert.ok(!said.includes(value));
+  assert.match(said, /The secret \$\{\{ secrets\.IMG_BRACE \}\} contains a brace/);
+  assert.ok(!said.includes(brace));
   assert.equal(docker('inspect', '-f', '{{.Id}}', `${P}exactc-web-1`), id, 'nothing was touched');
   // it can still be stopped and taken down
   const down = await v.run('DestroyApp', { app: own.id });
