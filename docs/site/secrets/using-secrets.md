@@ -147,7 +147,12 @@ A [workflow's script](/automation/workflows#scripts) takes a value of several li
 
 ## In extra arguments
 
-An app's **Extra up arguments** and **Extra build arguments** (`up_args`, `build_args`) and a build's **Extra build arguments** (`extra_args`) are options you add to `docker compose` or `docker build`. An entry is split into words as a shell would, so an option and its value may share one (`--pull always`); quote a value with a space of its own. A secret's value filled in there is one argument, or a part of one, whatever spaces and quotes it holds:
+An app's **Extra up arguments** and **Extra build arguments** (`up_args`, `build_args`) and a build's **Extra build arguments** (`extra_args`) are options you add to `docker compose` or `docker build`.
+
+- **An app's entry** is one argument as it is, spaces and quotes included: `--build-arg` and `NOTE=two words` as two entries, or `--build-arg=NOTE=two words` as one, both give `NOTE` the value `two words`, with no quotes around it. Only an entry that starts with an option's name and a space (`--pull always`) is split into words as a shell would; quote a value with a space of its own there (`--build-arg NOTE="two words"`).
+- **A build's entry** is always split into words as a shell would: quote a value with a space of its own.
+
+A secret's value filled in there is one argument, or a part of one, whatever spaces and quotes it holds:
 
 ```yaml
 kind: Build
