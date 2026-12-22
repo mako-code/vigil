@@ -21,6 +21,9 @@ services:
       VIGIL_DATA_DIR: /var/lib/vigil
       # empty unless you set it: Core then calls itself http://localhost:8460, and takes no CI job's token (CI trust)
       VIGIL_PUBLIC_URL: ${VIGIL_PUBLIC_URL:-}
+      # behind a reverse proxy on this host: the gateway of this project's network, never loopback (docs: Installation ›
+      # Behind a reverse proxy, which also gives the network a fixed address)
+      # VIGIL_TRUSTED_PROXIES: 172.30.84.1
       VIGIL_PROC_DIR: /host/proc
       # the first admin chosen by you instead of made by Core (both, before the first start; ignored once anyone exists)
       # VIGIL_INIT_ADMIN_USERNAME: admin

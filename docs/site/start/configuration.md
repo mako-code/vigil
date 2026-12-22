@@ -70,7 +70,7 @@ Core reads these at start. Set them in its container's environment (compose.yaml
 | `VIGIL_SESSION_IDLE_S` | 43200 (12 hours) | A session with no request for this long ends, in seconds. 0 turns the idle limit off. |
 | `VIGIL_LOCKED_LOGINS` | none | Usernames, comma separated, whose password and username cannot be changed (a shared demo account). |
 | `VIGIL_ALLOWED_ORIGINS` | none | Other origins, comma separated, that may use a session cookie and run a passkey ceremony (Vigil reached under a second address). |
-| `VIGIL_TRUSTED_PROXIES` | none | Addresses of reverse proxies, comma separated (or `loopback`), whose X-Forwarded-For Core believes. Rate limits then count each client, not the proxy. With `VIGIL_TAILSCALE_SERVE` set to a port, loopback is trusted as well. |
+| `VIGIL_TRUSTED_PROXIES` | none | Addresses of reverse proxies, comma separated (addresses, ranges such as `172.16.0.0/12`, or `loopback`), whose X-Forwarded-For Core believes. Rate limits then count each client, not the proxy. For Core in a container, a proxy on the host is the gateway of the container's network, not loopback: see [Behind a reverse proxy](/start/installation#behind-a-reverse-proxy). With `VIGIL_TAILSCALE_SERVE` set to a port, loopback is trusted as well. |
 
 ### Directory sign-in {#core-directory-sign-in}
 

@@ -18,7 +18,8 @@ import { RUN, runHostCommand, secretValue, startCore, type Vigil } from './helpe
 
 const P = `rlk-${RUN}-`;
 const PW = 'test-admin-pw';
-const env = { VIGIL_LOCAL_AGENT: 'false' };
+// (Diagnostics asks github.com and docker.io whether they answer: here nothing on loopback stands for them)
+const env = { VIGIL_LOCAL_AGENT: 'false', VIGIL_REACH_PROBE_URL: 'http://127.0.0.1:1' };
 const post = async (url: string, path: string, body: object, cookie = '') => {
   const r = await fetch(`${url}${path}`, {
     method: 'POST',

@@ -120,7 +120,7 @@ export const GROUPS = [
           [
             'VIGIL_TRUSTED_PROXIES',
             'none',
-            'Addresses of reverse proxies, comma separated (or `loopback`), whose X-Forwarded-For Core believes. Rate limits then count each client, not the proxy. With `VIGIL_TAILSCALE_SERVE` set to a port, loopback is trusted as well.',
+            "Addresses of reverse proxies, comma separated (addresses, ranges such as `172.16.0.0/12`, or `loopback`), whose X-Forwarded-For Core believes. Rate limits then count each client, not the proxy. For Core in a container, a proxy on the host is the gateway of the container's network, not loopback: see [Behind a reverse proxy](/start/installation#behind-a-reverse-proxy). With `VIGIL_TAILSCALE_SERVE` set to a port, loopback is trusted as well.",
           ],
         ],
       },

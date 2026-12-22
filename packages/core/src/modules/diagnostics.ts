@@ -19,6 +19,7 @@ import { secretNamesHidden } from '../key-scope.ts';
 import { unopened } from '../lost-keys.ts';
 import { agentSecretNames } from './servers.ts';
 import { registerScans } from './scans.ts';
+import { untrustedForwarders } from '../server.ts';
 
 interface ServerDiagnostics {
   id: string;
@@ -198,6 +199,8 @@ export function registerDiagnostics() {
               secrets: Object.keys(core.config.secrets).length,
               // what no vault key here opens, by name (nobody is told which secrets exist whom a key hides them from)
               unopened: secretNamesHidden(ctx.user) ? undefined : unopened(),
+              // addresses that name clients in X-Forwarded-For and are not among VIGIL_TRUSTED_PROXIES
+              untrusted_forwarders: untrustedForwarders(),
             }
           : {}),
       },

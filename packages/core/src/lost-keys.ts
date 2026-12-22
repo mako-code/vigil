@@ -120,7 +120,7 @@ export function unopenedLines(u: Unopened): string[] {
     );
   if (u.others?.length)
     out.push(
-      `Enter again what else does not open: ${names(u.others.map((o) => [o.type ?? OTHER[o.kind], o.name].filter(Boolean).join(' ')))}.`,
+      `Enter again what else does not open: ${names(u.others.map((o) => [o.type ? o.type.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase() : OTHER[o.kind], o.name].filter(Boolean).join(' ')))}.`,
     );
   if (out.length)
     out.push(

@@ -125,11 +125,19 @@ function unopenedOf(u: Unopened | undefined): Check[] {
 }
 
 /**
- * Every check the diagnostics answer, the worst first: what Core keeps sealed and cannot open; each server's
+ * Every check the diagnostics answer, the worst first: what Core keeps sealed and cannot open; proxies it does not trust; each server's
  * connection, its agent, its engine, compose and the engine's own warnings; then Core's reach to the git providers and registries it holds accounts for.
  */
 function checksOf(d: Diagnostics): Check[] {
   const out: Check[] = unopenedOf(d.core.unopened);
+  for (const address of d.core.untrusted_forwarders ?? [])
+    out.push({
+      key: `forwarder:${address}`,
+      state: 'needs',
+      name: t('diagnostics.checkClientAddresses'),
+      result: t('diagnostics.forwarderNotTrusted', { address }),
+      fix: t('diagnostics.fixForwarder', { address }),
+    });
   for (const s of d.servers) {
     const href = `/servers/${s.id}`;
     const connect = t('diagnostics.checkConnect', { name: s.name });
