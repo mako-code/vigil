@@ -77,6 +77,7 @@ import {
   listSecrets,
   listSnapshots,
   listVersions,
+  makesSecret,
   markDeleted,
   moveSecret,
   nameOf,
@@ -361,6 +362,7 @@ function changesOut(changes: ChangeRow[], user: User, envs: SecretEnv[]) {
         version: i.version,
         prev_version: i.prev_version,
         digest: short(i.digest),
+        ...(i.made_secret ? { made_secret: true } : {}),
         ...(i.target_type ? { target: { type: i.target_type, id: i.target_id }, target_name: targetName(i.target_type, i.target_id) } : {}),
       })),
     };
@@ -381,9 +383,13 @@ const resultOut = (r: ReturnType<typeof submitChange>, user: User) => ({
 });
 
 /** Use, Write and the rest are asked per name: every line of a change is the caller's to write in that environment. */
-function requireWriteAll(user: User, env: SecretEnv, items: { path: string; name: string; target?: { type: string; id: string } }[]) {
+function requireWriteAll(user: User, env: SecretEnv, items: ChangeItem[]) {
   for (const i of items) {
-    requireSecret(user, env, secretKey(pathOf(i.path), nameOf(i.name)), 'Manage');
+    const key = secretKey(pathOf(i.path), nameOf(i.name));
+    requireSecret(user, env, key, 'Manage');
+    // a plain name made a secret by its new value is sealed wherever it has one, as UpdateSecretSettings does it
+    const s = findSecret(pathOf(i.path), i.name);
+    if (s && makesSecret(s, i)) for (const e of envsWithValues(s)) requireSecret(user, e, key, 'Manage');
     // an override is a value for one server or swarm: writing it there needs the place too, as scoped values did
     if (i.target && !isAdmin(user) && !can(user, { type: i.target.type as ResourceType, id: i.target.id }, 'Manage'))
       throw new HttpError(403, {
@@ -557,6 +563,8 @@ function writeOut(values: Record<string, string>, format: Format): string {
     .map(([k, v]) => `${k}=${dotenvValue(v)}\n`)
     .join('');
 }
+/** What an import does to one name. `made_secret`: it is plain now, and becomes a secret with the value. */
+type ImportLine = { name: string; key: string; kind: 'new' | 'changed' | 'same'; made_secret?: boolean };
 /** What a text to import holds, and (a .env text) the numbers of the lines that say no value Vigil can read. */
 interface ReadIn {
   values: Record<string, string>;
@@ -1025,7 +1033,7 @@ function registerSecretValues() {
     ) => setSecrets(p, ctx),
     {
       summary:
-        'One change to an environment: set, generate or remove values of names in folders. Needs Manage on each. In a protected environment the change waits (status "pending", with its `approval_id`) until someone else approves its request. With `target`, the values are for that server or swarm only (base environment).',
+        'One change to an environment: set, generate or remove values of names in folders. Needs Manage on each. In a protected environment the change waits (status "pending", with its `approval_id`) until someone else approves its request. With `target`, the values are for that server or swarm only (base environment). `is_secret: true` makes a name that is plain a secret, with every earlier version of it (Manage wherever it has a value); left out, a new name is a secret and any other stays what it is.',
       params: {
         env: 'string',
         changes: '[{ path, name, value? | generate? | remove?, is_secret?, description? }]',
@@ -1739,10 +1747,11 @@ function registerInOut() {
       if (!items.length && !(p.dry_run && unread.length)) throw new HttpError(400, { code: 'err.secrets.nothingToChange' });
       requireWriteAll(ctx.user, env, items);
       // what it would do, by name: new, changed (by digest) or the same
-      const diff = items.map((i) => {
+      const diff: ImportLine[] = items.map((i) => {
         const s = findSecret(i.path, i.name);
         const cur = s ? currentVersion(s.id, env.id, target?.type ?? '', target?.id ?? '') : undefined;
-        return { name: i.name, key: secretKey(i.path, i.name), kind: !cur || cur.removed ? 'new' : 'changed' } as const;
+        const made = makesSecret(s, i) ? { made_secret: true } : {};
+        return { name: i.name, key: secretKey(i.path, i.name), kind: !cur || cur.removed ? 'new' : 'changed', ...made };
       });
       if (p.dry_run) {
         // the same, by digest: nothing is written, and no value leaves
@@ -1751,23 +1760,27 @@ function registerInOut() {
             .filter((i) => {
               const s = findSecret(i.path, i.name);
               const cur = s ? currentVersion(s.id, env.id, target?.type ?? '', target?.id ?? '') : undefined;
-              return !!s && !!cur && !cur.removed && sameValue(s, cur, i.value!);
+              return !!s && !!cur && !cur.removed && !makesSecret(s, i) && sameValue(s, cur, i.value!);
             })
             .map((i) => i.name),
         );
         return {
           status: 'preview' as const,
-          changes: diff.map((d) => (same.has(d.name) ? { ...d, kind: 'same' as const } : d)),
+          changes: diff.map((d): ImportLine => (same.has(d.name) ? { ...d, kind: 'same' } : d)),
           unread,
         };
       }
       const r = submitChange({ env, items, user: ctx.user, source: 'import', comment: p.comment });
       const touched = new Set((r.change?.items ?? []).map((i) => i.name));
-      return { ...resultOut(r, ctx.user), changes: diff.map((d) => (touched.has(d.name) ? d : { ...d, kind: 'same' as const })), unread };
+      return {
+        ...resultOut(r, ctx.user),
+        changes: diff.map((d): ImportLine => (touched.has(d.name) ? d : { ...d, kind: 'same' })),
+        unread,
+      };
     },
     {
       summary:
-        'Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported.',
+        'Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. The values are secrets unless `is_secret: false`: a name that is plain now becomes one, with every earlier version of it (`made_secret`). `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported.',
       params: {
         env: 'string',
         path: 'string?',

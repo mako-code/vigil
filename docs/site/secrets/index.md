@@ -6,7 +6,7 @@ title: Secrets
 
 Vigil keeps the values your configs need: a database password, an API token, a domain, a region. You set a value once, give it a name, and write `${{ secrets.NAME }}` wherever a config needs it. Vigil fills it in when the config runs.
 
-A **secret** is a value that is never shown back. Lists, logs, Activity, alerts and the browser see `********` or nothing at all. A **plain value** is one you do not mind people reading, such as a domain.
+A **secret** is a value that is never shown back. Lists, logs, Activity, alerts and the browser see `********` or nothing at all. A **plain value** is one you do not mind people reading, such as a domain. A value you send as a secret is always sealed: if its name was plain, [the name becomes a secret](./history#plain-to-secret).
 
 ```ini
 # an app's environment

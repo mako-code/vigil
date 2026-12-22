@@ -76,6 +76,15 @@ Values are kept as they are written: `PIN: 0123` in a YAML file is `0123`, not `
 Not read, and not imported (no NAME=value): lines 5, 9
 ```
 
+`set` and `import` send secrets unless you say `--plain`. When a name was a plain value until now, it becomes a secret, and the command says so:
+
+```txt
+Set STRIPE_KEY in staging.
+STRIPE_KEY was a plain value, shown to everyone who may read it. It is a secret now, earlier versions too. If one of those was meant to be secret, replace it: it could be read until now.
+```
+
+To change a plain value and keep it plain, say `--plain` again. On a name that is a secret, `--plain` changes nothing: it stays one.
+
 `--yes` does not ask. `--plain` imports plain values. An import is one change, so one `RevertSecretChange` undoes it.
 
 ## Share
