@@ -75,6 +75,17 @@ func Str(b []byte) string {
 // Shown is a name as a person reads and chooses it: what is not UTF-8 in it is U+FFFD.
 func Shown(name string) string { return strings.ToValidUTF8(name, "�") }
 
+// ownerID is an entry's user or group id. busybox's tar has eight octal digits for one and drops the higher digits of a
+// larger number, but where it knows no name for the id it writes the whole number in place of the name: that one is
+// taken when it ends in the digits that are left.
+func ownerID(id, name []byte) int64 {
+	n := max(0, Octal(id))
+	if whole, err := strconv.ParseInt(Str(name), 10, 64); err == nil && whole >= 1<<24 && whole <= math.MaxUint32 && whole%(1<<24) == n {
+		return whole
+	}
+	return n
+}
+
 func checksumOK(h []byte) bool {
 	var sum int64
 	for i := 0; i < block; i++ {
@@ -293,7 +304,7 @@ func (r *Reader) header(h []byte) error {
 	if kind == "file" && (strings.HasSuffix(name, "/") || (ownName && strings.HasSuffix(own, "/"))) {
 		return refusedf(Shown(name) + ": a file whose name ends in a slash, which tar reads as a folder")
 	}
-	e := PickEntry{Path: name, Type: kind, Kind: t, Mode: max(0, Octal(h[100:108])) & 0o7777, UID: max(0, Octal(h[108:116])), GID: max(0, Octal(h[116:124])), MTime: mtime, Link: link}
+	e := PickEntry{Path: name, Type: kind, Kind: t, Mode: max(0, Octal(h[100:108])) & 0o7777, UID: ownerID(h[108:116], h[265:297]), GID: ownerID(h[116:124], h[297:329]), MTime: mtime, Link: link}
 	p, why := EntryPath(name)
 	if why == "" {
 		e.Path = p

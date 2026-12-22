@@ -404,3 +404,23 @@ func isRefused(err error) bool {
 	var r *Refused
 	return errors.As(err, &r)
 }
+
+// busybox's tar cuts a large owner to eight octal digits and leaves the whole number where a name would be.
+func TestLargeOwners(t *testing.T) {
+	for _, c := range []struct {
+		id, name string
+		want     int64
+	}{
+		{"72741000", "200000000", 200000000},
+		{"77777777", "4294967295", 4294967295},
+		{"0001747\x00", "999", 999},
+		{"0000000\x00", "root", 0},
+		{"0000000\x00", "33554432", 33554432},
+		{"0001747\x00", "200000000", 999},
+		{"0000001\x00", "99999999999999999999", 1},
+	} {
+		if got := ownerID([]byte(c.id), []byte(c.name)); got != c.want {
+			t.Errorf("%q %q: %d", c.id, c.name, got)
+		}
+	}
+}
