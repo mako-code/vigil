@@ -334,7 +334,7 @@ function AtAGlance({ d }: { d: Diagnostics }) {
           value={reached}
           unit={t('diagnostics.ofReachcountReached', { reachCount: reach.length })}
           warn={reached < reach.length}
-          line={t('diagnostics.theHostsCoreHoldsAccounts')}
+          line={t('diagnostics.hostsAsked')}
         />
       ) : null}
     </div>

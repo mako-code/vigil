@@ -279,11 +279,11 @@ export function LatestSends({ data }: { data: Pick<ListData, 'activity'> }) {
               href={`/alerts/channels/${d.alerter_id}`}
               morph={false}
               role="listitem"
-              // a row on a wide window; three short lines on a phone (what and when, the channel, how it went), never five
+              // a row on a wide window, its columns in line with the others' (each row is a grid of its own, so the time has one width); three short lines on a phone (what and when, the channel, how it went), never five
               // columns cut to a few letters each
               className={cn(
                 'grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 rounded-md px-2 py-2 text-ui outline-none hover:bg-accent focus-visible:focus-ring-inset',
-                'sm:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1fr)_auto] sm:gap-3',
+                'sm:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1fr)_7.5rem] sm:gap-3',
               )}
             >
               <StateMark state={d.ok ? 'Ok' : 'Failed'} bare className="row-span-3 self-start sm:row-span-1 sm:self-center" />
@@ -305,7 +305,7 @@ export function LatestSends({ data }: { data: Pick<ListData, 'activity'> }) {
               >
                 {d.ok ? t('parts.sentInDuration', { duration: duration(d.ms) }) : (d.error ?? t('parts.failed2'))}
               </span>
-              <span className="col-start-3 row-start-1 text-right text-muted-foreground tabular-nums sm:col-start-auto sm:row-start-auto">
+              <span className="col-start-3 row-start-1 text-right whitespace-nowrap text-muted-foreground tabular-nums sm:col-start-auto sm:row-start-auto">
                 {ago(d.ts)}
               </span>
             </A>
