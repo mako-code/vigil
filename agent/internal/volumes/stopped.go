@@ -116,6 +116,9 @@ type containerNow struct {
 	Config struct {
 		StopTimeout *int `json:"StopTimeout"`
 	} `json:"Config"`
+	HostConfig struct {
+		AutoRemove bool `json:"AutoRemove"`
+	} `json:"HostConfig"`
 }
 
 func (v *Volumes) look(ctx context.Context, id string) (containerNow, error) {
@@ -271,6 +274,11 @@ func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, e
 			}
 		default:
 			running = append(running, c)
+		}
+	}
+	for _, c := range running {
+		if now, err := v.look(ctx, c.ID); err == nil && now.HostConfig.AutoRemove {
+			return nil, fmt.Errorf("%s was started with --rm: Docker removes it as it stops, so it could not be started again. Nothing was stopped. Stop it yourself first", c.Name)
 		}
 	}
 	var scale []*scaledService

@@ -38,7 +38,7 @@ With `stop` (**Stop 1 running container while it is copied** in the dialog), the
 
 What uses a volume is stopped like this:
 
-- A **container** is stopped and started again. One that is restarting again and again, or is paused, counts as using the volume too; a paused one is paused again after.
+- A **container** is stopped and started again. One that is restarting again and again, or is paused, counts as using the volume too; a paused one is paused again after. Docker removes a container started with `--rm` as it stops, so while one uses the volume nothing is stopped and the run says which: stop it yourself first.
 - A **swarm service** is scaled to 0 and back to the replicas it had, since the swarm would start another task at once. The server has to be a manager of the swarm. A global service or a job cannot be scaled to 0: the backup stops with the reason, before anything is stopped. After a backup, `docker service rollback` goes back to the service as it is: Docker keeps one earlier version, and the two scalings use it up.
 - **Vigil's own container** is never stopped. Vigil's own data has [backups of its own](/operations/backups).
 
