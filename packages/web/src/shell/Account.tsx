@@ -13,9 +13,9 @@ import { Button } from '@/etro/ui/button';
 import { Separator } from '@/etro/ui/separator';
 import { BuiltWithEtro } from '@/etro/ui/built-with-etro';
 import { BookOpenIcon, ChevronsUpDownIcon, KeyboardIcon, LogOutIcon, PaletteIcon, UserIcon, CodeIcon } from '@/etro/ui/icons';
-import { auth } from '../lib/api';
-import { hangUp } from '../lib/live';
+import { force, mayLeave } from '../lib/drafts';
 import { useValue } from '../lib/signal';
+import { signOut } from '../lib/sign-out';
 import { useUser } from '../lib/store';
 import { go } from '../lib/router';
 import { choice, chooseLanguage, LOCALES, t } from '../i18n';
@@ -49,6 +49,16 @@ export function Account({ onGo }: { onGo: () => void }) {
   const name = user?.username ?? t('shell.you');
   const close = () => (setOpen(false), onGo());
   const link = (href: string) => () => (close(), go(href));
+  const leave = async () => {
+    close();
+    if (!(await mayLeave()) || !(await signOut(() => void leave()))) return;
+    // the sign-in page stays (with one provider and no password it would go straight back in)
+    try {
+      sessionStorage.setItem('vigil:stay-on-sign-in', '1');
+    } catch {}
+    force();
+    window.location.href = '/';
+  };
   return (
     <Popover
       open={open}
@@ -144,19 +154,7 @@ export function Account({ onGo }: { onGo: () => void }) {
             onClick={() => (close(), window.open('/docs/', '_blank', 'noopener'))}
           />
           <Separator className="my-1" />
-          <Item
-            icon={<LogOutIcon />}
-            label={t('shell.signOut')}
-            onClick={async () => {
-              hangUp();
-              await auth.logout().catch(() => {});
-              // the sign-in page stays (with one provider and no password it would go straight back in)
-              try {
-                sessionStorage.setItem('vigil:stay-on-sign-in', '1');
-              } catch {}
-              window.location.href = '/';
-            }}
-          />
+          <Item icon={<LogOutIcon />} label={t('shell.signOut')} onClick={() => void leave()} />
           {/* Etro's credit (its licence asks for "Built with Etro" in the interface; linking to Etro), quiet at the menu's
               foot; the sign-in page's footer and Settings › Core carry it too */}
           <Separator className="my-1" />

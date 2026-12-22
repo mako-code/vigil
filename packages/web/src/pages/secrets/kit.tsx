@@ -20,6 +20,7 @@ import { ApiError, ApprovalWaits } from '../../lib/api';
 import { failed, succeeded } from '../../lib/outcome';
 import { secretsHidden, unlockSecrets } from '../../lib/secrets';
 import { useValue } from '../../lib/signal';
+import { useTurn } from '../../lib/turn';
 import {
   moveSecret,
   NAME_RE,
@@ -60,8 +61,10 @@ export const pendingToast = (env: string) =>
 /** An environment's name, with its lock when it is protected. */
 export function EnvName({ env }: { env: Pick<SecretEnv, 'name' | 'protected'> | undefined }) {
   return (
-    <span className="inline-flex min-w-0 items-center gap-1">
-      <span className="truncate">{env?.name ?? ''}</span>
+    <span className="inline-flex max-w-full min-w-0 items-center gap-1">
+      <span className="truncate" title={env?.name}>
+        {env?.name ?? ''}
+      </span>
       {env?.protected ? (
         <span className="inline-flex shrink-0 text-muted-foreground" title={t('secrets.protectedLine')}>
           <LockIcon size={14} aria-hidden="true" />
@@ -110,7 +113,9 @@ export function Value(p: { id: string; env: string; is_secret: boolean; plain?: 
     clearTimeout(hide.current);
     setRevealed(false);
     setShown(null);
+    setBusy(false);
   }, [p.id, p.env, p.target?.type, p.target?.id, hidden]);
+  const turn = useTurn(p.id, p.env, p.target?.type, p.target?.id, hidden);
   const mask = () => {
     clearTimeout(hide.current);
     setRevealed(false);
@@ -118,9 +123,11 @@ export function Value(p: { id: string; env: string; is_secret: boolean; plain?: 
   const reveal = async () => {
     if (busy) return;
     if (revealed) return mask();
-    if (!(await unlockSecrets(() => eye.current ?? undefined))) return;
+    const mine = turn();
+    if (!(await unlockSecrets(() => eye.current ?? undefined)) || !mine()) return;
     setBusy(true);
     const v = await act(() => revealSecret({ id: p.id, env: p.env, ...(p.target ? { target: p.target } : {}) }));
+    if (!mine()) return;
     setBusy(false);
     if (typeof v !== 'string') return;
     setShown(v);

@@ -45,6 +45,12 @@ An open page keeps working only while its session does. A page that only shows l
 
 When a session ends while a page is open, Vigil asks you to sign in over that page, within seconds and even if you do not touch it, and secrets shown on it are hidden. Sign in as the same person and you go on where you were, with what you had typed still there. Someone else who signs in there starts with a page of their own, and what you had typed is gone.
 
+This holds however you sign in. A [sign-in provider](./sso) opens in a window of its own, for example **Continue with Authentik**: sign in there, the window closes, and your page goes on. If your browser blocks that window, the page says so and leaves only when you press **Leave this page and sign in at Authentik**; what you typed is lost then.
+
+With Vigil open in several tabs, signing in again in one lets the others go on too, as long as it is the same person. A tab with another person's page keeps waiting for them.
+
+If Core does not answer when you sign out, Vigil says **You are still signed in** and offers **Try again**. Do that before you leave a shared computer.
+
 ## What ending a session does
 
 It takes effect at once:

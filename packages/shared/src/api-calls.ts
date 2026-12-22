@@ -2762,6 +2762,10 @@ export interface Reads {
       };
       target_name?: string;
       title?: string;
+      error_said?: {
+        code: string;
+        params?: Record<string, unknown>;
+      };
       alert_id: string;
       id: string;
       ts: number;
@@ -6618,6 +6622,7 @@ export interface Writes {
     params: {
       user_group: string;
       users: string[];
+      was_users?: string[] | null;
     };
     result: {
       updated_at: number;
@@ -7359,6 +7364,7 @@ export interface Writes {
       };
       description?: string | null;
       tags?: string[] | null;
+      was_tags?: string[] | null;
       template?: boolean | null;
       base_permission?: {
         level: "None" | "View" | "Operate" | "Manage";
@@ -7761,6 +7767,17 @@ export interface Writes {
     params: {
       server: string;
       rules?: {
+        id?: string | null;
+        enabled?: boolean | null;
+        volumes?: string | null;
+        schedule_format?: "English" | "Cron" | null;
+        schedule?: string | null;
+        keep_last?: number | null;
+        keep_days?: number | null;
+        destination?: "local" | "s3" | null;
+        stop_containers?: boolean | null;
+      }[];
+      was_rules?: {
         id?: string | null;
         enabled?: boolean | null;
         volumes?: string | null;
@@ -8437,7 +8454,7 @@ export interface Executions {
   };
   Sleep: {
     params: {
-      duration_ms?: number | null;
+      duration_ms?: number | string | null;
     };
     result: Run;
   };

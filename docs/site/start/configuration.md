@@ -29,7 +29,7 @@ Setting both forms, or naming a file that cannot be read, stops Core (or the age
 
 Switches read `1`, `true`, `yes` or `on` as on, anything else as off.
 
-Core's times in seconds (the names that end in `_S`) take a number, `1800`, or one with its unit: `90s`, `30m`, `12h`, `7d`. A number, address or timezone Core cannot use stops it at start, with the variable, the value and what it takes: see [Core will not start](/operations/troubleshooting#core-will-not-start).
+Core's times in seconds (the names that end in `_S`) take a number, `1800`, or one with its unit: `90s`, `30m`, `12h`, `7d`. A number, a time or a timezone Core cannot read is not used: Core goes by the default, or the nearest value the setting takes, and says so in its log at start and in **Settings › Diagnostics**. See [Core does not use a setting](/operations/troubleshooting#core-does-not-use-a-setting).
 
 ## Core {#core}
 

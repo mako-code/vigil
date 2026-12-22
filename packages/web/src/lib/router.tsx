@@ -151,7 +151,13 @@ export const query = () => new URLSearchParams(location().search);
 // Most query changes only switch filters or tabs. These two forms own separate drafts and replace one another.
 function leavesPage(from: Loc, to: Pick<Loc, 'pathname' | 'search'>) {
   const image = (search: string) => new URLSearchParams(search).get('from') === 'image';
-  return from.pathname !== to.pathname || (from.pathname === '/apps/new' && image(from.search) !== image(to.search));
+  // Your account's tabs: recovery codes on screen go with theirs
+  const tab = (search: string) => new URLSearchParams(search).get('tab');
+  return (
+    from.pathname !== to.pathname ||
+    (from.pathname === '/apps/new' && image(from.search) !== image(to.search)) ||
+    (from.pathname === '/profile' && tab(from.search) !== tab(to.search))
+  );
 }
 
 export const prefersReducedMotion = () =>

@@ -352,6 +352,7 @@ Returns a list of records.
 | `ref` | DeployRef | No |
 | `images` | object | No |
 | `ran` | object | No |
+| `part` | string[] | No |
 | `author_id` | string | No |
 | `id` | string | Yes |
 | `ts` | number | Yes |
@@ -1116,6 +1117,7 @@ Destroy the app. `docker compose down`; `remove_orphans` and volumes as asked.
 | `services` | string[] |  |
 | `remove_orphans` | boolean |  |
 | `timeout_s` | number |  |
+| `left_on` | string |  |
 
 Returns `Run`.
 

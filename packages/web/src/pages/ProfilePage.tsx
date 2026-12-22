@@ -11,6 +11,7 @@ import { HistoryIcon, KeyIcon, ShieldCheckIcon } from '@/etro/ui/icons';
 import { toast } from '@/etro/ui/toast';
 import { SignInContext } from '../lib/sign-in-info';
 import { auth, read } from '../lib/api';
+import { mayLeave } from '../lib/drafts';
 import { useRead } from '../lib/reads';
 import { prefersReducedMotion, setQuery, useQuery } from '../lib/router';
 import { store } from '../lib/store';
@@ -144,7 +145,7 @@ export function ProfilePage() {
           { id: 'appearance', label: t('settings.appearance') },
         ]}
         tab={tab}
-        onTabChange={(x) => setQuery({ tab: x === 'profile' ? null : x, section: null })}
+        onTabChange={(x) => void mayLeave().then((ok) => ok && setQuery({ tab: x === 'profile' ? null : x, section: null }))}
       />
       <TabBody tab={tab}>
         {tab === 'profile' ? waiting(() => <ProfileTab me={u!} onRenamed={renamed} />) : null}

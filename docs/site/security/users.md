@@ -97,7 +97,7 @@ An invitation is a link that makes one account. It works while sign-ups are off,
 3. Choose how long the link works: 1, 3 or 7 days.
 4. Copy the link and send it yourself. Vigil shows it once and sends no mail.
 
-The person opens the link, chooses a password (or continues with single sign-on), and is signed in. For example, invite `alan.turing` into the group `Operators`: his account exists, in that group, the moment he accepts.
+The person opens the link, chooses a password (or continues with single sign-on), and is signed in. For example, invite `alan.turing` into the group `Operators`: his account exists, in that group, the moment he accepts, and a **Users** page you have open shows it within seconds.
 
 - The link works **once**. Used a second time, or after it ran out, it makes nothing.
 - Open invitations are rows of the users list, marked **Invited**. The bin withdraws one at once.

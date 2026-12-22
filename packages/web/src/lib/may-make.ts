@@ -12,6 +12,9 @@ export interface Maker {
   may_deploy_app?: boolean;
 }
 
+/** Whether they see every resource there is: to anyone else an empty list is what they may see, not what exists. */
+export const seesAll = (user: Maker | null | undefined) => !!(user?.admin || user?.super_admin);
+
 /** `anywhere`: whether they hold Attach somewhere, once the servers and swarms are read */
 export function makeRefusal(type: string, user: Maker | null | undefined, anywhere?: boolean): 'create' | 'attach' | undefined {
   if (!user || user.admin || user.super_admin || !user.may_create) return undefined;

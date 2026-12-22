@@ -317,7 +317,7 @@ Wait. Wait `duration_ms` milliseconds: a pause between a workflow's steps.
 
 | Param | Type | |
 |---|---|---|
-| `duration_ms` | number |  |
+| `duration_ms` | number \| string |  |
 
 Returns `Run`.
 

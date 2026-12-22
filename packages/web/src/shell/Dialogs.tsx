@@ -115,17 +115,20 @@ function ShortcutList() {
 
 export function LeaveGuard() {
   const q = useValue(asking);
+  // (the words stay while the dialog closes)
+  const [codes, setCodes] = useState(false);
+  if (q && q.codes !== codes) setCodes(q.codes);
   return (
     <AlertDialog open={!!q} onOpenChange={(o) => !o && q?.answer(false)}>
       <AlertDialogContent>
         <AlertDialogHeader>
-          <AlertDialogTitle>{t('parts.leaveWithoutSaving')}</AlertDialogTitle>
-          <AlertDialogDescription>{t('parts.whatYouChangedHereIs')}</AlertDialogDescription>
+          <AlertDialogTitle>{codes ? t('profile.leaveCodes') : t('parts.leaveWithoutSaving')}</AlertDialogTitle>
+          <AlertDialogDescription>{codes ? t('profile.leaveCodesLine') : t('parts.whatYouChangedHereIs')}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel onClick={() => q?.answer(false)}>{t('parts.keepEditing')}</AlertDialogCancel>
+          <AlertDialogCancel onClick={() => q?.answer(false)}>{codes ? t('profile.keepCodes') : t('parts.keepEditing')}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={() => q?.answer(true)}>
-            {t('parts.leaveWithoutSaving2')}
+            {codes ? t('profile.leaveCodesGo') : t('parts.leaveWithoutSaving2')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

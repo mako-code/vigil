@@ -62,6 +62,8 @@ export default {
   'alerts.message': "Message",
   'alerts.mostAlertsOn': "Most alerts",
   'alerts.noChannelMatch': "No matching channels",
+  'alerts.noChannelYouMaySee': "No channel you may see",
+  'alerts.noChannelYouMaySeeLine': "Alerts may still go to channels you have no access to. An admin gives you access to one, or adds one here.",
   'alerts.noDeliveries': "No deliveries recorded for channels you can view.",
   'alerts.noneInTwoWeeks': "None",
   'alerts.noneMatchChooseAnotherType': "None match: choose another type or resource",

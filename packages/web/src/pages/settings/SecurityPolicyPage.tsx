@@ -119,13 +119,15 @@ function Policy() {
   const d = useDraft<Flat>(saved);
   const locked = !!v?.locked;
   const limits = v?.limits;
-  /** what the draft changes of the share links, in the words the review shows (the field's own name and values) */
+  /** the draft as it was sent for the review: what is read there is what is saved, whatever was typed since */
+  const [reviewed, setReviewed] = useState<Flat>();
+  /** what it changes of the share links, in the words the review shows (the field's own name and values) */
   const sharingChanges: string[] = [];
-  if (saved) {
-    if (d.draft.secret_links !== saved.secret_links)
-      sharingChanges.push(`sharing.secret_links: ${saved.secret_links} → ${d.draft.secret_links}`); // i18n-ignore: field names
-    if (d.draft.secret_links !== 'off' && d.draft.max_hours !== saved.max_hours)
-      sharingChanges.push(`sharing.max_hours: ${saved.max_hours} → ${d.draft.max_hours}`); // i18n-ignore: field names
+  if (saved && reviewed) {
+    if (reviewed.secret_links !== saved.secret_links)
+      sharingChanges.push(`sharing.secret_links: ${saved.secret_links} → ${reviewed.secret_links}`); // i18n-ignore: field names
+    if (reviewed.secret_links !== 'off' && reviewed.max_hours !== saved.max_hours)
+      sharingChanges.push(`sharing.max_hours: ${saved.max_hours} → ${reviewed.max_hours}`); // i18n-ignore: field names
   }
   // the address Core sees this browser at, against the ranges in the draft
   const badRanges = (list: string[] | undefined) => (list ?? []).filter((c) => !parseCidr(c));
@@ -176,7 +178,9 @@ function Policy() {
   const review = async () => {
     setPreErr('');
     // a value Core does not take (a range that is none, a number out of its bounds) is thrown: said on the save bar
-    const p = await read('PreviewSecurityPolicy', { policy: nested(structuredClone(d.draft)) });
+    const draft = structuredClone(d.draft);
+    const p = await read('PreviewSecurityPolicy', { policy: nested(structuredClone(draft)) });
+    setReviewed(draft);
     setPre(p);
     return new Promise<boolean>((r) => (settle.current = r));
   };
@@ -186,21 +190,22 @@ function Policy() {
     settle.current = null;
   };
   const confirm = async () => {
+    if (!reviewed) return;
     setSaving(true);
     setPreErr('');
     try {
       if (pre?.changes.length) {
         const r = await write('UpdateSecurityPolicy', {
-          policy: nested(structuredClone(d.draft)),
+          policy: nested(structuredClone(reviewed)),
         });
         view.mutate((x) => (x ? { ...x, policy: r.policy } : x));
       }
       if (sharingChanges.length) {
         await write('SetSecretsPolicy', {
           sharing: {
-            enabled: d.draft.secret_links !== 'off',
-            require_sign_in: d.draft.secret_links === 'signed_in',
-            ...(d.draft.secret_links !== 'off' ? { max_hours: d.draft.max_hours } : {}),
+            enabled: reviewed.secret_links !== 'off',
+            require_sign_in: reviewed.secret_links === 'signed_in',
+            ...(reviewed.secret_links !== 'off' ? { max_hours: reviewed.max_hours } : {}),
           },
         });
         sharing.refetch();

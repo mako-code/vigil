@@ -9,11 +9,11 @@ The `vigil` command talks to Core from a terminal or a CI pipeline: list and ins
 
 ```sh
 # the file a release carries (vigil-<version>.mjs), anywhere Node 20 or later runs
-node vigil-1.1.0.mjs --help
-install -m 0755 vigil-1.1.0.mjs /usr/local/bin/vigil
+node vigil-1.1.4.mjs --help
+install -m 0755 vigil-1.1.4.mjs /usr/local/bin/vigil
 
 # the CLI image, for CI pipelines
-docker run --rm -e VIGIL_URL -e VIGIL_API_KEY -e VIGIL_API_SECRET ghcr.io/mako-code/vigil-cli:1.1.0 vigil ls
+docker run --rm -e VIGIL_URL -e VIGIL_API_KEY -e VIGIL_API_SECRET ghcr.io/mako-code/vigil-cli:1.1.4 vigil ls
 
 # inside Core's container
 docker exec -it vigil vigil --help

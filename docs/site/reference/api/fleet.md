@@ -1662,12 +1662,13 @@ POST /api/v1/MoveVolumeFile
 
 <div class="call-facts"><span>write</span></div>
 
-Set a server's volume backup rules and its S3 destination (needs Manage on the server).
+Set a server's volume backup rules and its S3 destination (needs Manage on the server). `rules` replaces every rule. With `was_rules`, the rules as you read them, only what you changed in them is saved: a rule somebody else added stays, and one you both changed is refused with 409.
 
 | Param | Type | |
 |---|---|---|
 | `server` | string | required |
 | `rules` | object[] |  |
+| `was_rules` | object[] |  |
 | `s3` | object \| null |  |
 
 Returns `VolumeBackupSettings`.

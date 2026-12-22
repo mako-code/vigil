@@ -68,7 +68,7 @@ Forgot the only admin's password? Reset it from Core's host: see [Users › Lock
 **Settings › Diagnostics** shows each server's connection, engine and versions, and whether Core reaches the outside addresses it needs (git hosts, registries).
 
 - **The checks**, the worst first: each server's connection, its agent, its engine and Docker Compose, the engine's own
-  warnings, and (for admins) Core's reach to the git hosts and registries it has accounts for, and to docker.io. Each
+  warnings, and (for admins) Core's reach to github.com, docker.io and the git hosts and registries it has accounts for. Each
   says **Passed**, **To look at**, **Failed** or **Skipped**, what it found, and, when it did not pass, what to do:
   "Core reaches web-1 · Nothing answers at 10.0.0.5:8461 → Check that the agent on web-1 runs and that it and Core can
   reach each other." A git host or registry at a link-local or cloud metadata address is not asked: its check fails

@@ -627,7 +627,7 @@ function Matrix({
             if (window.getSelection()?.toString()) return;
             const tr = el.closest<HTMLElement>('tr[data-row]');
             if (!tr) return;
-            if (tr.dataset.folder) return setQuery({ path: tr.dataset.folder });
+            if (tr.dataset.folder) return openFolder(tr.dataset.folder);
             const id = tr.dataset.morphKey;
             if (!id) return;
             if (e.metaKey || e.ctrlKey) return void window.open(secretHref(id), '_blank', 'noopener');
@@ -643,7 +643,7 @@ function Matrix({
                   <span className="grid min-w-0">
                     <button
                       type="button"
-                      onClick={() => setQuery({ path: f.path })}
+                      onClick={() => openFolder(f.path)}
                       aria-label={t('secrets.openFolder', { name: f.name })}
                       className="min-w-0 truncate rounded-sm text-left font-medium text-foreground outline-none hover:underline focus-visible:focus-ring"
                     >
@@ -701,7 +701,10 @@ function Matrix({
               </TableCell>
               {shownEnvs.map((e) => (
                 <TableCell key={e.slug} data-env={e.slug}>
-                  <A href={envHref(e.slug)} className="text-meta text-muted-foreground hover:underline focus-visible:focus-ring sm:hidden">
+                  <A
+                    href={envHref(e.slug)}
+                    className="block min-w-0 text-meta text-muted-foreground hover:underline focus-visible:focus-ring sm:hidden"
+                  >
                     <EnvName env={e} />
                   </A>
                   <Cell s={s} e={e} moved={!!changed.get(s.id)?.has(e.slug)} waits={pendingAt.has(`${s.key}|${e.slug}`)} />
@@ -808,6 +811,9 @@ function Cell({ s, e, moved, waits }: { s: StoredSecret; e: SecretEnv; moved: bo
   );
 }
 
+/** into a folder, or up the trail: a step of its own, so the browser's Back returns to the folder before */
+const openFolder = (path: string) => setQuery({ path: path === '/' ? null : path }, false);
+
 /** The folder you are in, each folder above it one press away. */
 function FolderTrail({ folder }: { folder: string }) {
   const trail = folderTrail(folder);
@@ -831,9 +837,7 @@ function FolderTrail({ folder }: { folder: string }) {
                 {f === folder ? (
                   <BreadcrumbPage>{words}</BreadcrumbPage>
                 ) : (
-                  <BreadcrumbLink render={<button type="button" onClick={() => setQuery({ path: f === '/' ? null : f })} />}>
-                    {words}
-                  </BreadcrumbLink>
+                  <BreadcrumbLink render={<button type="button" onClick={() => openFolder(f)} />}>{words}</BreadcrumbLink>
                 )}
               </BreadcrumbItem>
             </Fragment>

@@ -17,6 +17,7 @@ import {
   EmptyStateTitle,
 } from '@/etro/ui/empty-state';
 import { PlusIcon } from '@/etro/ui/icons';
+import { seesAll } from '../../lib/may-make';
 import { mayCreate, useList, useUser } from '../../lib/store';
 import { A, go } from '../../lib/router';
 import { ago } from '../../lib/format';
@@ -51,7 +52,8 @@ export function ChannelsTab() {
   const channels = useMemo(() => all.filter((r) => !r.template).sort((a, b) => a.name.localeCompare(b.name)), [all]);
   const ids = channels.map((r) => r.id);
   const activity = useActivity('NotificationChannel', ids);
-  useUser();
+  // someone who is not an admin may simply not see the channels there are
+  const sees = seesAll(useUser());
   const may = mayCreate('NotificationChannel');
   if (!channels.length)
     return (
@@ -61,8 +63,8 @@ export function ChannelsTab() {
             <EmptyStateMedia>
               <Scene name="channels" />
             </EmptyStateMedia>
-            <EmptyStateTitle>{t('settings.ncNoneYet')}</EmptyStateTitle>
-            <EmptyStateDescription>{may ? t('settings.ncNoneYetLine') : t('settings.ncNoneYetReader')}</EmptyStateDescription>
+            <EmptyStateTitle>{sees ? t('settings.ncNoneYet') : t('alerts.noChannelYouMaySee')}</EmptyStateTitle>
+            <EmptyStateDescription>{may ? t('settings.ncNoneYetLine') : t('alerts.noChannelYouMaySeeLine')}</EmptyStateDescription>
           </EmptyStateHeader>
           {may ? (
             <EmptyStateActions>

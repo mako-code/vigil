@@ -826,7 +826,7 @@ POST /api/v1/GetRegistryAccount
 
 <div class="call-facts"><span>read</span><span>Admin</span></div>
 
-One secret sync with every name and where it stands (new, changed, missing or drifted on GitHub, in sync, removed, unmanaged), and whether the GitHub App holds what it needs. Never a value. Admins only.
+One secret sync with every name and where it stands (new, changed, missing or drifted on GitHub, in sync, removed, unmanaged, not a name GitHub takes, or a clash: several secrets give the same name, and none of them is pushed), and whether the GitHub App holds what it needs. Never a value. Admins only.
 
 | Param | Type | |
 |---|---|---|
@@ -1163,11 +1163,12 @@ Returns a list of records.
 | Field | Type | Required |
 |---|---|---|
 | `level` | `Ok` \| `Warning` \| `Critical` | No |
-| `type` | `Custom` \| `Test` \| `SwarmUnhealthy` \| `ServerUnreachable` \| `ServerCpu` \| `ServerMem` \| `ServerDisk` \| `ServerVersionMismatch` \| `ContainerStateChange` \| `AppStateChange` \| `AppDeployFailed` \| `CheckFailing` \| `CertificateExpiring` \| `AppImageUpdateAvailable` \| `AppAutoUpdated` \| `BuildMachineLeftRunning` \| `BlueprintChangesPending` \| `BuildFailed` \| `WorkflowFailed` \| `ScheduleRun` \| `SandboxStopped` \| `ImageVulnerabilities` \| `ImageUpdateBlocked` \| `VolumeBackupFailed` \| `SecretsPasswordFailures` \| `AccountWaitingForApproval` \| `SecretInRepository` \| `AuditForwardingFailing` \| `SecretsChangedSinceDeploy` \| `CoreDowngraded` \| `AccountLocked` \| `SuperAdminTransferred` \| `CoreDatabaseRestored` \| `BreakGlass` \| `ApprovalRequested` | No |
+| `type` | `Custom` \| `Test` \| `SwarmUnhealthy` \| `ServerUnreachable` \| `ServerCpu` \| `ServerMem` \| `ServerDisk` \| `ServerVersionMismatch` \| `ContainerStateChange` \| `AppStateChange` \| `AppDeployFailed` \| `CheckFailing` \| `CertificateExpiring` \| `AppImageUpdateAvailable` \| `AppAutoUpdated` \| `BuildMachineLeftRunning` \| `BlueprintChangesPending` \| `BuildFailed` \| `WorkflowFailed` \| `ScheduleRun` \| `SandboxStopped` \| `ImageVulnerabilities` \| `ImageUpdateBlocked` \| `VolumeBackupFailed` \| `VolumeRestoreIncomplete` \| `SecretsPasswordFailures` \| `AccountWaitingForApproval` \| `SecretInRepository` \| `AuditForwardingFailing` \| `SecretsChangedSinceDeploy` \| `CoreDowngraded` \| `AccountLocked` \| `SuperAdminTransferred` \| `CoreDatabaseRestored` \| `BreakGlass` \| `ApprovalRequested` | No |
 | `resolved` | boolean | No |
 | `target` | target | No |
 | `target_name` | string | No |
 | `title` | string | No |
+| `error_said` | object | No |
 | `alert_id` | string | Yes |
 | `id` | string | Yes |
 | `ts` | number | Yes |
@@ -2068,13 +2069,14 @@ POST /api/v1/UpdateRegistryAccount
 
 <div class="call-facts"><span>write</span></div>
 
-Change a resource's description, tags, template mark or base permission.
+Change a resource's description, tags, template mark or base permission. `tags` replaces them all; with `was_tags`, the tags as you read them, one somebody else added meanwhile stays.
 
 | Param | Type | |
 |---|---|---|
 | `target` | target | required |
 | `description` | string |  |
 | `tags` | string[] |  |
+| `was_tags` | string[] |  |
 | `template` | boolean |  |
 | `base_permission` | object |  |
 

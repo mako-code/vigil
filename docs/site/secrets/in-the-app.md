@@ -45,7 +45,7 @@ A row opens the secret's page. Check the boxes of some rows and the card's foot 
 
 If only some values are saved, the dialog stays open. Each environment shows **Saved**, **Waiting for approval**, or the reason its value failed. Correct the affected values and choose **Retry failed values**. Vigil skips saved values and existing approval requests. **Close** discards the unsaved values.
 
-**Import** takes a pasted `.env` file into an environment and folder. **Preview** says what it would do per name (**new**, **changed** or **the same**, compared by digest, without sending a value back), says which plain values [become secrets](./history#plain-to-secret) with **Import as secrets** on, and lists the lines it cannot read, which are not imported, such as `2FA_KEY=…` (a name cannot start with a digit). Then **Import 3 values** does it as one change.
+**Import** takes a pasted `.env` file into an environment and folder. **Preview** says what it would do per name (**new**, **changed** or **the same**, compared by digest, without sending a value back), says which plain values [become secrets](./history#plain-to-secret) with **Import as secrets** on, and lists the lines it cannot read, which are not imported, such as `2FA_KEY=…` (a name cannot start with a digit). Then **Import 3 values** does it as one change. Change the text, the folder or the environment, and the preview has to be asked for again: what is imported is what you saw.
 
 With nothing in a folder, the page shows how to write a reference:
 

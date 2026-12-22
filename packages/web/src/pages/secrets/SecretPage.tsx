@@ -395,7 +395,7 @@ function Overview(p: { s: StoredSecret; full: SecretFull | undefined; envs: Secr
               <A
                 href={envHref(e.slug)}
                 data-morph-key={`env:${e.slug}`}
-                className="min-w-0 text-ui font-medium text-foreground hover:underline"
+                className="block min-w-0 text-ui font-medium text-foreground hover:underline"
               >
                 <EnvName env={e} />
               </A>
@@ -525,7 +525,7 @@ function Overview(p: { s: StoredSecret; full: SecretFull | undefined; envs: Secr
       {!p.full ? (
         <p className="text-ui text-muted-foreground">{t('secrets.reading')}</p>
       ) : !p.full.used_by.length ? (
-        <p className="text-ui text-muted-foreground">{t('secrets.usedByNone', { ref: refOf(s) })}</p>
+        <p className="text-ui wrap-anywhere text-muted-foreground">{t('secrets.usedByNone', { ref: refOf(s) })}</p>
       ) : (
         <ul role="list" className="flex flex-wrap gap-1.5" data-uses="">
           {p.full.used_by.map((u) => {

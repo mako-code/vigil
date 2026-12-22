@@ -64,6 +64,8 @@ export default {
   'alerts.message': "Nachricht",
   'alerts.mostAlertsOn': "Am häufigsten betroffen",
   'alerts.noChannelMatch': "Keine passenden Kanäle",
+  'alerts.noChannelYouMaySee': "Kein Kanal, den du sehen darfst",
+  'alerts.noChannelYouMaySeeLine': "Alerts können trotzdem an Kanäle gehen, auf die du keinen Zugriff hast. Ein Admin gibt dir Zugriff oder legt hier einen Kanal an.",
   'alerts.noDeliveries': "Für die sichtbaren Kanäle sind keine Zustellungen verzeichnet.",
   'alerts.noneInTwoWeeks': "Keine",
   'alerts.noneMatchChooseAnotherType': "Keine Treffer: Wähle einen anderen Typ oder eine andere Ressource",

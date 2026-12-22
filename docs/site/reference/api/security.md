@@ -224,6 +224,7 @@ Admins and auditors can filter events by from/to (ms), actions, groups, actor, t
 | `outcome` | string |  |
 | `ip` | string |  |
 | `q` | string |  |
+| `q_actions` | string[] |  |
 | `after_seq` | number |  |
 | `before_seq` | number |  |
 | `limit` | number |  |
@@ -1415,12 +1416,13 @@ POST /api/v1/RenameUserGroup
 
 <div class="call-facts"><span>write</span><span>Admin</span></div>
 
-Set a group's members, all at once.
+Set a group's members, all at once. With `was_users`, the members as you read them, somebody added or taken out meanwhile stays so.
 
 | Param | Type | |
 |---|---|---|
 | `user_group` | string | required |
 | `users` | string[] | required |
+| `was_users` | string[] |  |
 
 Returns a record.
 
@@ -2037,7 +2039,7 @@ POST /api/v1/GenerateSecretValue
 
 <div class="call-facts"><span>write</span></div>
 
-Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported.
+Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. The values are secrets unless `is_secret: false`: a name that is plain now becomes one, with every earlier version of it (`made_secret`). `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported.
 
 | Param | Type | |
 |---|---|---|
@@ -2060,14 +2062,14 @@ Returns a record.
 | Field | Type | Required |
 |---|---|---|
 | `status` | `preview` | Yes |
-| `changes` | (object \| object)[] | Yes |
+| `changes` | ImportLine[] | Yes |
 | `unread` | number[] | Yes |
 
 **Variant 2**
 
 | Field | Type | Required |
 |---|---|---|
-| `changes` | (object \| object)[] | Yes |
+| `changes` | ImportLine[] | Yes |
 | `unread` | number[] | Yes |
 | `change` | object | No |
 | `status` | `applied` \| `pending` \| `unchanged` | Yes |
@@ -2196,7 +2198,7 @@ POST /api/v1/RotateSecretNow
 
 <div class="call-facts"><span>write</span></div>
 
-One change to an environment: set, generate or remove values of names in folders. Needs Manage on each. In a protected environment the change waits (status "pending", with its `approval_id`) until someone else approves its request. With `target`, the values are for that server or swarm only (base environment).
+One change to an environment: set, generate or remove values of names in folders. Needs Manage on each. In a protected environment the change waits (status "pending", with its `approval_id`) until someone else approves its request. With `target`, the values are for that server or swarm only (base environment). `is_secret: true` makes a name that is plain a secret, with every earlier version of it (Manage wherever it has a value); left out, a new name is a secret and any other stays what it is.
 
 | Param | Type | |
 |---|---|---|
@@ -2606,7 +2608,7 @@ POST /api/v1/DeleteSecretSnapshot
 
 <div class="call-facts"><span>write</span></div>
 
-Undo one applied change: every value it wrote goes back to what it was before it, as new versions.
+Undo one applied change: every value it wrote goes back to what it was before it, as new versions. Refused when a secret it wrote is gone, also when another has its name now.
 
 | Param | Type | |
 |---|---|---|
