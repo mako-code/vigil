@@ -43,6 +43,8 @@ type Call struct {
 	inputs   []func(json.RawMessage)
 	// input that came before the handler said what to do with it (it starts on its own goroutine)
 	early []json.RawMessage
+	// early is being handed to its first handler
+	catchingUp bool
 	// filter, when set, is applied to every event before it is sent (an agent's own secrets are hidden there)
 	filter func(any) any
 	emitMu sync.Mutex
@@ -96,21 +98,31 @@ func (c *Call) Emit(d any) error {
 }
 
 // OnInput registers what to do with input the caller sends while the call runs (called on the reading goroutine:
-// it must not block).
+// it must not block). What came before is handed over first, and what comes meanwhile waits behind it: a terminal's
+// keys stay in the order they were typed.
 func (c *Call) OnInput(cb func(json.RawMessage)) {
 	c.inputsMu.Lock()
+	defer c.inputsMu.Unlock()
 	c.inputs = append(c.inputs, cb)
-	early := c.early
-	c.early = nil
-	c.inputsMu.Unlock()
-	for _, d := range early {
-		cb(d)
+	if c.catchingUp {
+		return
 	}
+	c.catchingUp = true
+	for len(c.early) > 0 {
+		early := c.early
+		c.early = nil
+		c.inputsMu.Unlock()
+		for _, d := range early {
+			cb(d)
+		}
+		c.inputsMu.Lock()
+	}
+	c.catchingUp = false
 }
 
 func (c *Call) input(d json.RawMessage) {
 	c.inputsMu.Lock()
-	if len(c.inputs) == 0 {
+	if len(c.inputs) == 0 || c.catchingUp {
 		if len(c.early) < maxEarly {
 			c.early = append(c.early, d)
 		}
