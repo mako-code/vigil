@@ -12,7 +12,7 @@
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { Cron } from 'croner';
@@ -123,7 +123,21 @@ function signalGroup(pid: number | undefined, signal: NodeJS.Signals) {
     // it is over already
   }
 }
-process.on('exit', () => scriptGroups.forEach((pid) => signalGroup(pid, 'SIGKILL')));
+/** the files of those steps, their secrets filled in as plain text: never left behind */
+const scriptFiles = new Set<string>();
+function removeScript(file: string) {
+  try {
+    rmSync(file, { force: true });
+    scriptFiles.delete(file);
+  } catch (e) {
+    log.error(`The script file ${file} could not be removed`, e);
+  }
+}
+process.on('exit', () => {
+  scriptGroups.forEach((pid) => signalGroup(pid, 'SIGKILL'));
+  scriptFiles.forEach(removeScript);
+});
+const scriptDir = () => join(core.config.data_dir, 'workflows');
 
 const now = () => Date.now();
 /** the longest a timer waits (2^31 - 1 ms, about 24.8 days): asked for more, it fires at once */
@@ -506,13 +520,14 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
     ...new Set([...interp.redactList([key, secret]), ...[...interp.secrets].filter((x) => x.length >= 3).map(scriptEscape)]),
   ].sort((a, b) => b.length - a.length);
   const redact = (t: string) => hidden.reduce((acc, x) => acc.split(x).join(x === key || x === secret ? '<run key>' : '********'), t);
-  const dir = join(core.config.data_dir, 'workflows');
+  const dir = scriptDir();
   const file = join(dir, `${ctx.update.id}-${view.key.replace(/[^A-Za-z0-9.-]/g, '_')}.mts`);
   const sink = sinkFor(run, view.key, view.label, 'script', quiet);
   let size = 0;
   let cut = false;
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
+    scriptFiles.add(file);
     writeFileSync(file, source, { mode: 0o600 });
     const env: Record<string, string> = { NODE_NO_WARNINGS: '1' };
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && ENV_KEEP.test(k)) env[k] = v;
@@ -626,12 +641,8 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
     view.error_said = said;
     return false;
   } finally {
+    removeScript(file);
     core.db.run('DELETE FROM api_keys WHERE key = ?', key);
-    try {
-      rmSync(file, { force: true });
-    } catch {
-      // the run is over either way; a temporary file left is removed with its folder
-    }
   }
 }
 
@@ -1177,9 +1188,29 @@ const lastRunState = (id: string): 'Ok' | 'Failed' | 'Cancelled' | 'Unknown' => 
   return !r ? 'Unknown' : r.success ? 'Ok' : r.cancelled ? 'Cancelled' : 'Failed';
 };
 
+/** The run keys made before this Core started. While the disk is full it is tried again: it never keeps Core from starting. */
+function sweepKeys(before: number) {
+  try {
+    core.db.run('DELETE FROM api_keys WHERE name LIKE ? AND created_at <= ?', `${KEY_PREFIX}%`, before);
+  } catch (e) {
+    log.error('The keys of workflow runs that were cut off could not be removed; trying again', e);
+    setTimeout(() => sweepKeys(before), 5000).unref();
+  }
+}
+function sweepScripts() {
+  let names: string[];
+  try {
+    names = readdirSync(scriptDir());
+  } catch {
+    return; // no script has run here
+  }
+  for (const f of names) if (/^[0-9a-f]{24}-.*\.mts$/.test(f)) removeScript(join(scriptDir(), f));
+}
+
 export function registerWorkflows() {
-  // a Core that stopped mid-run left keys behind: they die with it
-  core.db.run('DELETE FROM api_keys WHERE name LIKE ?', `${KEY_PREFIX}%`);
+  // a Core that stopped mid-run left keys and script files behind: they die with it
+  sweepKeys(now());
+  sweepScripts();
 
   // checked before anything is stored (nothing to undo)
   onSave('Workflow', (next, prev, user) => {
