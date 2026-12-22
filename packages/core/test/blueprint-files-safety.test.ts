@@ -1,8 +1,9 @@
 /**
  * A blueprint never deletes what its files may still declare, and Commit never writes files that say something else than
- * Vigil: a file with a YAML mistake, an empty one, one that is not UTF-8, a wrong extension, a linked folder and a
- * skipped value each hold the deletes and are named; an edit reads back as asked, `deploy` and `after` stay, a .json file
- * stays JSON, and what a colleague changed and nobody applied is left alone and named.
+ * Vigil: a file with a YAML mistake, an empty one, a Git LFS pointer, a wrong extension, a linked folder and a skipped
+ * value each hold the one delete they may speak for, by name, and nothing else; other tools' files hold nothing; an edit
+ * reads back as asked, `deploy` and `after` stay, a .json file stays JSON, and what a colleague changed or took out and
+ * nobody applied is left alone and named.
  *
  * No Docker needed: workflows and secrets only (one app that is never deployed). Names start bfs-.
  *
@@ -11,7 +12,7 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { startCore } from './helpers.ts';
 import { gitHost } from './git-http.ts';
@@ -42,51 +43,192 @@ async function onHost(name: string, files: Record<string, string>, config: objec
 }
 const plan = async (blueprint: string) => (await v.write('RefreshBlueprintPlan', { blueprint })).info;
 
-test('with deletes on, a file that cannot be read in full stops the plan, named with its line, and deletes nothing', async () => {
-  const two = nap('bfs-two', 1, 'bfs-del');
-  const f = await onHost('bfs-del', { 'a/one.yaml': nap('bfs-one', 1, 'bfs-del'), 'a/two.yaml': two }, { delete: true });
+const napOf = async (workflow: string) => (await v.read('GetWorkflow', { workflow })).config.steps[0].params.duration_ms;
+
+test('with deletes on, a file that no longer reads holds the delete of what it declared, and nothing else', async () => {
+  const tag = 'bfs-del';
+  const two = nap('bfs-two', 1, tag);
+  const f = await onHost(tag, { 'a/one.yaml': nap('bfs-one', 1, tag), 'a/two.yaml': two }, { delete: true });
+  const at = (line: string, says: string) => new RegExp(`a/two\\.yaml${line} {2}${says}`);
   const cases: [string, string | Buffer, RegExp][] = [
-    ['an unclosed list', two.replace('[bfs-del]', '[bfs-del'), /a\/two\.yaml:\d+:\d+ {2}This is not valid YAML/],
-    ['conflict markers', `<<<<<<< HEAD\n${two}=======\n${two}>>>>>>> x\n`, /a\/two\.yaml:1:1 {2}This is not valid YAML/],
-    ['a key twice', two.replace('name: bfs-two\n', 'name: bfs-two\nname: bfs-two\n'), /a\/two\.yaml:3:1 {2}name is written twice/],
-    ['a broken file with no kind', 'name: bfs-two\nconfig: [\n', /a\/two\.yaml:\d+:\d+ {2}This is not valid YAML/],
-    ['its kind in capitals', two.replace('kind:', 'Kind:'), /a\/two\.yaml:1:1 {2}This document has no kind/],
-    ['its kind line gone', two.replace('kind: Workflow\n', ''), /a\/two\.yaml:1:1 {2}This document has no kind/],
-    ['in a list', `- ${two.trimEnd().replace(/\n/g, '\n  ')}\n`, /a\/two\.yaml:1:1 {2}A document here must be a map/],
-    ['an unknown kind', two.replace('Workflow', 'Workflows'), /a\/two\.yaml:1:7 {2}Workflows is not a kind/],
-    ['UTF-16', Buffer.from(`\ufeff${two}`, 'utf16le'), /a\/two\.yaml:1:1 {2}This file is not UTF-8/],
-    ['nothing in it', '', /a\/two\.yaml {2}This file is empty/],
+    ['an unclosed list', two.replace('[bfs-del]', '[bfs-del'), at(':\\d+:\\d+', 'This is not valid YAML')],
+    ['conflict markers', `<<<<<<< HEAD\n${two}=======\n${two}>>>>>>> x\n`, at(':1:1', 'This is not valid YAML')],
+    ['a key twice', two.replace('name: bfs-two\n', 'name: bfs-two\nname: bfs-two\n'), at(':3:1', 'name is written twice')],
+    ['cut off before its name', 'kind: Workflow\ntags: [\n', at(':\\d+:\\d+', 'This is not valid YAML')],
+    ['its kind in capitals', two.replace('kind:', 'Kind:'), at(':1:1', 'This document has no kind')],
+    ['another key for its kind', two.replace('kind: Workflow', 'owner: me'), at(':1:1', 'This document has no kind')],
+    ['in a list', `- ${two.trimEnd().replace(/\n/g, '\n  ')}\n`, at(':1:1', 'A document here must be a map')],
+    ['UTF-16', Buffer.from(`\ufeff${two}`, 'utf16le'), at(':1:\\d+', 'This file is not UTF-8')],
+    ['encrypted', Buffer.from([0, 71, 73, 84, 67, 82, 89, 80, 84, 0, 200, 201]), at(':1:1', 'This file is not UTF-8')],
+    [
+      'a Git LFS pointer',
+      'version https://git-lfs.github.com/spec/v1\noid sha256:4d7a\nsize 12\n',
+      at(':1:1', 'This is a Git LFS pointer'),
+    ],
+    ['nothing in it', '', at('', 'This file is empty')],
   ];
+  let ms = 1;
   for (const [what, text, says] of cases) {
+    // beside it, a change and a delete that nothing speaks against
+    f.put('a/two.yaml', two);
+    f.put('a/three.yaml', nap('bfs-three', 1, tag));
+    assert.ok((await v.run('ApplyBlueprint', { blueprint: tag })).success, what);
     f.put('a/two.yaml', text);
-    const info = await plan('bfs-del');
-    assert.match(info.plan_error ?? '', says, what);
-    assert.deepEqual(info.resource_changes, [], what);
-    const u = await v.run('ApplyBlueprint', { blueprint: 'bfs-del' });
-    assert.equal(u.success, false, what);
-    assert.ok((await names()).includes('bfs-two'), `${what}: it was deleted`);
+    rmSync(join(f.dir, 'a/three.yaml'));
+    f.put('a/one.yaml', nap('bfs-one', ++ms, tag));
+    const info = await plan(tag);
+    assert.equal(info.plan_error, undefined, what);
+    assert.deepEqual(info.resource_changes.map((d: any) => `${d.kind} ${d.name}`).sort(), ['Delete bfs-three', 'Update bfs-one'], what);
+    const held = info.problems.filter((p: any) => p.code === 'err.sync.deletesHeld');
+    assert.deepEqual([held.length, held[0].params.names, held[0].level], [1, 'bfs-two', 'warning'], what);
+    // twice: what the file declared is not forgotten by a run that could not read it
+    for (const again of [false, true]) {
+      const u = await v.run('ApplyBlueprint', { blueprint: tag });
+      assert.ok(u.success, v.logsOf(u));
+      assert.match(v.logsOf(u), says, what);
+      assert.match(v.logsOf(u), /Not deleted, though the files as read leave it out: bfs-two\./, `${what} ${again}`);
+    }
+    assert.deepEqual((await names()).sort(), ['bfs-one', 'bfs-two'], what);
+    assert.equal(await napOf('bfs-one'), ms, what);
   }
   // the same document under a name that is not read
   rmSync(join(f.dir, 'a/two.yaml'));
   for (const name of ['two.yamll', 'two.yaml.bak', 'two.txt']) {
     f.put(`a/${name}`, two);
-    assert.match((await plan('bfs-del')).plan_error ?? '', /declares bfs-two, but its name does not end in \.yaml/, name);
+    const said = (await plan(tag)).problems.map((p: any) => p.code);
+    assert.deepEqual(said, ['err.sync.misnamed', 'err.sync.deletesHeld'], name);
     rmSync(join(f.dir, 'a', name));
   }
-  // files of other tools beside hold nothing, and a declaration really taken out is deleted
-  f.put('compose.yaml', 'name: bfs-two\nservices: { a: { image: x } }\n');
-  f.put('tsconfig.json', '{\n  // ours\n  "strict": true,\n}\n');
-  f.put('package.json', '{ "name": "bfs-two", "version": "1.0.0" }\n');
-  const info = await plan('bfs-del');
-  assert.deepEqual([info.plan_error, info.resource_changes.map((d: any) => `${d.kind} ${d.name}`)], [undefined, ['Delete bfs-two']]);
-  assert.ok((await v.run('ApplyBlueprint', { blueprint: 'bfs-del' })).success);
-  assert.ok(!(await names()).includes('bfs-two'));
-  // the whole folder's declarations gone, another tool's file left: not a reason to delete the rest
-  rmSync(join(f.dir, 'a'), { recursive: true });
-  const u = await v.run('ApplyBlueprint', { blueprint: 'bfs-del' });
-  assert.equal(u.success, false);
-  assert.match(v.logsOf(u), /Nothing is declared there, so nothing is deleted/);
-  assert.ok((await names()).includes('bfs-one'));
+  // moved and broken at once: its name stands in the text
+  f.put('b.yaml', two.replace('[bfs-del]', '[bfs-del'));
+  assert.deepEqual((await plan(tag)).resource_changes, []);
+  rmSync(join(f.dir, 'b.yaml'));
+  // commented out, it is taken out
+  f.put('a/two.yaml', two.replace(/^/gm, '# '));
+  assert.ok((await v.run('ApplyBlueprint', { blueprint: tag })).success);
+  assert.deepEqual(await names(), ['bfs-one']);
+});
+
+test('files of other tools hold nothing up, and files that are not a blueprint’s are not opened', async () => {
+  const tag = 'bfs-tools';
+  const f = await onHost(tag, { 'a/one.yaml': nap('bfs-o1', 1, tag), 'a/two.yaml': nap('bfs-o2', 1, tag) }, { delete: true });
+  const beside: Record<string, string | Buffer> = {
+    'chart/templates/deploy.yaml':
+      'apiVersion: apps/v1\nkind: Deployment\nmetadata:\n  name: {{ .Release.Name }}\n  labels:\n    {{- include "x" . | nindent 4 }}\n',
+    'chart/templates/role.yaml': '{{- if .Values.on }}\napiVersion: v1\nkind: Role\nmetadata:\n  name: x\n{{- end }}\n',
+    'chart/templates/any.yaml': 'kind: {{ .Values.kind }}\nname: {{ .R }}\n  {{- x }}\n',
+    'chart/values.yaml': '',
+    'k/kustomization.yaml': 'apiVersion: kustomize.config.k8s.io/v1beta1\nkind: Kustomization\nresources: [a.yaml]\n',
+    'k/a.yaml': 'apiVersion: v1\nkind: Secret\nmetadata: { name: x }\n',
+    'ansible/compose.yml': 'services:\n  {% for s in xs %}\n  {{ s }}: { image: x }\n  {% endfor %}\n',
+    'compose.yaml': 'services:\n  a: { image: x }\n  a: { image: y }\n',
+    'latin.yaml': Buffer.from('# für\nservices: {}\n', 'latin1'),
+    'data.json': '',
+    'tsconfig.json': '{\n  // ours\n  "strict": true,\n}\n',
+    'notes.txt': 'kind: Workflow files go here: a: b\n',
+  };
+  for (const [p, t] of Object.entries(beside)) f.put(p, t);
+  // what Core may not read is no matter either
+  for (const p of ['certs/key', 'a/other.txt']) {
+    f.put(p, 'k');
+    chmodSync(join(f.dir, p), 0);
+  }
+  f.put('a/one.yaml', nap('bfs-o1', 5, tag));
+  rmSync(join(f.dir, 'a/two.yaml'));
+  const info = await plan(tag);
+  assert.deepEqual([info.plan_error, info.problems], [undefined, []]);
+  const u = await v.run('ApplyBlueprint', { blueprint: tag });
+  assert.ok(u.success, v.logsOf(u));
+  assert.deepEqual([(await names()).filter((n) => /^bfs-o\d/.test(n)), await napOf('bfs-o1')], [['bfs-o1'], 5]);
+  // one that names what would be deleted does hold it
+  f.put('compose.yaml', 'services:\n  bfs-o1: { image: x }\n  bfs-o1: { image: y }\n');
+  rmSync(join(f.dir, 'a/one.yaml'));
+  f.put('a/three.yaml', nap('bfs-o3', 1, tag));
+  const held = await plan(tag);
+  assert.deepEqual(
+    held.resource_changes.map((d: any) => `${d.kind} ${d.name}`),
+    ['Create bfs-o3'],
+  );
+  assert.match(held.problems[0].file, /compose\.yaml$/);
+});
+
+test('a path that declares nothing yet is no failure, and Commit goes on beside files that cannot be read', async () => {
+  const tag = 'bfs-stub';
+  const dir = join(v.dataDir, 'bfs', tag);
+  const f = await onHost(
+    tag,
+    { 'a/one.yaml': nap('bfs-s1', 1, tag), 'b/two.yaml': nap('bfs-s2', 1, tag), 'later.yaml': '# secrets come here\n' },
+    { paths: [join(dir, 'a'), join(dir, 'b'), join(dir, 'later.yaml')], delete: true, managed: true },
+  );
+  const say = (id: string, description: string) => v.write('UpdateResourceDetails', { target: { type: 'Workflow', id }, description });
+  const commit = async () => {
+    const u = await v.run('SaveToBlueprint', { blueprint: tag });
+    assert.ok(u.success, v.logsOf(u));
+    return v.logsOf(u);
+  };
+  // one moves to the other folder, a colleague changes one; applied, Vigil's next change is written
+  f.put('b/two.yaml', '# moved\n');
+  f.put('a/two.yaml', nap('bfs-s2', 1, tag));
+  f.put('a/one.yaml', nap('bfs-s1', 7, tag));
+  assert.ok((await v.run('ApplyBlueprint', { blueprint: tag })).success);
+  await say('bfs-s1', 'mine');
+  await commit();
+  assert.match(f.read('a/one.yaml'), /duration_ms: 7[\s\S]*description: mine/);
+  // a file that cannot be read is not written again somewhere else; the rest is
+  for (const text of [
+    '',
+    nap('bfs-s2', 1, tag).replace('[bfs-stub]', '[bfs-stub'),
+    'version https://git-lfs.github.com/spec/v1\noid sha256:4d\n',
+  ]) {
+    f.put('a/two.yaml', text);
+    await say('bfs-s1', `beside ${text.length}`);
+    await say('bfs-s2', `hidden ${text.length}`);
+    assert.match(await commit(), /may declare it already: Workflow bfs-s2 \(.*a\/two\.yaml/);
+    assert.equal(f.read('a/two.yaml'), text);
+    assert.match(f.read('a/one.yaml'), new RegExp(`description: beside ${text.length}`));
+  }
+  // another tool's file that names it is no declaration
+  f.put('a/chart.yaml', 'x: bfs-s3\n  {{- y }}\n');
+  const tags = [(await v.read<any[]>('ListTags')).find((x) => x.name === tag).id];
+  await v.write('CreateWorkflow', { name: 'bfs-s3', config: { steps: [] } });
+  await v.write('UpdateResourceDetails', { target: { type: 'Workflow', id: 'bfs-s3' }, tags });
+  await commit();
+  assert.match(f.read('a/workflows/bfs-s3.yaml'), /name: bfs-s3/);
+  // what a colleague took out and nobody applied is not put back
+  rmSync(join(f.dir, 'a/two.yaml'));
+  assert.match(await commit(), /left as the files say: Workflow bfs-s2\./);
+  assert.ok((await v.run('ApplyBlueprint', { blueprint: tag })).success);
+  assert.ok(!(await names()).includes('bfs-s2'));
+});
+
+test('what a file says in letters that are not UTF-8 text reads as before, and a \ufffd in one is a letter', async () => {
+  const tag = 'bfs-odd';
+  const f = await onHost(tag, { 'x.yaml': `${nap('bfs-odd1', 1, tag)}description: "old \ufffd name"\n` }, { managed: true });
+  await v.write('UpdateResourceDetails', { target: { type: 'Workflow', id: 'bfs-odd1' }, description: 'new \ufffd name' });
+  assert.ok((await v.run('SaveToBlueprint', { blueprint: tag })).success);
+  assert.match(f.read('x.yaml'), /description: "?new \ufffd name/);
+  f.put('x.yaml', Buffer.from(`${nap('bfs-odd1', 3, tag)}description: für\n`, 'latin1'));
+  assert.ok((await v.run('ApplyBlueprint', { blueprint: tag })).success);
+  assert.equal(await napOf('bfs-odd1'), 3);
+});
+
+test('Commit leaves a .json file alone when nothing changed, and JSON when something did', async () => {
+  const tag = 'bfs-json';
+  const doc = (name: string, more = '') => `{"kind":"Workflow","name":"${name}","tags":["${tag}"],"config":{"steps":[${more}]}}`;
+  const files = {
+    'plain.json': doc('bfs-j1'),
+    'said.json': doc('bfs-j2', '{"name":"n","enabled":true,"call":"Sleep","params":{"duration_ms":1}}'),
+    'mark.json': `\ufeff${doc('bfs-j3')}`,
+    'comma.json': `{\n  "kind": "Workflow",\n  "name": "bfs-j4",\n  "tags": ["${tag}"],\n}\n`,
+  };
+  const f = await onHost(tag, files, { managed: true });
+  assert.ok((await v.run('SaveToBlueprint', { blueprint: tag })).success);
+  for (const [p, t] of Object.entries(files)) assert.equal(f.read(p), t, p);
+  for (const n of [1, 2, 3, 4]) await v.write('UpdateResourceDetails', { target: { type: 'Workflow', id: `bfs-j${n}` }, description: 'd' });
+  assert.ok((await v.run('SaveToBlueprint', { blueprint: tag })).success);
+  for (const p of Object.keys(files)) assert.equal(JSON.parse(f.read(p).replace(/^\ufeff/, '')).description, 'd', p);
+  assert.equal(f.read('plain.json').trim().split('\n').length, 1);
+  assert.ok(f.read('mark.json').startsWith('\ufeff{'));
 });
 
 test('with deletes on, a secret’s value whose place is mistyped keeps the stored ones', async () => {
@@ -110,7 +252,20 @@ test('with deletes on, a secret’s value whose place is mistyped keeps the stor
   }
 });
 
-test('with deletes on, a folder of a repository that became a link is named, and deletes nothing', async () => {
+test('with deletes on, a mistyped `env: base` keeps the value every environment falls back to', async () => {
+  const text = (env: string) => `kind: Secret\nname: BFS_BASE\nenv: ${env}\nvalue: a\n---\nkind: Secret\nname: BFS_REST\nvalue: c\n`;
+  const f = await onHost('bfs-base', { 's.yaml': text('base') }, { include_secrets: true, manage_resources: false });
+  const before = await v.read('ListStoredSecrets');
+  // (only the plan: with deletes on it speaks for every secret there is)
+  await v.write('UpdateBlueprint', { blueprint: 'bfs-base', config: { delete: true } });
+  f.put('s.yaml', text('bsae'));
+  const info = await plan('bfs-base');
+  const gone = info.secret_changes.filter((d: any) => /BFS_BASE|BFS_REST/.test(d.name));
+  assert.deepEqual([gone, info.problems.map((p: any) => p.code)], [[], ['err.sync.noSuchEnv', 'err.sync.valueKept']]);
+  assert.ok(before.secrets.some((x: any) => x.name === 'BFS_BASE'));
+});
+
+test('with deletes on, a folder of a repository that became a link holds what it declared; any other link is no matter', async () => {
   const repo = 'bfs/linked';
   git.repo(repo, { main: { 'vigil/one.yaml': nap('bfs-l1', 1, 'bfs-link'), 'vigil/apps/two.yaml': nap('bfs-l2', 1, 'bfs-link') } });
   const bare = join(git.root, `${repo}.git`);
@@ -122,17 +277,33 @@ test('with deletes on, a folder of a repository that became a link is named, and
   const g = (...a: string[]) =>
     execFileSync('git', ['-C', work, '-c', 'user.name=t', '-c', 'user.email=t@vigil.invalid', ...a], { stdio: 'pipe' });
   execFileSync('git', ['clone', '-q', bare, work], { stdio: 'pipe' });
+  const push = () => {
+    g('add', '-A');
+    g('commit', '-qm', 'link');
+    g('push', '-q', 'origin', 'HEAD:main');
+  };
   g('mv', 'vigil/apps', 'shared');
   symlinkSync('../shared', join(work, 'vigil/apps'));
-  g('add', '-A');
-  g('commit', '-qm', 'link');
-  g('push', '-q', 'origin', 'HEAD:main');
+  writeFileSync(join(work, 'vigil/one.yaml'), nap('bfs-l1', 4, 'bfs-link'));
+  push();
   const u = await v.run('ApplyBlueprint', { blueprint: 'bfs-link' });
-  assert.equal(u.success, false);
-  assert.match(v.logsOf(u), /vigil\/apps {2}This is a link to a folder/);
-  assert.ok((await names()).includes('bfs-l2'));
+  assert.ok(u.success, v.logsOf(u));
+  assert.match(v.logsOf(u), /vigil\/apps {2}This is behind a link to a folder/);
+  assert.deepEqual([(await names()).includes('bfs-l2'), await napOf('bfs-l1')], [true, 4]);
   // read again without a fetch, the page says the same
-  assert.match((await v.read('GetBlueprint', { blueprint: 'bfs-link' })).info.plan_error, /This is a link to a folder/);
+  const { info } = await v.read('GetBlueprint', { blueprint: 'bfs-link' });
+  assert.deepEqual([info.resource_changes, info.problems.map((p: any) => p.code)], [[], ['err.sync.linkedFolder', 'err.sync.deletesHeld']]);
+  // back where they were, beside a link to a folder of the same tree: taken out, it goes
+  rmSync(join(work, 'vigil/apps'));
+  g('mv', 'shared', 'vigil/apps');
+  symlinkSync('apps', join(work, 'vigil/latest'));
+  push();
+  assert.ok((await v.run('ApplyBlueprint', { blueprint: 'bfs-link' })).success);
+  rmSync(join(work, 'vigil/apps/two.yaml'));
+  writeFileSync(join(work, 'vigil/apps/three.yaml'), nap('bfs-l3', 1, 'bfs-link'));
+  push();
+  assert.ok((await v.run('ApplyBlueprint', { blueprint: 'bfs-link' })).success);
+  assert.deepEqual((await names()).filter((n) => n.startsWith('bfs-l')).sort(), ['bfs-l1', 'bfs-l3']);
 });
 
 test('Commit writes what Vigil holds, in YAML that reads back: a step’s first key gone, deploy and after kept', async () => {
@@ -169,11 +340,6 @@ test('Commit writes what Vigil holds, in YAML that reads back: a step’s first 
   assert.match(f.read('j.json'), /^\{\n {4}"kind": "Workflow",\n {4}"name": "bfs-json",\n/);
   const info = await plan('bfs-commit');
   assert.deepEqual([info.plan_error, info.resource_changes.map((d: any) => d.log)], [undefined, []]);
-  // a file with a mistake in it is not written around: its workflow would be declared twice once it is mended
-  f.put('wf.yaml', f.read('wf.yaml').replace('[bfs-commit]', '[bfs-commit'));
-  const no = await v.run('SaveToBlueprint', { blueprint: 'bfs-commit' });
-  assert.equal(no.success, false);
-  assert.match(v.logsOf(no), /Nothing was written: .*wf\.yaml:\d+:\d+ {2}This is not valid YAML/);
 });
 
 test('Commit leaves what a colleague changed and nobody applied, and names it; what only Vigil changed is written', async () => {
@@ -206,4 +372,11 @@ test('Commit leaves what a colleague changed and nobody applied, and names it; w
   const again = await v.run('SaveToBlueprint', { blueprint: 'bfs-shared' });
   assert.ok(again.success, v.logsOf(again));
   assert.match(show('vigil/a.yaml'), /duration_ms: 2000[\s\S]*description: after/);
+  // applied from a push Vigil had not seen, and changed here before it looks again
+  git.commit(repo, 'main', { 'vigil/b.yaml': nap('bfs-ours', 9, 'bfs-shared') });
+  assert.ok((await v.run('ApplyBlueprint', { blueprint: 'bfs-shared' })).success);
+  await say('bfs-ours', 'later');
+  const last = await v.run('SaveToBlueprint', { blueprint: 'bfs-shared' });
+  assert.ok(last.success, v.logsOf(last));
+  assert.match(show('vigil/b.yaml'), /duration_ms: 9[\s\S]*description: later/);
 });

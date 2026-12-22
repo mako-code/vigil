@@ -13,7 +13,9 @@ import {
   editYamlDocument,
   editYamlDocuments,
   EditRefused,
-  misnamed,
+  declaresIt,
+  maybeMisnamed,
+  namesIt,
   parseYamlDocs,
   problemText,
   readSyncFiles,
@@ -427,30 +429,50 @@ test('environment as a map gives each value whole, and Commit writes it back int
   assert.equal(edited, file.replace('abc #def', 'abc #xyz'));
 });
 
-test('a file of a walked folder that does not read in full is never dropped without a word', () => {
-  const walked = (path: string, contents: string) => readSyncFiles([{ path, contents }], { walked: () => true });
-  // a mistake in a file that says a kind is an error, as in one that is named
-  for (const bad of [
+test('a file of a walked folder that does not read in full is told apart: ours with a mistake, or another tool’s', () => {
+  const walked = (contents: string, unknownKeys: 'error' | 'warning' = 'warning') =>
+    readSyncFiles([{ path: 'a.yaml', contents }], { walked: () => true, unknownKeys });
+  const ours = [
     'kind: App\nname: two\ntags: [a\n',
     '<<<<<<< HEAD\nkind: App\n=======\n',
     'kind: App\nname: a\nname: a\n',
-    '{"kind": "App",, }',
-  ])
-    assert.ok(
-      walked('a.yaml', bad).problems.some((p) => p.level === 'error'),
-      bad,
-    );
-  // anything else that may have been a declaration is `unread`, for all names or for its own
-  const unread = (text: string, path = 'a.yaml') => walked(path, text).unread.map((u) => [u.code.slice(9), u.names]);
-  assert.deepEqual(unread('a: [\n').slice(0, 1), [['yamlSyntax', undefined]]);
-  assert.deepEqual(unread('name: shop\nconfig: {}\n'), [['noKind', undefined]]);
-  assert.deepEqual(unread('- kind: App\n  name: shop\n'), [['notADocument', ['shop']]]);
-  assert.deepEqual(unread(' \n'), [['emptyFile', undefined]]);
-  // other tools' files hold nothing up
-  assert.deepEqual(unread('name: shop\nservices: {}\n'), [['noKind', []]]);
-  assert.deepEqual(unread('{ // c\n "strict": true, "a": [1 }', 'tsconfig.json'), []);
-  assert.deepEqual(misnamed({ path: 'a.yaml.bak', contents: 'kind: App\nname: shop\n' })?.names, ['shop']);
-  assert.equal(misnamed({ path: 'pod.yaml.bak', contents: 'apiVersion: v1\nkind: Secret\nname: x\n' }), undefined);
+    '- kind: App\n  name: a\n  x: [\n',
+    '{"name": "a", "kind": "App",, }',
+  ];
+  for (const text of ours) {
+    assert.equal(walked(text).unread[0]?.ours, true, text);
+    // checked by itself, that is an error; in Core the other files still apply
+    assert.equal(walked(text, 'error').problems[0]?.level, 'error', text);
+    assert.deepEqual(walked(text).problems, [], text);
+  }
+  const theirs = [
+    'apiVersion: v1\nkind: Secret\nmetadata:\n  {{- y }}\n',
+    'apiVersion: v1\nkind: X {{- y }}\nmetadata: {}\n',
+    'apiVersion: v1\nkind: Secret\nmetadata: { name: x }\n',
+    '{{- if .Values.on }}\nkind: Role\n{{- end }}\n',
+    'kind: {{ .Values.kind }}\n{{- if x }}\nname: y\n{{- end }}\n',
+    'subjects:\n  - kind: Server\n    name: {{ x }}\n  {{- y }}\n',
+    '- hosts: all\n  tasks:\n   - role: x\n  kind: Server\n bad\n',
+    'services:\n  a: {}\n  a: {}\n',
+    'name: shop\nservices: {}\n',
+    '{ // c\n "strict": true, "a": [1 }',
+    ' \n',
+  ];
+  for (const text of theirs) {
+    const r = walked(text, 'error');
+    assert.deepEqual([r.problems, r.unread.some((u) => u.ours)], [[], false], text);
+  }
+  assert.ok(namesIt('- name: "shop"\n', 'shop') && namesIt('image: x/shop:1', 'shop') && namesIt('s\0h\0o\0p\0', 'shop'));
+  assert.ok(!namesIt('shop-db shop.yaml my.shop workshop shop_1', 'shop'));
+  const doc = 'kind: App\nname: shop\n';
+  assert.ok(declaresIt(doc, 'shop') && declaresIt(`${doc}x: [\n`, 'shop'));
+  assert.ok(
+    !declaresIt(doc, 'App') &&
+      !declaresIt('The shop: a: b\n', 'shop') &&
+      !declaresIt('apiVersion: v1\nkind: Secret\nmetadata: { name: shop }\n', 'shop'),
+  );
+  for (const n of ['a.yaml.bak', 'a.yamll', 'a.txt', 'a.yml.j2']) assert.ok(maybeMisnamed(n), n);
+  for (const n of ['a.yaml', 'README', 'id_rsa', 'a.py', 'a.bak']) assert.ok(!maybeMisnamed(n), n);
 });
 
 test('commit-back: what cannot be edited in place is written whole, and what cannot be written at all is refused', () => {
@@ -539,7 +561,6 @@ test('commit-back: a .json file stays JSON, its keys in their order and its inde
   assert.equal(editJsonDocument(out, { index: 0, want }), out);
   // as YAML edits it, it would not be
   assert.throws(() => JSON.parse(editYamlDocument(file, 0, want)));
-});
   // a byte order mark, one line, a comma JSON does not have, a default written out
   const one = '\ufeff{"kind":"App","name":"shop","config":{"server":"web-1"}}';
   const add = { index: 0, want: app({ server: 'web-1', links: ['x'] }) };
@@ -547,3 +568,4 @@ test('commit-back: a .json file stays JSON, its keys in their order and its inde
   assert.deepEqual(JSON.parse(editJsonDocument('{\n  "kind": "App",\n  "name": "shop",\n}\n', add)), add.want);
   const bare = '{"kind":"App","name":"shop","config":{"links":[]}}';
   assert.equal(editJsonDocument(bare, { index: 0, want: { kind: 'App', name: 'shop' }, defaults: { config: { links: [] } } }), bare);
+});

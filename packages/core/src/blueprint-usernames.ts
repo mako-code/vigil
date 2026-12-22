@@ -20,8 +20,9 @@ type Held = Record<string, string[]>;
 const held = (): Held => core.db.kvGet<Held>(KEY) ?? {};
 
 /** The usernames a blueprint's files name now (what it named before is forgotten). */
-export function rememberBlueprintUsernames(blueprint_id: string, names: Iterable<string>) {
-  const now = [...new Set([...names].map((n) => String(n).trim().toLowerCase()).filter(Boolean))].sort();
+export function rememberBlueprintUsernames(blueprint_id: string, names: Iterable<string>, keep = false) {
+  const before = keep ? (held()[blueprint_id] ?? []) : [];
+  const now = [...new Set([...before, ...names].map((n) => String(n).trim().toLowerCase()).filter(Boolean))].sort();
   core.db.tx(() => {
     const all = held();
     if (JSON.stringify(all[blueprint_id] ?? []) === JSON.stringify(now)) return;
