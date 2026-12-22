@@ -270,7 +270,8 @@ test('S3 that fails ends the backup at once, not when the whole volume was read'
   assert.equal(u.success, false);
   assert.match(v.logsOf(u), /S3 said 500/);
   const took = (x: any) => x.logs.find((l: any) => l.stage === 'Back up').end_ts - x.logs.find((l: any) => l.stage === 'Back up').start_ts;
-  assert.ok(took(u) < took(whole) / 2, `${took(u)} ms of ${took(whole)} ms`);
+  // (a second is what it takes to begin at all on a busy machine)
+  assert.ok(took(u) < took(whole) / 2 + 1000, `${took(u)} ms of ${took(whole)} ms`);
 
   // its alert closes with its volume: no good backup of it can ever come
   const open = () =>

@@ -32,7 +32,6 @@ export function standaloneClient() {
     'type Resource<T extends ResourceType = ResourceType> = ApiWrites[`Delete${T}`]["result"];',
     declaration('approvals', 'ApprovalHeld'),
     declaration('run-log', 'RunLogEvent'),
-    declaration('run-log', 'RunEventStep'),
     declaration('events', 'VigilEvent'),
     registry,
   ].join('\n\n');

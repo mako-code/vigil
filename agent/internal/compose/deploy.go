@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -389,6 +390,14 @@ func Command(h Host, spec Spec, command string, args []string, c Ctx) ([]proc.Lo
 		label = command
 	}
 	err = WithRegistry(s.Registry, c, &logs, func(env map[string]string) error {
+		if command == "down" && len(s.Services) == 0 {
+			// compose passes over a service behind a profile unless it is named: taking the app down takes it too
+			env = maps.Clone(env)
+			if env == nil {
+				env = map[string]string{}
+			}
+			env["COMPOSE_PROFILES"] = "*"
+		}
 		logs = append(logs, Run(s, append(append([]string{command}, args...), s.Services...), label, c, env, nil))
 		return nil
 	})

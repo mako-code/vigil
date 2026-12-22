@@ -1362,7 +1362,7 @@ export function editJsonDocument(text: string, edit: DocumentEdit): string {
     cur = parseYamlDocs(body).docs[0]?.toJS();
   }
   const indent = body.trim().includes('\n') ? (/^[ \t]+(?=")/m.exec(body)?.[0] ?? '  ') : undefined;
-  const out = `${mark}${JSON.stringify(arrange(cur, edit.want), null, indent)}${/\n\s*$/.test(body) ? '\n' : ''}`;
+  const out = `${mark}${JSON.stringify(arrange(cur, edit.want), null, indent)}${body.slice(body.trimEnd().length).includes('\n') ? '\n' : ''}`;
   if (!readsBack(valuesOf(out)[0], edit)) throw new EditRefused(String(edit.want.name ?? ''));
   return out;
 }

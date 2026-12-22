@@ -575,6 +575,9 @@ test('one service behind a profile is rolled back to the image it ran', { timeou
   assert.equal(failed.success, false);
   assert.equal(JSON.parse(failed.other_data).rolled_back.ok, true, v.logsOf(failed));
   assert.equal(runs('prof-jobs-1'), `running ${good}`);
+  // taking the app down leaves nothing of it, also what no command of the whole app names
+  ok(await v.run('DestroyApp', { app: id }));
+  assert.deepEqual([runs('prof-web-1'), runs('prof-jobs-1')], ['', '']);
 });
 
 test('on a swarm too, a roll back runs the images that ran', { timeout: 300_000 }, async (t) => {
