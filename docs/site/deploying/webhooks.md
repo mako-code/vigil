@@ -109,7 +109,7 @@ Use a webhook when your git host can reach Vigil, and checking when it cannot. B
 
 | Status | Means |
 |---|---|
-| `202` | taken; the body holds the run's id (for a Bitbucket push of several branches or tags, `changes` holds the answer for each). A delivery that lands while the same work runs is queued once. For a [protected app](/security/approvals) the body holds `approval_request` instead: nothing ran, and nothing is queued; the deploy waits until someone approves it |
+| `202` | taken; the body holds the run's id (for a Bitbucket push of several branches or tags, `changes` holds the answer for each). A delivery that lands while the app (or build, or blueprint) is busy waits, and what waits starts in the order it came, so an older release never runs after a newer one. The same work is queued once, in its place. For a [protected app](/security/approvals) the body holds `approval_request` instead: nothing ran, and nothing is queued; the deploy waits until someone approves it |
 | `200` | not for this resource (another branch, a tag it does not take), or its webhooks are off; nothing ran |
 | `400` | an action the type does not have ("An app webhook does deploy or refresh, not build"), a body that is not JSON, or a push or release the git host says was made over a day ago (GitHub says when it was pushed; the others do not, and when a commit was made does not matter) |
 | `401` | the signature is wrong, the resource has no webhook secret, or there is no such resource: all three answer alike, so a caller who cannot sign learns nothing about a resource |

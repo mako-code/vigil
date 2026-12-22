@@ -66,7 +66,7 @@ import { HttpError } from './users.ts';
 import { composeFiles, composeText, writtenHere } from './modules/apps.ts';
 import { log } from './log.ts';
 import { getUpdate } from './updates.ts';
-import { queueAfter, type CommitReport } from './work-queue.ts';
+import { hasWaiting, queueAfter, type CommitReport } from './work-queue.ts';
 export { resumeWebhookQueue } from './work-queue.ts';
 import { coded } from './said.ts';
 import type { Coded } from '@vigil/shared/i18n/core';
@@ -1118,9 +1118,10 @@ export function runHook(slug: Slug, r: Hookable, action: string, ev: GitEvent, p
       });
       break;
   }
-  const start = () => startExecution(name, params, ctx);
   try {
-    const run = start();
+    // what waits already came first: this goes behind it, though the resource may be free for a moment
+    if (hasWaiting(target)) throw new HttpError(409, 'other work waits');
+    const run = startExecution(name, params, ctx);
     return { status: 202, body: { ok: true, operation: name, run_id: run.update.id, ...said }, started: run };
   } catch (e) {
     // approvals: a protected app starts nothing, a request waits for approval (never queued to run later by itself)
