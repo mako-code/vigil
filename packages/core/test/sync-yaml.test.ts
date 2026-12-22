@@ -10,6 +10,7 @@
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { secretValue, startCore, storedSecrets } from './helpers.ts';
 import { gitHost } from './git-http.ts';
@@ -332,4 +333,31 @@ test('the schema is public, closed by kind, and every export fits it', async () 
       (await (await fetch(`${v.url}/schema/resources.json`)).text()).startsWith('{"$schema"'),
     false,
   );
+});
+
+test('Commit leaves what a colleague pushed and nobody applied yet; a blueprint on the host keeps its folder when it is renamed', async () => {
+  const repo = 'fmt/shared';
+  git.repo(repo, { main: { 'vigil/mine.yaml': sleepProc('fmt-mine', 1), 'vigil/gone.yaml': sleepProc('fmt-gone', 1) } });
+  execFileSync('git', ['--git-dir', bare(repo), 'config', 'http.receivepack', 'true']);
+  const config = { git_provider: `127.0.0.1:${git.port}`, git_https: false, repo, branch: 'main', paths: ['vigil'], managed: true };
+  await v.write('CreateBlueprint', { name: 'fmt-shared', config });
+  assert.ok((await v.run('ApplyBlueprint', { blueprint: 'fmt-shared' })).success);
+  git.commit(repo, 'main', { 'vigil/theirs.yaml': sleepProc('fmt-theirs', 1) });
+  await v.write('DeleteWorkflow', { workflow: 'fmt-gone' });
+  await v.write('UpdateResourceDetails', { target: { type: 'Workflow', id: 'fmt-mine' }, description: 'changed here' });
+  const u = await v.run('SaveToBlueprint', { blueprint: 'fmt-shared' });
+  assert.ok(u.success, v.logsOf(u));
+  assert.match(v.logsOf(u), /stays in them: Workflow fmt-theirs\./);
+  const files = lsTree(repo);
+  assert.ok(files.includes('vigil/theirs.yaml'), 'the new file was deleted');
+  assert.ok(!files.includes('vigil/gone.yaml'), 'what was deleted in Vigil leaves its file');
+  assert.match(show(repo, 'vigil/mine.yaml'), /changed here/);
+
+  const folder = (name: string) => join(v.dataDir, 'blueprints', name);
+  mkdirSync(folder('fmt-host'), { recursive: true });
+  writeFileSync(join(folder('fmt-host'), 'x.yaml'), sleepProc('fmt-host-x', 1));
+  await v.write('CreateBlueprint', { name: 'fmt host', config: { files_on_host: true } });
+  await v.write('RenameBlueprint', { blueprint: 'fmt host', name: 'fmt house' });
+  const r = await v.write('RefreshBlueprintPlan', { blueprint: 'fmt house' });
+  assert.deepEqual([r.info.plan_error, r.info.resource_changes.map((d: any) => d.name)], [undefined, ['fmt-host-x']]);
 });

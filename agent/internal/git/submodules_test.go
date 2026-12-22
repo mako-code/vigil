@@ -164,3 +164,38 @@ func TestSubmodules(t *testing.T) {
 		}
 	})
 }
+
+// The library moved to another address and .gitmodules says so: a checkout made before takes it from there.
+func TestASubmoduleThatMoved(t *testing.T) {
+	h := newHost(t)
+	h.useLib()
+	dir, https := filepath.Join(t.TempDir(), "checkout"), false
+	g := Source{Provider: h.addr, Repo: "acme/app", Branch: "main", HTTPS: &https}
+	ensure := func() Result {
+		t.Helper()
+		r, err := EnsureRepo(Ensure{Dir: dir, Git: g})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, l := range r.Logs {
+			if !l.Success {
+				t.Fatalf("%s: %s", l.Stage, l.Stderr)
+			}
+		}
+		return r
+	}
+	ensure()
+	if err := os.Rename(filepath.Join(h.root, "srv", "acme", "lib.git"), filepath.Join(h.root, "srv", "acme", "moved.git")); err != nil {
+		t.Fatal(err)
+	}
+	h.git(h.work("lib"), "remote", "set-url", "origin", filepath.Join(h.root, "srv", "acme", "moved.git"))
+	h.commit("lib", "lib two")
+	app := h.work("app")
+	h.git(app, "submodule", "set-url", "lib", h.url("moved"))
+	h.useLib()
+	ensure()
+	b, err := os.ReadFile(filepath.Join(dir, "lib", "file"))
+	if err != nil || string(b) != "lib two" {
+		t.Fatalf("the checkout has %q (%v)", b, err)
+	}
+}

@@ -89,7 +89,12 @@ async function liveSwitch(page, what, en, de) {
     ['Deutsch', de, en],
     ['English', en, de],
   ]) {
-    await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: SIGN_IN.username }).first().click();
+    await page
+      .locator('aside, [data-slot=page-shell]')
+      .locator('[data-slot=popover-trigger]')
+      .filter({ hasText: SIGN_IN.username })
+      .first()
+      .click();
     await page.waitForTimeout(400);
     await page.getByRole('radio', { name }).click();
     await page.waitForTimeout(1200);

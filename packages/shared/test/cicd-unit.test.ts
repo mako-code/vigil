@@ -1,7 +1,16 @@
 /** CI/CD's pure parts: where a CI's images go in an app, the release a rollback goes back to, what a promotion hands on. */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { envValue, planAppImages, previousRelease, promotionOf, refLine, setEnvValue } from '../src/index.ts';
+import {
+  compareGitTags,
+  composeImageAt,
+  envValue,
+  planAppImages,
+  previousRelease,
+  promotionOf,
+  refLine,
+  setEnvValue,
+} from '../src/index.ts';
 
 const ui = (compose: string, environment = '') => ({ ui: true, files: [{ path: 'compose.yaml', contents: compose }], environment });
 const git = (compose: string, environment = '') => ({ ui: false, files: [{ path: 'compose.yaml', contents: compose }], environment });
@@ -114,4 +123,42 @@ test('promotionOf: an image app by its digest, an app by its commit and CI image
 test('refLine: an exact commit is said once, short', () => {
   assert.equal(refLine({ kind: 'commit', name: 'a'.repeat(40) }, 'a'.repeat(40)), 'aaaaaaa');
   assert.equal(refLine({ kind: 'tag', name: 'v1' }, 'b'.repeat(40)), 'v1 · bbbbbbb');
+});
+
+test('git tags in the order they were released: a release after its pre-releases, numbers as numbers, names of their own', () => {
+  const sorted = (...xs: string[]) => [...xs].sort(compareGitTags);
+  assert.deepEqual(sorted('v1.10.0', 'v1.9.0', 'v1.10.0-rc.1', 'v1.10.0-beta.2'), ['v1.9.0', 'v1.10.0-beta.2', 'v1.10.0-rc.1', 'v1.10.0']);
+  assert.deepEqual(sorted('api/v1.2.0', 'api/v1.2.0-rc1', 'api/v1.10.0'), ['api/v1.2.0-rc1', 'api/v1.2.0', 'api/v1.10.0']);
+  assert.deepEqual(sorted('build-10', 'build-9'), ['build-9', 'build-10']);
+});
+
+test('a tag or a whole image in a variable with a default is set in the environment', () => {
+  const plan = (image: string, environment: string, given: string) =>
+    planAppImages({
+      ui: false,
+      files: [{ path: 'compose.yaml', contents: `services:\n  web:\n    image: ${image}\n` }],
+      environment,
+      images: { web: given },
+    });
+  const tag = plan('ghcr.io/acme/web:${WEB_TAG:-main}', '', 'ghcr.io/acme/web:pr-123');
+  assert.deepEqual(tag.problems, []);
+  assert.equal(tag.environment, 'WEB_TAG=pr-123\n');
+  assert.equal(tag.changes[0]!.from, 'ghcr.io/acme/web:main');
+  assert.equal(plan('ghcr.io/acme/web:${WEB_TAG-main}', 'WEB_TAG=1\n', '2').environment, 'WEB_TAG=2\n');
+  assert.equal(plan('${IMG:-ghcr.io/acme/web:1}', '', '2').environment, 'IMG=ghcr.io/acme/web:2\n');
+  assert.equal(plan('${IMG:-ghcr.io/acme/web:1}', '', 'evil.example/x:2').problems.length, 1);
+  assert.equal(plan('ghcr.io/acme/${NAME}:${TAG:-1}', '', '2').problems.length, 1, 'only the tag may be a variable');
+  assert.deepEqual(composeImageAt('services:\n  web:\n    image: a/b:${T:-1}\n', 'web'), { kind: 'variable', name: 'T' });
+});
+
+test('previousRelease: the same files under a tag that moved are another release; an entry from before images were kept is not', () => {
+  const ran = (id: string) => ({ web: { image: 'a/b:1', id } });
+  const files = [{ path: 'compose.yaml', contents: 'x' }];
+  const h = [
+    { id: 'c', ts: 3, files, ran: ran('sha256:2') },
+    { id: 'b', ts: 2, files, ran: ran('sha256:2') },
+    { id: 'old', ts: 1.5, files },
+    { id: 'a', ts: 1, files, ran: ran('sha256:1') },
+  ];
+  assert.equal(previousRelease(h)?.id, 'a');
 });

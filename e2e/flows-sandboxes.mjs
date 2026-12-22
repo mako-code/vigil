@@ -327,7 +327,7 @@ await call('DeleteUser', { user: person.id });
 
 // ------------------------------------------------------------------ the language switched live
 const switchTo = async (name) => {
-  await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+  await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
   await settle();
   await page.getByRole('radio', { name }).click();
   await page.waitForTimeout(1200);

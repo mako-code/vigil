@@ -17,7 +17,7 @@ Everyone who uses Vigil has an account of their own. An account signs in with a 
 - **Give admin rights** (the person's page → More). Check the username and the scope of access in the confirmation. **Give admin rights** takes effect immediately and **Cancel** leaves the account unchanged. An admin can manage all resources, settings and other users' access. Only a **super admin** can give or take away admin rights. The first account on a Vigil is one.
 - Turn on **May add servers** or **May add builds** on the person's **Access** tab, which an ordinary account may not.
 - **Set a password**, which ends their sessions, or **Reset two-step sign-in** for someone who lost their device. Someone who signs in with the [directory](./ldap) has no Vigil password: theirs is the directory's.
-- **Delete** an account; its sessions and API keys end with it. An account that still holds things is handed on first: see [When someone leaves](#when-someone-leaves).
+- **Delete** an account; everything a [deactivation](#deactivating-someone) ends goes with it, the approval requests they made and the share links nobody opened too. An account that still holds things is handed on first: see [When someone leaves](#when-someone-leaves).
 
 Anyone can change their own username on **Your account** (the account menu at the foot of the sidebar → **Your account**: press your name on **Profile**), and their password on **Your account › Sign-in**. A username a [blueprint](/automation/blueprints#user-groups) gives a group or a role to is reserved, and only an admin gives it to an account. A username must be free: it cannot be another account's username, or another account's id (for example `6e917bb785f8439b9fecd7a1`, which the API also takes to name that account).
 
@@ -115,7 +115,8 @@ vigil write CreateInvitation '{"username":"alan.turing","groups":["Operators"],"
 - every session is signed out, and their open terminals and log streams close;
 - every API key is turned off;
 - invitations they sent stop working;
-- [share links](/secrets/sharing) they made that nobody opened yet are taken back.
+- [share links](/secrets/sharing) they made that nobody opened yet are taken back;
+- [approval requests](./approvals) they made that still wait are withdrawn.
 
 Nothing is deleted. You can give a reason, which is kept in the [audit log](./audit-log).
 
@@ -155,6 +156,8 @@ A group grants the same access to everyone in it. **Settings › Groups and role
 - **From the directory**: a group's members can also come from directory groups, mapped in **Settings › Sign-in › Directory sign-in**; see [Directory sign-in](./ldap#groups).
 
 A person's access is the highest of their own and every group's they are in.
+
+A group the [security policy](./policies#two-step-sign-in) requires two-step sign-in for cannot be deleted: choose other groups there first. A blueprint that would delete it leaves it and says why.
 
 ```yaml
 kind: UserGroup

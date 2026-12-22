@@ -81,6 +81,12 @@ func (m Marks) Is(id, name string) bool {
 var once sync.Once
 var mine Marks
 
+// Set says which container this is, in place of what Mine reads (tests).
+func Set(m Marks) {
+	once.Do(func() {})
+	mine = m
+}
+
 // Mine is this process's marks, read once.
 func Mine() Marks {
 	once.Do(func() {

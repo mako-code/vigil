@@ -2037,7 +2037,7 @@ POST /api/v1/GenerateSecretValue
 
 <div class="call-facts"><span>write</span></div>
 
-Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it.
+Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported.
 
 | Param | Type | |
 |---|---|---|
@@ -2061,12 +2061,14 @@ Returns a record.
 |---|---|---|
 | `status` | `preview` | Yes |
 | `changes` | (object \| object)[] | Yes |
+| `unread` | number[] | Yes |
 
 **Variant 2**
 
 | Field | Type | Required |
 |---|---|---|
 | `changes` | (object \| object)[] | Yes |
+| `unread` | number[] | Yes |
 | `change` | object | No |
 | `status` | `applied` \| `pending` \| `unchanged` | Yes |
 | `change_id` | string \| null | Yes |

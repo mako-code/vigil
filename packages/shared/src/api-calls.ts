@@ -18,6 +18,7 @@ export interface Reads {
         size: number;
         mtime: number;
       }[];
+      total?: number;
     };
   };
   CheckImageForUpdate: {
@@ -1988,6 +1989,9 @@ export interface Reads {
       images?: {
         [key: string]: string;
       };
+      ran?: {
+        [key: string]: RanImage;
+      };
       author_id?: string;
       id: string;
       ts: number;
@@ -3413,6 +3417,7 @@ export interface Reads {
       path?: string | null;
     };
     result: {
+      here?: number;
       path: string;
       entries: BackupFolderEntry[];
       total: number;
@@ -3609,6 +3614,7 @@ export interface Reads {
     result: {
       contents: string;
       truncated: boolean;
+      utf8?: boolean;
     };
   };
   /** A repository's id and its owner's id, as the CI system gives them (through the GitHub App when it covers the repository, else the host's public API). Admins only */
@@ -5747,7 +5753,7 @@ export interface Writes {
       ok: boolean;
     };
   };
-  /** Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. */
+  /** Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported. */
   ImportSecrets: {
     params: {
       env?: string | null;
@@ -5772,6 +5778,7 @@ export interface Writes {
         name: string;
         key: string;
       })[];
+      unread: number[];
     } | {
       changes: ({
         name: string;
@@ -5782,6 +5789,7 @@ export interface Writes {
         name: string;
         key: string;
       })[];
+      unread: number[];
       change?: {
         items: {
           target?: {
@@ -8827,6 +8835,15 @@ type AppInfo = ResourceSaveInfo & {
   update_waits_for_window?: boolean;
   update_held?: string;
   first_seen_update?: number;
+  update_seen?: {
+    [key: string]: {
+      at: number;
+      what?: string;
+    };
+  };
+  rolled_back_from?: {
+    [key: string]: string;
+  };
   next_window_at?: number;
   services_with_update?: string[];
   digest_services?: string[];
@@ -8850,6 +8867,7 @@ type AppInfo = ResourceSaveInfo & {
   deployed_dir?: string;
   changed_at?: number;
   deployed_change?: number;
+  deployed_settings?: string;
   deployed_commit?: string;
   deployed_commit_message?: string;
   deployed_files?: FileContents[];
@@ -9320,6 +9338,8 @@ type ChainVerdict = {
   reason?: "hash" | "link" | "gap" | "start" | "anchor" | "truncated" | "signature";
   anchors: number;
   anchors_other_key: number;
+  cut?: number;
+  cut_at?: number[];
 };
 type ChangeNote = {
   code: "rollback";
@@ -9743,7 +9763,7 @@ type ImportWarning = {
     [key: string]: string | number;
   };
 };
-type ImportWarningCode = "notAdmin" | "plainHttp" | "valueMasked" | "accountFromConfig" | "nameTaken" | "valuesToSecrets" | "variablesRewritten" | "leaks" | "filesStillSay" | "noServer" | "swarmNotImported" | "scriptToPort" | "scheduleOff" | "scheduleUnread" | "callNotMapped" | "callPattern" | "callTargetMissing" | "tomlSync" | "syncManages" | "builderAddress" | "noBuilder" | "machineImage" | "peopleNotImported" | "alertTypesUnmapped" | "repoEnv" | "repoBuild" | "servicesIgnored" | "adoptAtFirstDeploy" | "imageFromBuild" | "endpointSecret" | "alreadyImported" | "importedThenRemoved" | "valueTooLong" | "nameUnread" | "secretExists" | "accountExists" | "autoUpdateOff" | "pollAtHandOver" | "truncated" | "tokenAsked" | "sharedValues" | "envLayered" | "fileUnread" | "notRunning" | "endpointUnsupported" | "teamsNotImported" | "extraFilesLeft" | "sharedPolling" | "settingLeft" | "foreignReference" | "variableNotImported" | "takesContainer" | "channelOff" | "folderTaken" | "environmentCut" | "projectElsewhere" | "projectByPath";
+type ImportWarningCode = "notAdmin" | "plainHttp" | "valueMasked" | "accountFromConfig" | "nameTaken" | "valuesToSecrets" | "variablesRewritten" | "leaks" | "filesStillSay" | "noServer" | "swarmNotImported" | "scriptToPort" | "scheduleOff" | "scheduleUnread" | "callNotMapped" | "callPattern" | "callTargetMissing" | "tomlSync" | "syncManages" | "builderAddress" | "noBuilder" | "machineImage" | "peopleNotImported" | "alertTypesUnmapped" | "repoEnv" | "repoBuild" | "servicesIgnored" | "adoptAtFirstDeploy" | "imageFromBuild" | "endpointSecret" | "alreadyImported" | "importedThenRemoved" | "valueTooLong" | "nameUnread" | "secretExists" | "accountExists" | "autoUpdateOff" | "pollAtHandOver" | "truncated" | "tokenAsked" | "sharedValues" | "envLayered" | "fileUnread" | "notRunning" | "endpointUnsupported" | "teamsNotImported" | "extraFilesLeft" | "sharedPolling" | "settingLeft" | "foreignReference" | "variableNotImported" | "takesContainer" | "channelOff" | "folderTaken" | "envUnresolved" | "envNotHeld" | "environmentCut" | "projectElsewhere" | "projectByPath";
 type InspectionConfig = {
   Image?: string;
   Entrypoint?: string[] | null;
@@ -10166,6 +10186,11 @@ type ProviderList = {
   accounts: {
     username: string;
   }[];
+};
+type RanImage = {
+  image: string;
+  digest?: string;
+  id?: string;
 };
 type Reach = {
   kind: "git" | "registry";

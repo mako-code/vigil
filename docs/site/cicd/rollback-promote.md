@@ -19,7 +19,7 @@ vigil read ListAppDeployHistory '{"app": "api"}'
 vigil app rollback api --to 7c1e0a5b2d9f4e8a1b3c6d0e
 ```
 
-It runs `RollbackApp`, waits, and exits as a deploy does (0, 1, or 2). The same rules as **Roll back** in the app hold: a release goes back only on the authority of whoever saved it (see [Verify and roll back](/deploying/deploy-safety#rolling-back-by-hand)).
+It runs `RollbackApp`, waits, and exits as a deploy does (0, 1, or 2). Each service runs [the exact image](/deploying/deploy-safety#the-exact-images) it ran then. The same rules as **Roll back** in the app hold: a release goes back only on the authority of whoever saved it (see [Verify and roll back](/deploying/deploy-safety#rolling-back-by-hand)).
 
 From a workflow, to undo a production deploy by hand:
 
@@ -50,7 +50,7 @@ reads what `api-staging` last deployed successfully and deploys exactly that to 
 | The source is | The target gets |
 |---|---|
 | an image app | its image by the digest it ran (`ghcr.io/acme/api@sha256:…`), when the registry gave one; otherwise the image as it ran |
-| an app from git | its commit, and the images a pipeline gave it |
+| an app from git | its commit, and the images a pipeline gave it that it still runs |
 
 The target deploys it as its own run: through its own [vulnerability policy](/security/scans#policies), its own [Verify](/deploying/deploy-safety) and its rollback on failure. The image must be of the repository the target runs, and an app's commit of the target's repository (two apps from different repositories are refused before anything runs). An image app is promoted to an image app, a compose app to a compose app.
 

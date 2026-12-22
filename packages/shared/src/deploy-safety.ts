@@ -303,6 +303,14 @@ export interface DeployHistoryEntry {
   environment?: string;
   images?: Record<string, string>;
   ref?: { kind: string; name: string };
+  /** each service's image as it ran, kept since 1.1.4 */
+  ran?: Record<string, RanImage>;
+}
+/** The image a service of a deploy ran: as its compose names it, its digest when it came from a registry, and its id. */
+export interface RanImage {
+  image: string;
+  digest?: string;
+  id?: string;
 }
 
 /** Whether two history entries ran the same release (the same image, or the same commit, files and environment). */
@@ -319,7 +327,10 @@ export function previousRelease<T extends DeployHistoryEntry>(history: T[]): T |
   const [current, ...rest] = history;
   if (!current) return undefined;
   const now = releaseOf(current);
-  return rest.find((e) => releaseOf(e) !== now);
+  // the same files under a tag that moved are another release; an entry kept before images were is judged without them
+  const moved = (e: T) =>
+    !!e.ran && !!current.ran && Object.keys(current.ran).some((s) => (e.ran![s]?.id ?? '') !== (current.ran![s]?.id ?? ''));
+  return rest.find((e) => releaseOf(e) !== now || moved(e));
 }
 
 /**

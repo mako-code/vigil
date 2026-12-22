@@ -391,7 +391,9 @@ async function readyServer(server_id: string, what: string): Promise<Resource<'S
   const server = getResource('Server', server_id);
   if (!server.config.enabled) throw new HttpError(409, { code: 'err.agents.nameIsDisabled', params: { name: server.name } });
   if (!isConnected(server.id)) throw new HttpError(503, { code: 'err.upgrades.nameIsNotConnected', params: { name: server.name } });
-  const cap = await capabilityOf(server.id);
+  let cap = await capabilityOf(server.id);
+  // asked again before it is refused: what is kept may be from before msb was installed, or one answer that did not come
+  if (!cap.installed || !cap.available) cap = await capabilityOf(server.id, true);
   if (!cap.installed || !cap.available)
     throw new HttpError(409, {
       code: 'err.sandboxes.nameCannotRunSandboxesReason',

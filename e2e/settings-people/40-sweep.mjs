@@ -70,7 +70,7 @@ export default async function ({ api, check, open, core }) {
     ['de', 'Deutsch', 'Benutzer'],
     ['en', 'English', 'Users'],
   ]) {
-    await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+    await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
     await page.waitForTimeout(600);
     await page.getByRole('radio', { name }).click();
     await page.waitForTimeout(1200);

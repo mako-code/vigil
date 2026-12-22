@@ -108,6 +108,8 @@ The **Versions** tab on the build's page lists every version with its image size
 
 `registries` lists where each build is pushed: a registry's domain, the [registry account](/security/secrets#git-and-registry-accounts) to push with, and an organisation to push under instead of the account. A build can push to several.
 
+When an app [follows the build](./apps#one-image) (`redeploy_after_build`), each build redeploys it. If the app is still busy with the redeploy of an earlier build, it is deployed once more when that is done, at the build's latest version.
+
 ## Building
 
 **Build** (`RunBuild`) clones the source where the build runs, runs the **Before the build** command (`before_build`), builds (with `docker build`, or `docker buildx build` with **Build with buildx**, `use_buildx`) and pushes. **Cancel build** (`CancelBuild`) stops it.

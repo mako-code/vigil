@@ -60,6 +60,8 @@ export type StoredUser = Omit<
   scim_deleted?: number;
   /** made by a provisioning connection (never set on an account that existed before one took it over) */
   scim_created?: boolean;
+  /** a directory account: its name in the directory as it last signed in (its Vigil username may be another) */
+  ldap_username?: string;
   recents: Partial<Record<ResourceType, StoredRecent[]>>;
   recovery_codes?: string[];
   external_ids?: Record<string, string>;
@@ -244,6 +246,7 @@ export function rowToUser(r: UserRow): User {
     scim_name: _sn,
     scim_deleted: _sd,
     scim_created: _sc,
+    ldap_username: _lu,
     ...rest
   } = d;
   return {
@@ -457,7 +460,42 @@ const endsAt = (r: SessionRow) => Math.min(r.expires_at, r.created_at + sessionA
  */
 export const hasTwoStep = (u: Pick<User, 'totp_enabled' | 'passkeys'>, counts: TwoStepCounts = twoStepCounts()) => meetsTwoStep(u, counts);
 /** Where this person stands with the policy's two-step requirement (policy.ts). */
-const twoStepState = (u: User, now = Date.now()): TwoStepState => twoStepStateOf(u, hasTwoStep(u), groupIdsOf, now);
+function twoStepState(u: User, now = Date.now()): TwoStepState {
+  const st = twoStepStateOf(u, hasTwoStep(u), groupIdsOf, now);
+  if (!st.required) return st;
+  // (someone a blueprint or the shell brought in: noted the first time it is asked)
+  const from = twoStepFrom(u.id) ?? beginTwoStep(u.id);
+  return from ? twoStepStateOf(u, st.enrolled, groupIdsOf, now, undefined, from) : st;
+}
+
+/**
+ * When the policy's two-step requirement began for a person who came under it after it was set (they joined a group it
+ * names, or became an admin): their time to set it up is counted from then. One row in `kv` for each person it asks: 0
+ * for those it asked already when Core began to keep this, whose deadline stays what it was.
+ */
+export const twoStepFromKey = (user_id: string) => `two_step_from:${user_id}`;
+export const twoStepFrom = (user_id: string) => core.db.kvGet<number>(twoStepFromKey(user_id));
+/** set once Core has noted everyone the policy asked at the time */
+const TWO_STEP_FROM_KEPT = 'two_step_from_kept';
+function beginTwoStep(user_id: string): number {
+  const at = core.db.kvGet<boolean>(TWO_STEP_FROM_KEPT) ? Date.now() : 0;
+  core.db.kvSet(twoStepFromKey(user_id), at);
+  return at;
+}
+/**
+ * Notes whom the policy asks now: people it did not ask before from this moment, and those it asks no more not at all.
+ * Called at start and after whatever changes it: a policy saved, a group's members, an admin made.
+ */
+export function noteTwoStepCover() {
+  const off = securityPolicy().two_step.required === 'off';
+  for (const r of core.db.all<UserRow>("SELECT * FROM users WHERE json_extract(data, '$.service_user') IS NOT 1")) {
+    const noted = twoStepFrom(r.id) !== undefined;
+    const asked = !off && twoStepStateOf(rowToUser(r), true, groupIdsOf).required;
+    if (asked && !noted) beginTwoStep(r.id);
+    else if (!asked && noted) core.db.run('DELETE FROM kv WHERE key = ?', twoStepFromKey(r.id));
+  }
+  if (!core.db.kvGet<boolean>(TWO_STEP_FROM_KEPT)) core.db.kvSet(TWO_STEP_FROM_KEPT, true);
+}
 /**
  * Where this person stands with two-step sign-in, whole (shared `twoStepStatus`): what they have, what a sign-in asks
  * of them after the first step today, what the security policy asks, what is missing and by when. Every answer that

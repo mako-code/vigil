@@ -108,7 +108,12 @@ export interface AppInfo extends ResourceSaveInfo {
   update_available?: boolean;
   update_waits_for_window?: boolean;
   update_held?: string;
+  /** when the oldest update still open was first seen */
   first_seen_update?: number;
+  /** when each service's newer image was first seen, and which one it is (its digest, tag or version) */
+  update_seen?: Record<string, { at: number; what?: string }>;
+  /** the image (or version) each service was rolled back from: an auto update does not bring that one again */
+  rolled_back_from?: Record<string, string>;
   next_window_at?: number;
   services_with_update?: string[];
   digest_services?: string[];
@@ -124,6 +129,8 @@ export interface AppInfo extends ResourceSaveInfo {
   /** when what it runs was last changed (its config, or a file of it), and the change its last deploy ran (-1: another) */
   changed_at?: number;
   deployed_change?: number;
+  /** a digest of the settings its last deploy applied (kept since 1.1.4) */
+  deployed_settings?: string;
   deployed_commit?: string;
   deployed_commit_message?: string;
   deployed_files?: FileContents[];

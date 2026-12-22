@@ -43,6 +43,7 @@ import {
   sinkOut,
   sinkRow,
   sinkRows,
+  sinkStopped,
   testSink,
   type SinkConfig,
   type SinkRow,
@@ -109,6 +110,16 @@ export function auditRoutes() {
     return c.body(Readable.toWeb(createReadStream(file)) as ReadableStream);
   });
   return app;
+}
+
+/** The last moment a date can say (ECMA-262). */
+const LAST_MOMENT = 8.64e15;
+/** The time range of an export: from the beginning and until now unless said; one that is no range is refused before the run starts. */
+function exportRange(p: { from?: number; to?: number }): { from: number; to: number } {
+  const from = Number(p.from ?? 0);
+  const to = Number(p.to || Date.now());
+  if (!(from >= 0 && from <= to && to <= LAST_MOMENT)) throw new HttpError(400, { code: 'err.audit.thatIsNoTimeRange' });
+  return { from, to };
 }
 
 // ------------------------------------------------------------------ sinks
@@ -212,6 +223,7 @@ export function registerAudit() {
           ok: v.ok,
           checked: v.checked,
           anchors: v.anchors,
+          ...(v.cut ? { count: v.cut } : {}),
           ...(v.broken_at !== undefined ? { broken_at: v.broken_at, reason: v.reason ?? '' } : {}),
         },
       });
@@ -238,8 +250,7 @@ export function registerAudit() {
     'ExportAuditEvents',
     async (p: { from?: number; to?: number; format?: string }, ctx) => {
       const format = p.format === 'csv' ? 'csv' : 'jsonl';
-      const from = Number(p.from) || 0;
-      const to = Number(p.to) || Date.now();
+      const { from, to } = exportRange(p);
       ctx.update.stage('Export the audit log', `${new Date(from).toISOString()} to ${new Date(to).toISOString()} as ${format}`);
       const out = exportAuditText({ from, to, format });
       const dir = exportsDir();
@@ -269,7 +280,10 @@ export function registerAudit() {
     },
     {
       target: () => SYS,
-      check: (_p, ctx) => requireAuditRead(ctx.user),
+      check: (p: { from?: number; to?: number }, ctx) => {
+        requireAuditRead(ctx.user);
+        exportRange(p);
+      },
       summary:
         'Export the audit log of a time range with its anchors: format jsonl (default) or csv. The run names the file; GET /audit-export/<file> downloads it for a day.',
     },
@@ -382,6 +396,7 @@ export function registerAudit() {
       r.id,
     );
     resetSink(r.id);
+    if (!enabled) sinkStopped(r.id);
     const u = recordWrite(
       'UpdateAuditSink',
       SYS,
@@ -403,7 +418,7 @@ export function registerAudit() {
     const r = sinkRow(String(p.id ?? ''));
     if (!r) throw new HttpError(404, { code: 'err.audit.noSuchSink' });
     core.db.run('DELETE FROM audit_sinks WHERE id = ?', r.id);
-    resetSink(r.id);
+    sinkStopped(r.id);
     const u = recordWrite('DeleteAuditSink', SYS, ctx.user, `Removed the audit sink ${r.name}`);
     audit({ action: 'audit.sink.deleted', actor: ctx.user, target: sinkTarget(r), details: { sink: r.name, kind: r.kind }, run_id: u.id });
     return { ok: true };

@@ -64,7 +64,8 @@ export function agent(serverIdOrName: string): RpcPeer {
 function setConnected(server: Resource<'Server'>, c: Connection | null, err?: string) {
   const prev = conns.get(server.id);
   if (prev && prev !== c && !prev.peer.isClosed) {
-    prev.peer.close('Replaced by a newer connection');
+    // what the calls it still had are told: a run that ended with it says why
+    prev.peer.close(c ? 'Replaced by a newer connection' : (err ?? 'The agent disconnected'));
     prev.ws?.close();
   }
   if (c) {

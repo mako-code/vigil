@@ -585,6 +585,7 @@ export default {
   'apps.storeLiteral': "Wert in den App-Einstellungen",
   'apps.storeMixed': "Dieser Wert enthält einen Verweis. Entferne den Verweis oder schalte „In Secrets speichern“ aus, um den Ausdruck in den App-Einstellungen zu speichern.",
   'apps.storeNeedsValue': "Gib für jedes neue Secret einen Wert ein oder schalte „In Secrets speichern“ aus.",
+  'apps.storeOneLine': "Ein Deploy kann kein Secret mit mehreren Zeilen einsetzen. Lass den Wert hier in den App-Einstellungen oder speichere ihn Base64-kodiert in einer Zeile.",
   'apps.storeRef': "Verweis auf Secrets",
   'apps.storeWithRefs': "App-Einstellungen mit Verweisen",
   'apps.svcReleaseNotes': "Release Notes von {svc}",

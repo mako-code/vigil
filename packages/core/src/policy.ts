@@ -20,7 +20,7 @@ import { POLICY_BOUNDS, SIGN_UP_MODES, TWO_STEP_COUNTS, TWO_STEP_REQUIRED, clean
 import type { PolicyLimits, SecurityPolicy, SecurityPolicyRecord, TwoStepCounts, User } from '@vigil/shared';
 import { core } from './core.ts';
 import type { Db } from './db.ts';
-import { HttpError } from './users.ts';
+import { HttpError, noteTwoStepCover } from './users.ts';
 import { log } from './log.ts';
 
 const KV = 'security_policy';
@@ -107,12 +107,16 @@ export function cleanPolicy(
   let groups = Array.isArray(t.groups) ? [...new Set(t.groups.map((x) => String(x ?? '')).filter(Boolean))] : [];
   if (groups.length > POLICY_BOUNDS.groups) throw refuse('tooManyGroups', { max: POLICY_BOUNDS.groups });
   if (o.groupExists) {
-    groups = groups.map((g) => {
+    // a group the stored policy names already may be gone since (a blueprint, or Vigil 1.1.3 and older, deleted it): that
+    // refuses no save of something else. It leaves the policy with the next save while another group is still named;
+    // the last one stays named, so the requirement never turns into nobody without an admin choosing that
+    const known = groups.map((g) => {
       const id = o.groupExists!(g);
-      if (!id) throw refuse('noSuchGroup', { group: g });
-      return id;
+      if (!id && !base.two_step.groups.includes(g)) throw refuse('noSuchGroup', { group: g });
+      return { ref: g, id };
     });
-    groups = [...new Set(groups)];
+    const there = known.flatMap((g) => (g.id ? [g.id] : []));
+    groups = [...new Set(there.length ? there : known.map((g) => g.ref))];
   }
   if (required === 'groups' && !groups.length) throw refuse('nameAGroup');
 
@@ -195,15 +199,18 @@ function environmentPolicy(): SecurityPolicy {
 }
 
 // ------------------------------------------------------------------ the record
-let cached: { db: Db; record: SecurityPolicyRecord } | null = null;
+let cached: { db: Db; stored: string | undefined; record: SecurityPolicyRecord } | null = null;
 /** For a test that changes the environment under a running process. */
 export const forgetPolicyCache = () => void (cached = null);
 
 /** The policy in force now. */
 export function securityPolicy(): SecurityPolicyRecord {
-  if (cached && cached.db === core.db) return cached.record;
+  // the stored record is looked at each time, and read again only when it is another: the shell's way back in
+  // (reset-password --clear-admin-networks) writes it from a process of its own while Core runs
+  const text = core.db.get<{ value: string }>('SELECT value FROM kv WHERE key = ?', KV)?.value;
+  if (cached && cached.db === core.db && cached.stored === text) return cached.record;
   const env = environmentPolicy();
-  const stored = policyLocked() ? undefined : core.db.kvGet<Partial<SecurityPolicyRecord>>(KV);
+  const stored = policyLocked() || !text ? undefined : (JSON.parse(text) as Partial<SecurityPolicyRecord>);
   let policy = env;
   if (stored) {
     try {
@@ -222,7 +229,7 @@ export function securityPolicy(): SecurityPolicyRecord {
     updated_by: stored?.updated_by ?? '',
     two_step_since: stored?.two_step_since ?? 0,
   };
-  cached = { db: core.db, record };
+  cached = { db: core.db, stored: text, record };
   return record;
 }
 
@@ -282,6 +289,22 @@ export const twoStepWidened = (was: SecurityPolicy['two_step'], next: SecurityPo
 export const twoStepCounts = (policy: Pick<SecurityPolicy, 'two_step'> = securityPolicy()): TwoStepCounts =>
   policy.two_step.required === 'off' ? 'any' : (policy.two_step.counts ?? 'any');
 
+/** The ids of the groups a policy names: each by its id, or (as VIGIL_SECURITY_POLICY can only say it) by its name. */
+const namedGroups = (groups: string[]): string[] =>
+  core.db
+    .all<{ id: string }>(
+      'SELECT id FROM user_groups WHERE id IN (SELECT value FROM json_each(?)) OR name IN (SELECT value FROM json_each(?))',
+      JSON.stringify(groups),
+      JSON.stringify(groups),
+    )
+    .map((r) => r.id);
+/** Refuses to delete a group while the policy asks its members for two-step sign-in: gone, it would ask nobody, unsaid. */
+export function refuseWhilePolicyNames(g: { id: string; name: string }) {
+  const t = securityPolicy().two_step;
+  if (t.required === 'groups' && namedGroups(t.groups).includes(g.id))
+    throw new HttpError(409, { code: 'err.policy.theGroupIsNamed', params: { name: g.name } });
+}
+
 /** Save a checked policy. Returns the record and what changed. */
 export function storePolicy(next: SecurityPolicy, by: User): { record: SecurityPolicyRecord; changes: string[] } {
   if (policyLocked()) throw new HttpError(403, { code: 'err.policy.lockedByTheEnvironment' });
@@ -297,6 +320,8 @@ export function storePolicy(next: SecurityPolicy, by: User): { record: SecurityP
   };
   core.db.kvSet(KV, record);
   cached = null;
+  // whoever it asks from now on has the time the policy gives from now
+  noteTwoStepCover();
   return { record, changes };
 }
 
@@ -383,19 +408,21 @@ function twoStepCovers(
   if (t.required === 'everyone') return true;
   if (t.required === 'admins') return !!(u.admin || u.super_admin);
   const mine = groupIdsOf(u.id);
-  return t.groups.some((g) => mine.includes(g));
+  return namedGroups(t.groups).some((g) => mine.includes(g));
 }
 
+/** `from`: when the requirement began for this person, when that is later than the policy (users.ts `twoStepFrom`). */
 export function twoStepStateOf(
   u: Pick<User, 'id' | 'admin' | 'super_admin' | 'service_user' | 'created_at'>,
   enrolled: boolean,
   groupIdsOf: (user_id: string) => string[],
   now = Date.now(),
   policy = securityPolicy(),
+  from = 0,
 ): TwoStepState {
   const required = twoStepCovers(u, groupIdsOf, policy);
   if (!required) return { required: false, enrolled, deadline: 0, overdue: false };
-  const deadline = Math.max(u.created_at ?? 0, policy.two_step_since) + policy.two_step.grace_days * DAY;
+  const deadline = Math.max(u.created_at ?? 0, policy.two_step_since, from) + policy.two_step.grace_days * DAY;
   return { required, enrolled, deadline, overdue: !enrolled && now >= deadline };
 }
 
@@ -427,9 +454,15 @@ export function checkKeyExpiry(expires: number, now = Date.now()) {
   if (expires && k.max_days > 0 && expires > now + k.max_days * DAY + 60_000)
     throw new HttpError(400, { code: 'err.policy.keysExpireWithinNDays', params: { n: k.max_days } });
 }
-/** Whether a key's expiry is longer than the policy allows a new one (an older key is listed, never silently changed). */
-export function keyOverPolicy(k: { created_at: number; expires: number }): boolean {
-  const p = securityPolicy().api_keys;
+/**
+ * Whether a key lasts longer from now than the policy allows a new one to (an older key is listed, never silently
+ * changed). Counted from now as a new key's expiry is, so a key given the policy's longest life today is over it no more.
+ */
+export function keyOverPolicy(
+  k: { expires: number },
+  p: SecurityPolicy['api_keys'] = securityPolicy().api_keys,
+  now = Date.now(),
+): boolean {
   if (!k.expires) return p.require_expiry || p.max_days > 0;
-  return p.max_days > 0 && k.expires > k.created_at + p.max_days * DAY + 60_000;
+  return p.max_days > 0 && k.expires > now + p.max_days * DAY + 60_000;
 }

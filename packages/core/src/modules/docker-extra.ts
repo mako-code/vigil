@@ -88,7 +88,8 @@ export function portsOf(server: Resource<'Server'>, containers: ContainerListIte
     const by = new Map<string, PortRow>();
     for (const p of c.ports) {
       if (!p.public_port) continue;
-      const k = `${p.public_port}/${p.type}`;
+      // the same host port on two addresses can reach two of its ports: a row each
+      const k = `${p.public_port}/${p.type}/${p.private_port}`;
       const cur = by.get(k);
       if (cur) {
         if (!cur.host_ips.includes(p.ip ?? '')) cur.host_ips.push(p.ip ?? '');

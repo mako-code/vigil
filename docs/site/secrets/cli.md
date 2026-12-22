@@ -70,6 +70,12 @@ WEB_DOMAIN    same
 Set 2 values in staging under /shop? [y/N]
 ```
 
+Values are kept as they are written: `PIN: 0123` in a YAML file is `0123`, not `123`. A line of a `.env` file that is no `NAME=value` (a name cannot start with a digit or hold a space) is not imported, and `import` names those lines by number:
+
+```txt
+Not read, and not imported (no NAME=value): lines 5, 9
+```
+
 `--yes` does not ask. `--plain` imports plain values. An import is one change, so one `RevertSecretChange` undoes it.
 
 ## Share

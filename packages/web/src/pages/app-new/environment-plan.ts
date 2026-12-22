@@ -1,6 +1,7 @@
 /** The creation forms use the same plan for Review and Create. Display masking is never a storage decision. */
 import { hasSecretRef, replaceSecretRefs, secretRef } from '@vigil/shared';
 import type { KVPair } from '../../components/KeyValueEditor';
+import { readEnv, unquoted, withRows, writeEnv, type EnvReader } from '../../lib/env-text.ts';
 
 export function planEnvironment(app: string, pairs: KVPair[], existing: string[]) {
   const reserved = new Set(existing);
@@ -36,15 +37,19 @@ export async function saveEnvironment(
   plan: EnvironmentPlan,
   create: (key: string, name: string, value: string) => Promise<void>,
   saved: (id: string, reference: string) => void,
+  reader: EnvReader = 'compose',
 ) {
-  const lines: string[] = [];
+  const rows: { id: string; key: string; value: string }[] = [];
   for (const { pair, key, name } of plan) {
+    let value = pair.value;
     if (name) {
-      await create(key, name, pair.value);
-      const reference = secretRef(name);
-      saved(pair.id, reference);
-      lines.push(`${key}=${reference}`);
-    } else lines.push(`${key}=${pair.value}`);
+      // a secret holds the value itself, not the quotes round it in a file
+      await create(key, name, reader === 'compose' ? unquoted(value) : value);
+      value = secretRef(name);
+      saved(pair.id, value);
+    }
+    rows.push({ id: pair.id, key, value });
   }
-  return lines.join('\n');
+  // written as the deploy reads it: a value of several lines, say, in quotes
+  return writeEnv(withRows(readEnv('', reader, String), rows));
 }

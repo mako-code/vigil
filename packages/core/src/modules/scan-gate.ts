@@ -7,7 +7,10 @@
  * Manage on it may deploy it anyway, once (DeployApp { app, anyway: <the held-up run> }), which runs the blocked run
  * again with the scan's verdict set aside, recorded in both Activity.
  *
- * A roll back (to what ran before) is never held up. An image that cannot be scanned is held up like one that breaks
+ * A roll back someone asks for is a deploy like any other here; the one a failed deploy makes by itself is never held
+ * up (it puts back what ran a moment ago). What is scanned is what the deploy starts: Core works out its images first
+ * (apps.ts plannedImages), and the agent stops before it touches a container when one of them is another (built there,
+ * named by a file a command wrote, a tag that moved meanwhile): that one is scanned too, then the deploy goes on. An image that cannot be scanned is held up like one that breaks
  * the policy (the Scan stage says why). An auto update held up is not tried again for the same new image(s) under the
  * same policy for a day (the database moves, an ignored id may expire), so the poll does not scan it every minute.
  *
@@ -81,6 +84,8 @@ const anyway = new Map<string, { target: Target; by: string; blocked: string }>(
 interface GateImage {
   image: string;
   registry?: RegistryAuth;
+  /** made on the server: there is nothing to pull */
+  built?: boolean;
   /** an app's service it is for */
   service?: string;
 }
@@ -102,30 +107,42 @@ export function heldByScan(r: Resource<'App'>, updateKey: string): boolean {
   return !!h && h.key === `${updateKey}|${JSON.stringify(policyOf(r))}` && h.until > Date.now();
 }
 
+/** Whether the policy judges this run's images: not when it blocks nothing, reaches updates only, or was set aside once. */
+export function gateReaches(target: Target, kind: Gate['kind'], ctx: ExecuteContext): boolean {
+  const policy = policyOf(getResource(target.type, target.id) as Resource<'App'>);
+  if (policy.block_at === 'none' || (kind === 'deploy' && !policy.every_deploy)) return false;
+  return !allowedAnyway(target, ctx);
+}
+const allowedAnyway = (target: Target, ctx: ExecuteContext) => {
+  const a = ctx.parent ? anyway.get(ctx.parent) : undefined;
+  return a && a.target.type === target.type && a.target.id === target.id ? a : undefined;
+};
+
 /**
- * Scan what the run is about to pull and judge it. True: go on (nothing to judge, the policy does not reach this run,
- * the images pass, or Deploy anyway set the verdict aside). False: the run is held up (its run says why; the
- * caller returns without touching the running containers).
+ * Scan what the run is about to start and judge it. The images that passed, each with the id it had when it was scanned
+ * (none: nothing to judge, the policy does not reach this run, or Deploy anyway set the verdict aside): go on. False: the
+ * run is held up (its run says why; the caller returns without touching the running containers).
  */
-export async function scanGate(g: Gate, ctx: ExecuteContext): Promise<boolean> {
+export async function scanGate(g: Gate, ctx: ExecuteContext): Promise<Record<string, string> | false> {
   const r = getResource(g.target.type, g.target.id) as Resource<'App'>;
   const policy = policyOf(r);
-  if (policy.block_at === 'none') return true;
-  if (g.kind === 'deploy' && !policy.every_deploy) return true;
+  if (policy.block_at === 'none') return {};
+  if (g.kind === 'deploy' && !policy.every_deploy) return {};
   const images = [...new Map(g.images.filter((x) => x.image && !x.image.startsWith('-')).map((x) => [x.image, x])).values()];
-  if (!images.length) {
-    ctx.update.push(note('Scan', 'No image to scan before the deploy (its images are known once it has deployed).'));
-    return true;
-  }
-  const allowed = ctx.parent ? anyway.get(ctx.parent) : undefined;
-  if (allowed && allowed.target.type === g.target.type && allowed.target.id === g.target.id) {
+  const allowed = allowedAnyway(g.target, ctx);
+  if (allowed) {
     ctx.update.push(
       note('Scan', `Deployed anyway: ${allowed.by} allowed the run that was held up (${allowed.blocked}) once. The scan was not repeated.`),
     );
     noteOnUpdate(ctx.update, { scan_allowed: { by: allowed.by, blocked_update: allowed.blocked } });
-    return true;
+    return {};
+  }
+  if (!images.length) {
+    ctx.update.push(note('Scan', 'Its images are known once its files are on the server: they are scanned then, before anything starts.'));
+    return {};
   }
   const server = getResource('Server', g.server_id);
+  const passed: Record<string, string> = {};
   const results: {
     image: string;
     service?: string;
@@ -139,36 +156,39 @@ export async function scanGate(g: Gate, ctx: ExecuteContext): Promise<boolean> {
     if (ctx.signal.aborted) return false;
     // the new image onto the server (the running containers keep theirs); one already there is scanned as it is. An
     // update always pulls; any other deploy follows the server's pull policy (auto), as its deploy will
-    const mark = ctx.update.mark();
-    const pulled = await agent(server.id)
-      .call(
-        'docker.image.pull',
-        { image: x.image, registry: x.registry, auto: g.kind === 'deploy' },
-        { timeout: 0, signal: ctx.signal, onEvent: ctx.update.onStream },
-      )
-      .catch((e: Error) => ({
-        stage: 'Pull',
-        command: `docker pull ${x.image}`,
-        stdout: '',
-        stderr: e.message,
-        success: false,
-        start_ts: Date.now(),
-        end_ts: Date.now(),
-      }));
-    // a pull that fails is not the run's failure: the copy on the server (if any) is scanned, as the deploy would run it
-    ctx.update.settle(mark, [
-      pulled.success
-        ? { ...pulled, stage: 'Pull for the scan', command: `docker pull ${x.image}` }
-        : note(
-            'Pull for the scan',
-            `Could not pull ${x.image} (${(pulled.stderr || 'no reason given').trim().split('\n').pop()?.slice(0, 200)}); the copy on ${server.name}, if any, is scanned.`,
-          ),
-    ]);
+    if (!x.built) {
+      const mark = ctx.update.mark();
+      const pulled = await agent(server.id)
+        .call(
+          'docker.image.pull',
+          { image: x.image, registry: x.registry, auto: g.kind === 'deploy' },
+          { timeout: 0, signal: ctx.signal, onEvent: ctx.update.onStream },
+        )
+        .catch((e: Error) => ({
+          stage: 'Pull',
+          command: `docker pull ${x.image}`,
+          stdout: '',
+          stderr: e.message,
+          success: false,
+          start_ts: Date.now(),
+          end_ts: Date.now(),
+        }));
+      // a pull that fails is not the run's failure: the copy on the server (if any) is scanned, as the deploy would run it
+      ctx.update.settle(mark, [
+        pulled.success
+          ? { ...pulled, stage: 'Pull for the scan', command: `docker pull ${x.image}` }
+          : note(
+              'Pull for the scan',
+              `Could not pull ${x.image} (${(pulled.stderr || 'no reason given').trim().split('\n').pop()?.slice(0, 200)}); the copy on ${server.name}, if any, is scanned.`,
+            ),
+      ]);
+    }
     const k = await scanAndKeep(server, x.image, ctx, { wait: true });
     if (!k.ok) {
       results.push({ image: x.image, service: x.service, blocking: [], ignored: 0, expired: [], failed: true });
       continue;
     }
+    if (k.image_id) passed[x.image] = k.image_id;
     const v = judgeFindings(k.findings, policy);
     results.push({
       image: x.image,
@@ -193,7 +213,7 @@ export async function scanGate(g: Gate, ctx: ExecuteContext): Promise<boolean> {
     );
     resolveAlert(g.target, 'ImageUpdateBlocked', undefined, { data: { resolved_by: ctx.update.id } });
     if (r.info.scan_hold) updateInfo(g.target.type, g.target.id, { scan_hold: undefined });
-    return true;
+    return passed;
   }
   // held up: the words, the record, the alert
   const was = g.kind === 'update' ? 'the update was not applied' : 'the deploy did not run';
@@ -248,7 +268,7 @@ interface Blocked {
   images: { image: string; ids: string[] }[];
   rerun: { operation: string; params: Record<string, unknown> };
 }
-const RERUNS: Record<Target['type'], string[]> = { App: ['DeployApp'] };
+const RERUNS: Record<Target['type'], string[]> = { App: ['DeployApp', 'RollbackApp'] };
 
 /** the held-up run DeployApp `anyway` names, and whether it may run again (thrown: 404, 400, or 409 once it has) */
 export function heldRun(type: Target['type'], key: 'app', p: Record<string, unknown>) {

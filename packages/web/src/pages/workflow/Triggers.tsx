@@ -21,6 +21,7 @@ import { Columns, Section } from '../../components/page';
 import { BoolRow, FormSection, ReadOnlyFence, SaveBar, TextField, useDraft } from '../../components/ConfigForm';
 import { Countdown, WebhookRows } from '../../components/RunParts';
 import { eventWords, hookVerbs, META, zoneOf, type Ev, type Sched, type WorkflowConfig } from './model';
+import { unreadWords } from '../../components/NewFlow';
 import { fmt, lower, t } from '../../i18n';
 
 /** the kinds a deploy can be of (the executions that deploy one thing) */
@@ -76,7 +77,8 @@ function ScheduleRow({ s, set, remove }: { s: Sched; set: (patch: Partial<Sched>
   const text = s.schedule.trim();
   const preview = text ? nextRuns(s.format ?? 'English', text, zoneOf(s.timezone), 1) : null;
   const said =
-    preview?.error ?? (preview ? cronWords(preview.cron!) : s.format === 'Cron' ? t('workflow.cronLine') : t('workflow.englishLine'));
+    (preview && unreadWords(preview)) ??
+    (preview ? cronWords(preview.cron!) : s.format === 'Cron' ? t('workflow.cronLine') : t('workflow.englishLine'));
   return (
     <div className="grid gap-2 px-5 py-3 @[700px]:grid-cols-[auto_minmax(0,1fr)_minmax(10rem,14rem)_auto] @[700px]:items-start">
       <SegmentedControl

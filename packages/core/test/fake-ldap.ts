@@ -54,6 +54,11 @@ const norm = (dn: string) =>
     .toLowerCase()
     .replace(/\s*([,=+])\s*/g, '$1');
 const START_TLS = '1.3.6.1.4.1.1466.20037';
+// ldapts writes a presence filter right and reads one wrong (from the start of the message, not from where it is): only this server reads any
+PresenceFilter.prototype.parseFilter = function (reader) {
+  this.attribute = reader.buffer.subarray(reader.offset, reader.offset + reader.length).toString('utf8');
+  reader.offset += reader.length;
+};
 
 function vals(e: FakeEntry, attr: string): string[] {
   const k = Object.keys(e.attrs).find((x) => x.toLowerCase() === attr.toLowerCase());

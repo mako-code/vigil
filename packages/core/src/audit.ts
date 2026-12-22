@@ -66,6 +66,14 @@ const LIST_MAX = 100;
 const HIDDEN = '[hidden]';
 const allowed = new Set<string>(AUDIT_DETAIL_FIELDS);
 
+/**
+ * A text at most `max` long, never ending in half a character: a cut through an emoji leaves half of one, which SQLite
+ * keeps as U+FFFD, so what is read back is not what was hashed and the chain would no longer verify. A half that came
+ * in by itself is made U+FFFD here, before anything is hashed.
+ */
+export const cutText = (s: string, max: number): string =>
+  (s.length > max ? s.slice(0, max).replace(/[\ud800-\udbff]$/, '') : s).toWellFormed();
+
 /** A string that holds a secret value Core knows is not written (values of six characters or more). */
 function scrubber(): (s: string) => string {
   let values: string[] | null = null;
@@ -87,7 +95,7 @@ function cleanDetails(d: AuditDetails | undefined, scrub: (s: string) => string)
   const out: Record<string, string | number | boolean | string[]> = {};
   for (const [k, v] of Object.entries(d ?? {})) {
     if (!allowed.has(k) || v === undefined || v === null) continue;
-    if (typeof v === 'string') out[k] = scrub(v.slice(0, TEXT_MAX));
+    if (typeof v === 'string') out[k] = scrub(cutText(v, TEXT_MAX));
     else if (typeof v === 'number') {
       if (Number.isFinite(v)) out[k] = v;
     } else if (typeof v === 'boolean') out[k] = v;
@@ -95,7 +103,7 @@ function cleanDetails(d: AuditDetails | undefined, scrub: (s: string) => string)
       out[k] = v
         .filter((x): x is string => typeof x === 'string')
         .slice(0, LIST_MAX)
-        .map((x) => scrub(x.slice(0, NAME_MAX)));
+        .map((x) => scrub(cutText(x, NAME_MAX)));
   }
   return out as AuditDetails;
 }
@@ -197,9 +205,9 @@ function actorOf(a: AuditInput['actor']): { type: AuditActorType; id: string; na
 
 const reasonCode = (r: unknown): string => {
   if (!r) return '';
-  if (typeof r === 'string') return r.slice(0, 120);
+  if (typeof r === 'string') return cutText(r, 120);
   const code = (r as { code?: unknown }).code;
-  return typeof code === 'string' ? code.slice(0, 120) : '';
+  return typeof code === 'string' ? cutText(code, 120) : '';
 };
 
 /**
@@ -227,15 +235,15 @@ export function audit(i: AuditInput): AuditEvent | undefined {
         action: i.action,
         outcome: i.outcome ?? 'success',
         actor_type: actor.type,
-        actor_id: actor.id,
-        actor_name: scrub(actor.name.slice(0, NAME_MAX)),
-        credential: (i.credential ?? actor.credential ?? req?.credential ?? '').slice(0, 64),
-        ip: (i.ip ?? req?.ip ?? '').slice(0, 64),
-        user_agent: (i.user_agent ?? req?.user_agent ?? '').slice(0, UA_MAX),
+        actor_id: actor.id.toWellFormed(),
+        actor_name: scrub(cutText(actor.name, NAME_MAX)),
+        credential: cutText(i.credential ?? actor.credential ?? req?.credential ?? '', 64),
+        ip: cutText(i.ip ?? req?.ip ?? '', 64),
+        user_agent: cutText(i.user_agent ?? req?.user_agent ?? '', UA_MAX),
         via,
-        target_type: (i.target?.type ?? '').slice(0, 64),
-        target_id: (i.target?.id ?? '').slice(0, NAME_MAX),
-        target_name: scrub((i.target?.name ?? '').slice(0, NAME_MAX)),
+        target_type: cutText(i.target?.type ?? '', 64),
+        target_id: cutText(i.target?.id ?? '', NAME_MAX),
+        target_name: scrub(cutText(i.target?.name ?? '', NAME_MAX)),
         reason_code: reasonCode(i.reason),
         details: cleanDetails(i.details, scrub),
         run_id: i.run_id ?? null,
@@ -307,7 +315,7 @@ export function auditWrite(
     action: hint?.action ?? action,
     actor: operator,
     target: hint?.target ?? (target.type === 'System' ? undefined : { type: target.type, id: target.id, name: target_name }),
-    details: { operation, summary: summary.slice(0, 300), ...hint?.details },
+    details: { operation, summary: cutText(summary, 300), ...hint?.details },
     run_id,
   });
 }
@@ -590,6 +598,39 @@ export interface ChainVerdict {
   /** anchors checked against the chain, and how many of them an earlier Core key signed (they prove less) */
   anchors: number;
   anchors_other_key: number;
+  /**
+   * events Vigil 1.1.3 or older stored with half a character where a name was cut (`cutOnly`), and the first of them.
+   * Their hash proves nothing else in them changed, so they do not break the chain
+   */
+  cut?: number;
+  cut_at?: number[];
+}
+
+/** The columns a name, an id or a request's facts are kept in as plain text (the details are JSON, which keeps a half). */
+const TEXT_COLUMNS = ['actor_id', 'actor_name', 'credential', 'user_agent', 'target_id', 'target_name', 'reason_code'] as const;
+/** The halves an emoji's cut leaves most often first, then every other. */
+const HALVES = (() => {
+  const all = Array.from({ length: 0x800 }, (_, i) => 0xd800 + i);
+  const likely = [0xd83c, 0xd83d, 0xd83e];
+  return [...likely, ...all.filter((c) => !likely.includes(c))].map((c) => String.fromCharCode(c));
+})();
+/**
+ * Whether an event whose hash does not fit was stored by a Vigil that cut a name through a character (1.1.3 and older):
+ * the half was hashed, and SQLite kept U+FFFD in its place. There are 2048 halves: when the event with one of them put
+ * back has exactly the stored hash, that half is the only thing that differs from what was hashed. Anything else
+ * changed in the row fits no half, so this never passes a changed event.
+ */
+function cutOnly(e: Omit<AuditEvent, 'hash'>, hash: string): boolean {
+  const columns = TEXT_COLUMNS.filter((k) => e[k].includes('\ufffd'));
+  if (!columns.length) return false;
+  return HALVES.some((half) => {
+    const was = { ...e };
+    for (const k of columns) was[k] = e[k].replaceAll('\ufffd', half);
+    if (auditHash(was) === hash) return true;
+    // a name that held a U+FFFD of its own as well: only its end was cut
+    for (const k of columns) was[k] = e[k].replace(/\ufffd$/, half);
+    return auditHash(was) === hash;
+  });
 }
 
 /**
@@ -645,7 +686,11 @@ export function verifyAuditChain(o: { from_seq?: number; anchors?: unknown } = {
       if (e.prev_hash !== prev.hash) return broken(e.seq, 'link');
     }
     const { hash, ...rest } = e;
-    if (auditHash(rest) !== hash) return broken(e.seq, 'hash');
+    if (auditHash(rest) !== hash) {
+      if (!cutOnly(rest, hash)) return broken(e.seq, 'hash');
+      v.cut = (v.cut ?? 0) + 1;
+      if (v.cut <= 20) v.cut_at = [...(v.cut_at ?? []), e.seq];
+    }
     if (wanted.has(e.seq)) hashes.set(e.seq, hash);
     prev = { seq: e.seq, hash };
     v.checked++;

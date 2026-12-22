@@ -27,6 +27,7 @@ import type { DirectGrant, UserResult } from '../openapi-results.ts';
 import { read, write } from '../api.ts';
 import { ciUserId } from '../ci-trust.ts';
 import { bus } from '../bus.ts';
+import { revokeGrantsOf } from '../secrets-lock.ts';
 import { lastSignIn } from '../auth-extra.ts';
 import { core } from '../core.ts';
 import { json, newId } from '../db.ts';
@@ -49,6 +50,8 @@ import {
   revokeSessionsOf,
   rowToUser,
   storedData,
+  noteTwoStepCover,
+  twoStepFromKey,
   twoStepStatusOf,
   updateStored,
   type UserRow,
@@ -70,7 +73,8 @@ import {
   unbindRole,
   updateRole,
 } from '../roles.ts';
-import { deactivateUser, forgetUser, holdingsOf, mustStay, reactivateUser, transferHoldings } from '../lifecycle.ts';
+import { deactivateUser, forgetUser, holdingsOf, mustStay, reactivateUser, transferHoldings, withdrawAllOf } from '../lifecycle.ts';
+import { refuseWhilePolicyNames } from '../policy.ts';
 import { accountLockedUntil } from '../lockout.ts';
 import { passwordChosen } from '../bootstrap.ts';
 
@@ -119,6 +123,8 @@ function saveGroup(g: UserGroup) {
   const { id, name, ...data } = g;
   data.updated_at = Date.now();
   core.db.run('UPDATE user_groups SET name = ?, data = ? WHERE id = ?', name, JSON.stringify(data), id);
+  // who the security policy asks for two-step sign-in may have changed with the members: their time starts now
+  noteTwoStepCover();
   return { ...g, updated_at: data.updated_at };
 }
 const allGroups = () =>
@@ -376,23 +382,26 @@ export function registerUsersAdmin() {
         });
       }
       const gone = present(u);
-      revokeSessionsOf(u.id, { by: ctx.user, reason: 'deleted' });
       core.db.tx(() => {
+        // everything a deactivation ends goes with the account too, while it still has a name to say: their sessions,
+        // the invitations they sent, the requests they made that wait, the share links nobody opened, a break-glass window
+        revokeSessionsOf(u.id, { by: ctx.user, reason: 'deleted' });
+        withdrawAllOf(u, { by: ctx.user, how: 'deleted' });
         core.db.run('DELETE FROM users WHERE id = ?', u.id);
         core.db.run('DELETE FROM api_keys WHERE user_id = ?', u.id);
         forgetIdentitiesOf(u.id);
         core.db.run("DELETE FROM permissions WHERE user_type = 'User' AND user_id = ?", u.id);
-        core.db.run('DELETE FROM kv WHERE key IN (?, ?, ?)', `last_login:${u.id}`, `totp_step:${u.id}`, `totp_pending:${u.id}`);
-        // an invitation they sent makes no account once they are gone
         core.db.run(
-          'UPDATE invitations SET revoked_at = ?, revoked_by = ? WHERE created_by = ? AND accepted_at IS NULL AND revoked_at IS NULL',
-          Date.now(),
-          ctx.user.id,
-          u.id,
+          'DELETE FROM kv WHERE key IN (?, ?, ?, ?)',
+          `last_login:${u.id}`,
+          `totp_step:${u.id}`,
+          `totp_pending:${u.id}`,
+          twoStepFromKey(u.id),
         );
         forgetUser(u.id);
         for (const g of allGroups()) if (g.users.includes(u.id)) saveGroup({ ...g, users: g.users.filter((x) => x !== u.id) });
       });
+      revokeGrantsOf(u.id);
       bus.emit({ type: 'user_deactivated', user_id: u.id });
       noLongerWaiting(u.id);
       recordWrite(
@@ -417,6 +426,7 @@ export function registerUsersAdmin() {
     if (!u.enabled) throw new HttpError(400, { code: 'err.usersAdmin.usernameIsNotEnabledEnableThem', params: { username: u.username } });
     if (u.super_admin) throw new HttpError(403, { code: 'err.usersAdmin.superAdminsCannotBeChanged' });
     updateStored(u.id, (d) => (d.admin = !!p.admin));
+    noteTwoStepCover();
     recordWrite(
       'UpdateUserAdmin',
       SYS,
@@ -714,6 +724,7 @@ export function registerUsersAdmin() {
   write('DeleteUserGroup', (p: { user_group: string }, ctx) => {
     requireAdmin(ctx.user);
     const g = findGroup(p.user_group);
+    refuseWhilePolicyNames(g);
     core.db.tx(() => {
       core.db.run('DELETE FROM user_groups WHERE id = ?', g.id);
       core.db.run("DELETE FROM permissions WHERE user_type = 'UserGroup' AND user_id = ?", g.id);

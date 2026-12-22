@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawn, execFileSync } from 'node:child_process';
-import { createServer, type Server } from 'node:http';
+import { createServer, request, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -215,7 +215,10 @@ test('rollback goes to the last successful deploy before the current one that ra
   assert.equal(r.code, 0, r.err);
   assert.equal(json(r.out).status, 'success');
   assert.match(r.err, /Rolling .*rb back to the deploy of .* \(busybox:1\.37\)/);
-  assert.equal((await v.read<any[]>('ListAppServices', { app: d.id }))[0].container.image, 'busybox:1.37');
+  const [back] = await v.read<any[]>('ListAppServices', { app: d.id });
+  assert.equal(back.image, 'busybox:1.37');
+  // the very image, by its digest
+  assert.equal(back.container.image_id, dind('image', 'inspect', 'busybox:1.37', '--format', '{{.Id}}').trim());
   // --to a history id that is not there: refused
   const bad = await cli(['app', 'rollback', d.name, '--to', 'nope']);
   assert.equal(bad.code, 1);
@@ -474,5 +477,52 @@ test('the vigil/deploy Action: a GitHub Deployment, in progress then success or 
     assert.match(r.out, /::warning title=Vigil::No GitHub Deployment was made/);
   } finally {
     gh.close();
+  }
+});
+
+test('a wait goes on while Vigil is out of reach for a moment; a promotion hands on the images a redeploy still runs', async () => {
+  const app = await sleepy('blip', 'busybox:1.37');
+  // in front of Core: no sockets, and the first questions about the run go unanswered
+  let refused = 0;
+  const front = createServer((q, s) => {
+    if (q.url?.endsWith('/GetRun') && refused < 2) {
+      refused++;
+      return refused === 1 ? void q.socket.destroy() : void s.writeHead(502, { 'content-type': 'text/html' }).end('<h1>Bad gateway</h1>');
+    }
+    const to = request(`${v.url}${q.url}`, { method: q.method, headers: q.headers }, (r) => {
+      s.writeHead(r.statusCode ?? 500, r.headers);
+      r.pipe(s);
+    });
+    q.pipe(to);
+  });
+  await new Promise<void>((r) => front.listen(0, '127.0.0.1', r));
+  try {
+    const url = `http://127.0.0.1:${(front.address() as { port: number }).port}`;
+    const r = await cli(['app', 'deploy', app.name, '--output', 'json'], { VIGIL_URL: url });
+    assert.equal(r.code, 0, r.err);
+    assert.equal(json(r.out).status, 'success');
+    assert.equal(refused, 2);
+    assert.match(r.err, /Vigil does not answer/);
+  } finally {
+    front.close();
+  }
+
+  const compose = (image: string) => `services:\n  web:\n    image: ${image}\n    command: ["sleep", "3600"]\n    stop_grace_period: 0s\n`;
+  const make = (name: string, image: string) =>
+    v.write('CreateApp', { name: `${P}${name}`, config: { server_id: 'local', verify_s: 1, compose: compose(image) } });
+  const stg = await make('hand-stg', 'busybox:1.36');
+  const prod = await make('hand-prod', 'busybox:1.36');
+  assert.ok((await v.run('DeployApp', { app: stg.id, images: { web: 'busybox:1.37' } })).success);
+  assert.ok((await v.run('DeployApp', { app: stg.id })).success, 'deployed again by hand, with no image given');
+  const p = await cli(['app', 'promote', prod.name, '--from', stg.name]);
+  assert.equal(p.code, 0, p.err);
+  assert.match((await v.read('GetApp', { app: prod.id })).config.compose, /busybox:1\.37/);
+  // an image the app no longer runs is not handed on
+  await v.write('UpdateApp', { app: stg.id, config: { compose: compose('busybox:1.36') } });
+  assert.ok((await v.run('DeployApp', { app: stg.id })).success);
+  assert.equal((await v.read<any[]>('ListAppDeployHistory', { app: stg.id }))[0].images, undefined);
+  for (const a of [stg, prod, app]) {
+    await v.run('DestroyApp', { app: a.id });
+    await v.write('DeleteApp', { app: a.id });
   }
 });

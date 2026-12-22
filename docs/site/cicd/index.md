@@ -28,7 +28,7 @@ vigil app deploy api --image ghcr.io/acme/api@sha256:4f0c… --timeout 15m
 |---|---|
 | `0` | the deploy succeeded |
 | `1` | it failed (Verify caught a crash, a pull failed…), or Vigil refused it |
-| `2` | still running when `--timeout` ended (it carries on in Vigil), or held up by the [vulnerability policy](/security/scans#policies) until someone deploys it anyway; or the app is [protected](/security/approvals) and the deploy now waits for approval (the request's id is printed, and written to the step's outputs as `approval-request` with `status=waits_for_approval`) |
+| `2` | still running when the wait ended (it carries on in Vigil): `--timeout` was over, Vigil could not be reached for two minutes, or a job's own [credential](./ci-trust#the-credential) ended and could not be renewed; or held up by the [vulnerability policy](/security/scans#policies) until someone deploys it anyway; or the app is [protected](/security/approvals) and the deploy now waits for approval (the request's id is printed, and written to the step's outputs as `approval-request` with `status=waits_for_approval`) |
 
 `--output json` prints the result as one JSON object (the log goes to stderr), and `--no-wait` only starts the deploy and prints its id. Inside GitHub Actions the CLI also writes the step's outputs (`update-id`, `status`, `url`) and a job summary with the result, the duration and a link to the run in Vigil. The [CLI reference](/reference/cli#exit-status) has the whole list.
 
@@ -76,6 +76,8 @@ Vigil writes each image where the app's compose file names it:
 | `image: ghcr.io/acme/web:1.4` in an app written in the app | that line in its compose file, comments and all |
 | `image: ghcr.io/acme/web:${WEB_TAG}` | `WEB_TAG` in the app's environment (a tag only) |
 | `image: ${WEB_IMAGE}` | `WEB_IMAGE` in the app's environment (a digest too). Set it there first, to the image it runs now, so Vigil knows its repository |
+
+A variable may have a default (`${WEB_TAG:-main}`, `${WEB_IMAGE:-ghcr.io/acme/web:1.4}`): it counts while the environment does not set the variable.
 
 A compose file in a repository is never rewritten: write its images with a variable, as below, and Vigil sets the variable.
 

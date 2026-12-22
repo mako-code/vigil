@@ -40,7 +40,7 @@ import {
 import { groupIdsOf } from '../roles.ts';
 import { trustedProxies } from '../server.ts';
 import { recordWrite } from '../updates.ts';
-import { getUser, hasTwoStep, HttpError, rowToUser, sessionsOlderThan, type UserRow } from '../users.ts';
+import { getUser, hasTwoStep, HttpError, noteTwoStepCover, rowToUser, sessionsOlderThan, twoStepFrom, type UserRow } from '../users.ts';
 import { keyNetworks } from './key-params.ts';
 import { findUser } from './users-admin.ts';
 
@@ -89,7 +89,7 @@ function preview(next: SecurityPolicy, user: User, ip: string | undefined): Secu
   let key_at_sign_in = 0;
   let code_refused = 0;
   for (const u of people) {
-    const st = twoStepStateOf(u, hasTwoStep(u, twoStepCounts(after)), groupIdsOf, now, after);
+    const st = twoStepStateOf(u, hasTwoStep(u, twoStepCounts(after)), groupIdsOf, now, after, twoStepFrom(u.id));
     if (!st.required) continue;
     covered++;
     for (const c of TWO_STEP_COUNTS) if (hasTwoStep(u, c)) meets[c]++;
@@ -110,10 +110,7 @@ function preview(next: SecurityPolicy, user: User, ip: string | undefined): Secu
     });
   }
   const keys = liveKeys();
-  const over = (k: KeyRow) =>
-    !k.expires
-      ? next.api_keys.require_expiry || next.api_keys.max_days > 0
-      : next.api_keys.max_days > 0 && k.expires > k.created_at + next.api_keys.max_days * DAY + 60_000;
+  const over = (k: KeyRow) => keyOverPolicy(k, next.api_keys, now);
   const idle = (k: KeyRow) => next.api_keys.idle_days > 0 && (k.last_used_at ?? k.created_at) < now - next.api_keys.idle_days * DAY;
   // admins whose newest session comes from outside the admin networks: they would be no admin from there
   const admins_outside: SecurityPolicyPreview['networks']['admins_outside'] = [];
@@ -184,6 +181,8 @@ export function disableIdleKeys(now = Date.now()): number {
 }
 
 export function registerPolicy() {
+  // whom the policy asks at this start (the environment may have changed it), before anyone's deadline is read
+  noteTwoStepCover();
   read(
     'GetSecurityPolicy',
     (_p, ctx): SecurityPolicyView => {
@@ -257,7 +256,7 @@ export function registerPolicy() {
       if (!Number.isInteger(days) || days < 1 || days > 3650) throw new HttpError(400, { code: 'err.policy.sayHowManyDays' });
       const now = Date.now();
       const until = now + days * DAY;
-      const over = liveKeys().filter(keyOverPolicy);
+      const over = liveKeys().filter((k) => keyOverPolicy(k));
       for (const k of over) {
         core.db.run('UPDATE api_keys SET expires = ? WHERE key = ?', k.expires ? Math.min(k.expires, until) : until, k.key);
         audit({

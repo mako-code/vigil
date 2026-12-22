@@ -130,7 +130,7 @@ Stop Komodo's Periphery on the server once Vigil's agent runs there.
 | Stack, from git (or a linked Repo) | App from the same repository, branch and folder, with the same git account |
 | Deployment | App from an image (one service: ports, volumes, network, restart, command, labels); from a Komodo build, the Vigil build |
 | Build (and its builder) | Build on the builder's server; an AWS builder becomes an AWS build machine, without its machine image and boot script (give it an image that runs Vigil's agent) |
-| Repo | Workflow with one checkout step on its server (its environment as secrets in `/workflows/<workflow>`) |
+| Repo | Workflow with one checkout step on its server (its environment as secrets in `/workflows/<workflow>`). Its path is kept when it is a folder inside Komodo's own; a path elsewhere on the server is left out, as a checkout stays in the agent's folder |
 | Procedure | Workflow of call steps (a stage of several is a parallel group), schedules turned off |
 | Action | Workflow with one script step, **turned off**: Komodo's `komodo` client is not Vigil's `vigil` client, so port the script first. Its arguments become inputs |
 | Resource sync | Blueprint of the same repository and paths (skipped unless you choose it: its files are TOML); it neither manages nor deletes anything until you say so |
@@ -204,6 +204,11 @@ DB_PASSWORD=${{ secrets.DB_PASSWORD }}
 ```
 
 At each deploy Vigil writes the app's `.env` in the folder from these secrets, as Dockge did from its own.
+
+The values are the ones your containers have now. Vigil reads env files as compose does: quotes are taken off, ` #` starts a comment, a quoted value may span lines, and `${NAME}` is filled in from the lines above it. A stack's environment in Portainer, Arcane and Komodo is read the same way; the values of a standalone container are taken as they are. Two kinds of value are left out, and the preview names each:
+
+- **It cannot be told**: the line names a variable the files do not set, or compose does not read it. Set the value in Vigil.
+- **No line of an environment holds it**: a value with a line break, such as a certificate, or one with a single quote beside other special characters. Give it to the app as a file.
 
 ### 3. Hand over manually
 

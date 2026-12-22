@@ -33,6 +33,10 @@ type DeployResult struct {
 	Hash        string           `json:"hash,omitempty"`
 	Message     string           `json:"message,omitempty"`
 	RepoSecrets *scan.SecretScan `json:"repo_secrets,omitempty"`
+	// Unscanned: the deploy stopped before anything of the app was touched, for Core to scan these
+	Unscanned []ToRun `json:"unscanned,omitempty"`
+	// Checked says this agent takes Images and Check (an older one starts what the files name, unasked)
+	Checked bool `json:"checked,omitempty"`
 }
 
 func allOK(logs []proc.Log) bool {
@@ -108,14 +112,15 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 	s := spec
 	s.Dir = dir
 	var repoSecrets *scan.SecretScan
+	var unscanned []ToRun
 	fail := func() (DeployResult, error) {
-		return DeployResult{Logs: logs, Services: []Service{}, Hash: hash, Message: message, RepoSecrets: repoSecrets}, nil
+		return DeployResult{Logs: logs, Services: []Service{}, Hash: hash, Message: message, RepoSecrets: repoSecrets, Unscanned: unscanned, Checked: true}, nil
 	}
 	ctx := c.Ctx
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	if spec.Git != nil && spec.CheckoutDir != "" {
+	if spec.Git != nil && spec.CheckoutDir != "" && !spec.Prepared {
 		checkout, err := h.Guard.OwnedDir(spec.CheckoutDir)
 		if err != nil {
 			return DeployResult{}, err
@@ -138,8 +143,10 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return DeployResult{}, err
 	}
-	if err := WriteFiles(s.Dir, s.Write, &logs, c.Emit); err != nil {
-		return DeployResult{}, err
+	if !s.Prepared {
+		if err := WriteFiles(s.Dir, s.Write, &logs, c.Emit); err != nil {
+			return DeployResult{}, err
+		}
 	}
 	files := s.Files
 	if len(files) == 0 {
@@ -159,7 +166,7 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 		logs = append(logs, proc.Tell(c.Emit, proc.Note("Validate files", "Missing compose files: "+strings.Join(missing, ", "), false)))
 		return fail()
 	}
-	if s.PreDeploy != nil && strings.TrimSpace(s.PreDeploy.Command) != "" {
+	if s.PreDeploy != nil && !s.Prepared && strings.TrimSpace(s.PreDeploy.Command) != "" {
 		cwd := s.Dir
 		if s.PreDeploy.Cwd != "" {
 			if cwd, err = paths.Inside(s.Dir, s.PreDeploy.Cwd); err != nil {
@@ -173,9 +180,37 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 		}
 	}
 	err = WithRegistry(s.Registry, c, &logs, func(env map[string]string) error {
+		run := s.Spec
+		run.Files = files
+		if len(s.Images) > 0 {
+			o, ok := pinImages(ctx, s, files, env, &logs, c)
+			if !ok {
+				return nil
+			}
+			if o != "" {
+				defer os.Remove(filepath.Join(s.Dir, o))
+				run.Files = append(append([]string{}, files...), o)
+			}
+		}
+		// ready is whether everything this deploy is about to start may start; what is not scanned yet goes back to Core
+		ready := func() bool {
+			if s.Check == nil {
+				return true
+			}
+			list, err := toRun(ctx, s, run, env, c)
+			if err != nil {
+				logs = append(logs, proc.Tell(c.Emit, proc.Note("Images to run", err.Error(), false)))
+				return false
+			}
+			unscanned = s.Check.missing(ctx, s, list)
+			return len(unscanned) == 0
+		}
 		if s.Swarm {
+			if !ready() {
+				return nil
+			}
 			args := []string{"stack", "deploy", "--with-registry-auth", "--detach=true", "--prune"}
-			for _, f := range files {
+			for _, f := range run.Files {
 				args = append(args, "-c", f)
 			}
 			if s.Verify != nil && s.Verify.Rollback {
@@ -208,35 +243,51 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 			}
 			return nil
 		}
-		if s.DownFirst {
+		down := func() bool {
+			if !s.DownFirst {
+				return true
+			}
 			l := Run(s.Spec, []string{"down"}, "Destroy before deploy", c, env, nil)
 			logs = append(logs, l)
-			if !l.Success {
-				return nil
+			return l.Success
+		}
+		// with images to check it goes down only once they are: one that is held up keeps running
+		if s.Check == nil && !down() {
+			return nil
+		}
+		// what is pulled and built: not the services whose image is given (it is here already)
+		made := s.Spec
+		if len(run.Files) > len(files) {
+			var some bool
+			if made.Services, some = unpinned(s, run); !some {
+				s.AutoPull, s.RunBuild = false, false
 			}
 		}
-		if s.AutoPull {
+		if s.AutoPull && !s.Prepared {
 			policy := h.PullPolicy
 			if s.ForcePull {
 				policy = "always"
 			}
-			l := Pull(s.Spec, c, env, 1500*time.Millisecond, policy)
+			l := Pull(made, c, env, 1500*time.Millisecond, policy)
 			logs = append(logs, l)
 			if !l.Success {
 				return nil
 			}
 		}
-		if s.RunBuild {
-			l := Run(s.Spec, append([]string{"build"}, s.Services...), "Build images", c, env, s.BuildExtraArgs)
+		if s.RunBuild && !s.Prepared {
+			l := Run(made, append([]string{"build"}, made.Services...), "Build images", c, env, s.BuildExtraArgs)
 			logs = append(logs, l)
 			if !l.Success {
 				return nil
 			}
 		}
-		up := Run(s.Spec, append(append([]string{"up", "-d"}, s.ExtraArgs...), s.Services...), "Compose up", c, env, nil)
+		if s.Check != nil && (!ready() || !down()) {
+			return nil
+		}
+		up := Run(run, append(append([]string{"up", "-d"}, s.ExtraArgs...), s.Services...), "Compose up", c, env, nil)
 		logs = append(logs, up)
 		if up.Success && s.Verify != nil && s.Verify.Seconds > 0 {
-			logs = append(logs, verifyApp(ctx, s.Spec, *s.Verify, c, env))
+			logs = append(logs, verifyApp(ctx, run, *s.Verify, c, env))
 		}
 		return nil
 	})
@@ -246,7 +297,7 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 		}
 		return fail()
 	}
-	if !allOK(logs) {
+	if !allOK(logs) || len(unscanned) > 0 {
 		return fail()
 	}
 	if s.PostDeploy != nil && strings.TrimSpace(s.PostDeploy.Command) != "" {
@@ -268,7 +319,7 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 		}
 	}
 	conf := cfg.Config
-	return DeployResult{Logs: logs, Services: cfg.Services, Config: &conf, Hash: hash, Message: message, RepoSecrets: repoSecrets}, nil
+	return DeployResult{Logs: logs, Services: cfg.Services, Config: &conf, Hash: hash, Message: message, RepoSecrets: repoSecrets, Checked: true}, nil
 }
 
 func verifyApp(ctx context.Context, s Spec, v verify.Spec, c Ctx, env map[string]string) proc.Log {

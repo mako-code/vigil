@@ -35,7 +35,10 @@ export async function refreshSecretsStatus(): Promise<SecretsStatus | undefined>
   const st = await read('GetSecretsStatus').catch(() => undefined);
   const before = s.status();
   s.setStatus(st);
-  if (before && st && before.sees_secrets !== st.sees_secrets) s.setEpoch((n) => n + 1);
+  if (before && st && before.sees_secrets !== st.sees_secrets) {
+    s.setEpoch((n) => n + 1);
+    if (!st.sees_secrets) forgetSecrets();
+  }
   clearTimeout(expiry);
   if (st?.expires_at) expiry = setTimeout(() => void refreshSecretsStatus(), Math.max(st.expires_at - Date.now() + 250, 1000));
   return st;
@@ -72,15 +75,25 @@ export function cancelUnlock() {
   a?.done(false);
 }
 
+/**
+ * Counts up when what was revealed has to go from the page: the grant ended, or the session did. Apart from
+ * `secretsEpoch`, which has pages read their record again: under a sign-in that would take the draft with it.
+ */
+export const secretsHidden = signal(0);
+/** The session is over: nothing it was shown stays on the page under the sign-in. */
+export const forgetSecrets = () => secretsHidden.set((n) => n + 1);
+
 /** This session's grant ends now. */
 export async function lockSecrets() {
   await write('LockSecrets', {}).catch(() => undefined);
   await refreshSecretsStatus();
   s.setEpoch((n) => n + 1);
+  forgetSecrets();
 }
 
 /** After a set, change or reset (every grant ends on Core). */
 export async function secretsChanged() {
   await refreshSecretsStatus();
   s.setEpoch((n) => n + 1);
+  forgetSecrets();
 }

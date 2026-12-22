@@ -87,7 +87,7 @@ A server raises alerts for what it sees, each one a switch under **Alerts**:
 
 ### Restart unhealthy containers
 
-Turn on **Restart unhealthy containers** (`autoheal`, under **Housekeeping**) and Vigil restarts a container whose health check has said unhealthy for `autoheal_after_s` seconds (120 by default), at most `autoheal_max_per_hour` times an hour (3). Each restart is a `RestartContainer` run that says why, and the app's alert says what Vigil did. A container labelled `vigil.autoheal=false` is left alone.
+Turn on **Restart unhealthy containers** (`autoheal`, under **Housekeeping**) and Vigil restarts a container whose health check has said unhealthy for `autoheal_after_s` seconds (120 by default), at most `autoheal_max_per_hour` times an hour (3). Each restart is a `RestartContainer` run that says why, and the app's alert says what Vigil did. A container labelled `vigil.autoheal=false` is left alone, and so is the one Vigil itself runs in.
 
 ```yaml
 services:

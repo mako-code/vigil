@@ -670,3 +670,31 @@ test('the last day includes its boundary, distinct people and the latest access 
   );
   assert.deepEqual(Object.keys(changes[0]!).sort(), ['action', 'actor_id', 'actor_name', 'group', 'id', 'ts']);
 });
+
+test('a name cut through an emoji is stored as it is hashed; what 1.1.3 stored with half of one is told from a changed event', () => {
+  fresh();
+  for (const n of [198, 199, 200])
+    audit({ action: 'api_key.created', actor: null, target: { type: 'ApiKey', id: 'k', name: `${'n'.repeat(n)}🔑 and on` } });
+  audit({
+    action: 'api_key.created',
+    actor: null,
+    target: { type: 'ApiKey', id: 'k', name: 'half \ud83d' },
+    details: { key_name: 'half \ud83d' },
+  });
+  assert.deepEqual([verifyAuditChain().ok, verifyAuditChain().cut], [true, undefined]);
+  assert.equal(all()[1]!.target_name, 'n'.repeat(199), 'the half is left out');
+  // as 1.1.3 wrote one: hashed with the half, which SQLite keeps as U+FFFD
+  dropTriggers();
+  const last = all().at(-1)!;
+  const { hash: _h, ...rest } = last;
+  const was = { ...rest, target_name: `${'n'.repeat(199)}\ud83d` };
+  core.db.run('UPDATE audit_events SET target_name = ?, hash = ? WHERE seq = ?', was.target_name, auditHash(was), last.seq);
+  assert.ok(all().at(-1)!.target_name.endsWith('\ufffd'));
+  fill(2);
+  const v = verifyAuditChain();
+  assert.deepEqual([v.ok, v.checked, v.cut, v.cut_at], [true, 6, 1, [4]], 'said, and verified past it');
+  // the same row with anything else changed is a changed event
+  core.db.run("UPDATE audit_events SET outcome = 'denied' WHERE seq = 4");
+  const t = verifyAuditChain();
+  assert.deepEqual([t.ok, t.broken_at, t.reason], [false, 4, 'hash']);
+});

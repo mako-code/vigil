@@ -185,6 +185,25 @@ export interface AppDeploySpec extends ComposeSpec {
   force_pull?: boolean;
   /** after the clone, scan the checkout for secrets written out in it (the agent's pinned scanner) */
   scan_secrets?: boolean;
+  /**
+   * the images some services run in this deploy whatever the files name: a release put back exactly. `image` by digest,
+   * `id` as it is on that server, `was` as that release's files named it
+   */
+  images?: Record<string, { image?: string; id?: string; was?: string }>;
+  /**
+   * images Core scanned (each with the id it had then): with any other, the deploy stops before it touches a container
+   * and answers `unscanned`. `running`: what a service runs already needs no scan
+   */
+  image_check?: { scanned: Record<string, string>; running?: boolean };
+  /** a deploy that stopped for its scan goes on: its files are written, its images pulled and built */
+  prepared?: boolean;
+}
+/** An image a deploy is about to start; `built`: made on that server, so there is nothing to pull. */
+export interface ImageToRun {
+  service: string;
+  image: string;
+  id?: string;
+  built?: boolean;
 }
 /** A secret the scanner found written out in a repository: where and which kind. Never the value, nor the line's text. */
 export interface RepoSecretFinding {
@@ -474,9 +493,11 @@ export interface AgentMethods extends SandboxAgentMethods, VolumeAgentMethods {
   'docker.volume.remove': { p: { name: string; force?: boolean }; r: Log };
   'docker.volume.browse': {
     p: { name: string; path: string };
-    r: { entries: { name: string; dir: boolean; size: number; mtime: number }[] };
+    /** total: how many there are, when a folder has more than one answer holds (the first 20 000 are here) */
+    r: { entries: { name: string; dir: boolean; size: number; mtime: number }[]; total?: number };
   };
-  'docker.volume.read': { p: { name: string; path: string }; r: { contents: string; truncated: boolean } };
+  /** utf8: false when the file is not UTF-8 text (what is not is U+FFFD in `contents`; an agent before 1.1.4 does not say) */
+  'docker.volume.read': { p: { name: string; path: string }; r: { contents: string; truncated: boolean; utf8?: boolean } };
   'docker.prune': { p: { what: 'containers' | 'networks' | 'images' | 'volumes' | 'builders' | 'system'; all?: boolean }; r: Log };
   'docker.compose.projects': { p: Record<string, never>; r: ComposeProjectDetail[] };
   /** streams DockerEvent via evt until cancelled */
@@ -541,6 +562,9 @@ export interface AgentMethods extends SandboxAgentMethods, VolumeAgentMethods {
       hash?: string;
       message?: string;
       repo_secrets?: RepoSecretScan;
+      unscanned?: ImageToRun[];
+      /** the agent takes `images` and `image_check` (one from before 1.1.4 does not, and says nothing) */
+      checked?: boolean;
     };
   };
   'compose.run': {

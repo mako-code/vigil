@@ -16,6 +16,7 @@ import (
 
 	"github.com/mako-code/vigil/agent/internal/js"
 	"github.com/mako-code/vigil/agent/internal/protocol"
+	"github.com/mako-code/vigil/agent/internal/safe"
 )
 
 // Error is a call's failure as it travels: words and, when there is one, a code Core acts on.
@@ -43,6 +44,8 @@ type Call struct {
 	inputs   []func(json.RawMessage)
 	// input that came before the handler said what to do with it (it starts on its own goroutine)
 	early []json.RawMessage
+	// early is being handed to its first handler
+	catchingUp bool
 	// filter, when set, is applied to every event before it is sent (an agent's own secrets are hidden there)
 	filter func(any) any
 	emitMu sync.Mutex
@@ -96,21 +99,31 @@ func (c *Call) Emit(d any) error {
 }
 
 // OnInput registers what to do with input the caller sends while the call runs (called on the reading goroutine:
-// it must not block).
+// it must not block). What came before is handed over first, and what comes meanwhile waits behind it: a terminal's
+// keys stay in the order they were typed.
 func (c *Call) OnInput(cb func(json.RawMessage)) {
 	c.inputsMu.Lock()
+	defer c.inputsMu.Unlock()
 	c.inputs = append(c.inputs, cb)
-	early := c.early
-	c.early = nil
-	c.inputsMu.Unlock()
-	for _, d := range early {
-		cb(d)
+	if c.catchingUp {
+		return
 	}
+	c.catchingUp = true
+	for len(c.early) > 0 {
+		early := c.early
+		c.early = nil
+		c.inputsMu.Unlock()
+		for _, d := range early {
+			c.hand(cb, d)
+		}
+		c.inputsMu.Lock()
+	}
+	c.catchingUp = false
 }
 
 func (c *Call) input(d json.RawMessage) {
 	c.inputsMu.Lock()
-	if len(c.inputs) == 0 {
+	if len(c.inputs) == 0 || c.catchingUp {
 		if len(c.early) < maxEarly {
 			c.early = append(c.early, d)
 		}
@@ -120,8 +133,26 @@ func (c *Call) input(d json.RawMessage) {
 	cbs := append([]func(json.RawMessage){}, c.inputs...)
 	c.inputsMu.Unlock()
 	for _, cb := range cbs {
-		cb(d)
+		c.hand(cb, d)
 	}
+}
+
+// hand gives one input to its callback. It runs on the goroutine that reads the connection: a panic there ends this
+// call, as one in its handler does, never the agent.
+func (c *Call) hand(cb func(json.RawMessage), d json.RawMessage) {
+	if err := safe.Do(func() { cb(d) }); err != nil {
+		c.cancel(&inputFailed{err})
+	}
+}
+
+type inputFailed struct{ error }
+
+func failedIn(method string, err error) error {
+	var p *safe.Panic
+	if errors.As(err, &p) {
+		return fmt.Errorf("the agent failed in %s: %v", method, p.Value)
+	}
+	return err
 }
 
 // Handler answers one call: a result to send as JSON (nil is null) or an error.
@@ -341,7 +372,9 @@ func ownNumber(raw json.RawMessage) (int64, bool) {
 }
 
 // Receive takes one frame that arrived (already opened by the sealed channel).
-func (p *Peer) Receive(text []byte) {
+func (p *Peer) Receive(text []byte) { _ = safe.Do(func() { p.receive(text) }) }
+
+func (p *Peer) receive(text []byte) {
 	var f frame
 	if json.Unmarshal(text, &f) != nil || f == nil {
 		return
@@ -473,6 +506,10 @@ func (p *Peer) serve(c *Call) {
 	if errors.Is(context.Cause(ctx), errEventTooLarge) && err == nil {
 		err = &Error{Message: fmt.Sprintf("One event of %s was more than the %s that call may take: the call stopped", m, mib(protocol.EventMax)), Code: "too_large"}
 	}
+	var broke *inputFailed
+	if errors.As(context.Cause(ctx), &broke) {
+		err = failedIn(m, broke.error)
+	}
 	if err != nil {
 		var re *Error
 		body := errBody{Message: err.Error()}
@@ -498,12 +535,10 @@ func (p *Peer) serve(c *Call) {
 
 // run calls a handler; a panic in one is that call's failure, never the agent's end.
 func run(h Handler, c *Call) (r any, err error) {
-	defer func() {
-		if x := recover(); x != nil {
-			r, err = nil, fmt.Errorf("the agent failed in %s: %v", c.Method, x)
-		}
-	}()
-	return h(c)
+	if e := safe.Do(func() { r, err = h(c) }); e != nil {
+		return nil, failedIn(c.Method, e)
+	}
+	return r, err
 }
 
 // Close is the transport gone: every call this side made fails, every handler's context ends.

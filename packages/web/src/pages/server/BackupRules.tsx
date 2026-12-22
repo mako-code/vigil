@@ -23,9 +23,9 @@ import { FaultNotice } from '../../components/FaultNotice';
 import { useAsk } from '../../components/AskFirst';
 import { useWork } from '../../components/use-work';
 import { Why } from '../../components/why';
-import { ScheduleField, zoneOf } from '../../components/NewFlow';
+import { ScheduleField, unreadWords, zoneOf } from '../../components/NewFlow';
 import { Choice, keepWords, whereWords, SwitchLine } from '../volume/backups';
-import { locale, t } from '../../i18n';
+import { locale, t, tk } from '../../i18n';
 
 type Rule = Omit<VolumeBackupRule, 'id'> & { id?: string; next_run?: number; schedule_error?: string };
 type S3 = VolumeBackupSettings['s3'];
@@ -250,9 +250,12 @@ function RuleDialog(p: {
   }
   const set = <K extends keyof Rule>(k: K, v: Rule[K]) => setR((x) => ({ ...x, [k]: v }));
   const covers = ruleVolumes(r, p.names);
-  const problem =
-    ruleProblem(r as Partial<VolumeBackupRule>) ??
-    (r.schedule.trim() ? nextRuns(r.schedule_format, r.schedule.trim(), zoneOf(), 1).error : undefined);
+  const wrong = ruleProblem(r as Partial<VolumeBackupRule>);
+  const problem = wrong
+    ? tk(wrong.code, wrong.params)
+    : r.schedule.trim()
+      ? unreadWords(nextRuns(r.schedule_format, r.schedule.trim(), zoneOf(), 1))
+      : undefined;
   const save = async () => {
     setErr('');
     if (problem) return setErr(problem);

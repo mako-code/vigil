@@ -194,10 +194,18 @@ export async function secretsCommand(rest: string[], cli: SecretsCli): Promise<v
       const format =
         typeof flags.format === 'string' ? flags.format : /\.json$/i.test(file) ? 'json' : /\.ya?ml$/i.test(file) ? 'yaml' : 'dotenv';
       const params = { env, path, text, format, ...(flags.plain ? { is_secret: false } : {}), source: 'cli' };
-      const preview = await must<{ changes: { name: string; kind: string }[] }>('ImportSecrets', { ...params, dry_run: true });
+      const preview = await must<{ changes: { name: string; kind: string }[]; unread?: number[] }>('ImportSecrets', {
+        ...params,
+        dry_run: true,
+      });
       const todo = preview.changes.filter((c) => c.kind !== 'same');
       // names and what happens to each, never a value
       cli.table([['NAME', 'IN ' + env.toUpperCase()], ...preview.changes.map((c) => [c.name, c.kind])]);
+      // (by number: a line that cannot be read may hold part of a value)
+      if (preview.unread?.length)
+        process.stderr.write(
+          `Not read, and not imported (no NAME=value): line${preview.unread.length === 1 ? '' : 's'} ${preview.unread.join(', ')}\n`,
+        );
       if (!todo.length) return void console.log('Nothing to change.');
       if (!flags.yes) {
         if (!process.stdin.isTTY || file === '-') die('An import asks first: run it in a terminal, or pass --yes.');

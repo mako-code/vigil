@@ -76,3 +76,14 @@ for (const type of RESOURCE_TYPES) {
     assert.equal((await v.read<Record<string, number>>(`Count${plural}`)).total, before.total, `Delete${type}`);
   });
 }
+
+test('a list starts at offset without a limit too, and the one with configs is sorted as asked', async () => {
+  for (const n of ['b', 'c', 'a']) await v.write('CreateWorkflow', { name: `${P}page-${n}`, config: {} });
+  const query = { search: `${P}page-` };
+  const names = async (call: string, p: object) => (await v.read<any[]>(call, { query, ...p })).map((r) => r.name.slice(-1)).join('');
+  for (const call of ['ListWorkflows', 'ListWorkflowsWithConfig']) {
+    assert.equal(await names(call, { offset: 1 }), 'bc');
+    assert.equal(await names(call, { sort: 'name', sort_desc: true, limit: 2 }), 'cb');
+    assert.equal(await names(call, { sort: 'name', sort_desc: true, offset: 2 }), 'a');
+  }
+});

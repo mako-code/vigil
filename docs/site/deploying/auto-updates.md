@@ -20,8 +20,8 @@ Turn on **Update automatically** (`auto_update`) and Vigil deploys the newer ima
 |---|---|---|
 | Check for newer images | `check_updates` | look for newer images |
 | Update automatically | `auto_update` | deploy them |
-| Wait before updating | `auto_update_delay_minutes` | wait this many minutes after a newer image first appears (0: at once) |
-| Redeploy every service | `auto_update_scope: all` | an app redeploys all its services, not only the ones with a newer image (`changed`, the default, redeploys only those) |
+| Wait before updating | `auto_update_delay_minutes` | wait this many minutes after a newer image first appears (0: at once); each service waits from when its own newer image was found |
+| Redeploy every service | `auto_update_scope: all` | an app redeploys all its services, not only the ones with a newer image (`changed`, the default, redeploys only those). It starts once none of its newer images still waits, and leaves alone what **Never auto update** names |
 | Never auto update | `auto_update_except` | services an auto update leaves alone |
 | Update only during | `auto_update_windows` | the windows an auto update may deploy in (none: whenever a newer image is found); see [Update windows](#update-windows) |
 
@@ -34,6 +34,10 @@ config:
   auto_update_delay_minutes: 60     # let a bad release be pulled before we take it
   auto_update_except: [db]
 ```
+
+When a registry does not answer, or refuses the account, the app's service says why it could not be checked. An update found before stays, and so does its waiting time.
+
+When an update fails and is rolled back, or you roll it back yourself, Vigil does not bring that same image again by itself. It still shows as a newer image; the next one after it is deployed as usual, and **Deploy** brings this one whenever you want it.
 
 An auto update runs as whoever last saved the app, with what they may do now. With a [vulnerability policy](/security/scans#policies), its new image is scanned first, and an image that breaks the policy is held up while what runs keeps running.
 
@@ -88,6 +92,8 @@ The picked tag keeps your tag's shape: `1.25.3-alpine` follows to `1.25.4-alpine
 A newer tag shows as `1.9.0 → 1.10.0` beside the service, with a link to the image's release notes when its labels name its source. Auto update applies it where Vigil can write the tag: an image app's image, a compose file written in the app, or a variable in the app's environment that holds the tag (`WEB_TAG=1.9.0`, used as `${WEB_TAG}`). A tag written in a compose file in git or on the server is reported and alerted, never applied: change the file.
 
 ## Private registries {#private-registries}
+
+Vigil signs in with the app's registry account at that account's registry only. An image from another registry is asked for without it.
 
 Core reads tags itself, from public registries. A registry on your network is read when:
 

@@ -71,6 +71,7 @@ import { log } from '../log.ts';
 import { coded } from '../said.ts';
 import type { Coded } from '@vigil/shared/i18n/core';
 import type { StartedExecution } from '../api.ts';
+import { setQueueReporter, type CommitReport } from '../work-queue.ts';
 
 const KEY = 'github_app';
 /** Settings › GitHub App's "Check for new commits instead": on for everything that takes the app's pushes */
@@ -1010,13 +1011,11 @@ const KEEP_SEEN = 100_000;
 const STALE_PUSH_MS = 86_400_000;
 let seenSincePrune = 0;
 
-/** When GitHub made a push: repository.pushed_at (Unix seconds in a push event), else the head commit's time. */
+/** When GitHub was pushed to: repository.pushed_at (Unix seconds in a push event). A commit's own time says nothing of it. */
 function pushedAt(p: Record<string, unknown>): number | undefined {
   const at = (p.repository as { pushed_at?: unknown } | undefined)?.pushed_at;
   if (typeof at === 'number' && Number.isFinite(at)) return at * 1000;
   if (typeof at === 'string' && Number.isFinite(Date.parse(at))) return Date.parse(at);
-  const hc = (p.head_commit as { timestamp?: unknown } | null | undefined)?.timestamp;
-  if (typeof hc === 'string' && Number.isFinite(Date.parse(hc))) return Date.parse(hc);
   return undefined;
 }
 
@@ -1212,13 +1211,22 @@ export async function appPollRefs(
   return { repo: c.repo, installation: c.installation, heads, tags, releases };
 }
 
-/** A run a check started as the app's push: its commit marked as a delivery's would be (pending, then how it went). */
-export function reportPolledRun(installation: number, repo: string, sha: string, r: Hookable, slug: Slug, run: StartedExecution) {
-  if (!/^[0-9a-f]{40}$/.test(sha) || !VERB[slug]) return;
+/**
+ * The commit of a push the app ran marked with how it goes: pending while it waits for the resource to be free
+ * (work-queue.ts says when it starts) and while it runs, then how it went.
+ */
+export function reportRun(c: CommitReport, r: Hookable, slug: Slug, out: { started?: StartedExecution; waits?: boolean }) {
+  if (!/^[0-9a-f]{40}$/.test(c.sha) || !VERB[slug]) return;
+  const { installation, repo, sha } = c;
   const [working, done, failed] = VERB[slug];
-  void reportStatus(installation, repo, sha, r, slug, 'pending', run.update.id, `${working} ${r.name}`);
-  void run.done.then((u) =>
-    reportStatus(
+  if (out.waits) return void reportStatus(installation, repo, sha, r, slug, 'pending', '', `${r.name} is busy: this runs next`);
+  const run = out.started;
+  if (!run) return;
+  // one after the other: GitHub keeps the status it got last
+  const first = reportStatus(installation, repo, sha, r, slug, 'pending', run.update.id, `${working} ${r.name}`);
+  void run.done.then(async (u) => {
+    await first;
+    await reportStatus(
       installation,
       repo,
       sha,
@@ -1227,8 +1235,17 @@ export function reportPolledRun(installation: number, repo: string, sha: string,
       u.success ? 'success' : 'failure',
       u.id,
       u.success ? `${done} ${r.name}` : `${failed}: ${r.name}`,
-    ),
-  );
+    );
+  });
+}
+/** Work that waited: its commits marked with its run, or with an error when it never started. */
+function reportQueued(target: { type: string; id: string }, reports: CommitReport[], run: StartedExecution | undefined) {
+  const kind = KINDS.find(([, type]) => type === target.type);
+  const r = kind && (findResource(kind[1], target.id) as Hookable | undefined);
+  if (!r) return;
+  for (const c of reports)
+    if (run) reportRun(c, r, kind[0], { started: run });
+    else void reportStatus(c.installation, c.repo, c.sha, r, kind[0], 'error', '', `${r.name} did not start`);
 }
 
 /** A commit marked with how its run went (Statuses: write), when the installation granted it. Never throws. */
@@ -1254,7 +1271,7 @@ async function reportStatus(
       auth: token,
       body: {
         state,
-        target_url: `${publicUrl()}/activity/${run_id}`,
+        target_url: run_id ? `${publicUrl()}/activity/${run_id}` : `${publicUrl()}/activity`,
         description: description.slice(0, 140),
         context: `vigil/${slug}/${r.name}`.slice(0, 100),
       },
@@ -1296,7 +1313,8 @@ function routeEvent(
       triggered.push({ ...t, ignored: unsaved.reason, say: unsaved.say });
       continue;
     }
-    const out = runHook(slug, r, action, ev, p, { parent: 'github-app' });
+    const report = sha && installation ? { installation, repo, sha } : undefined;
+    const out = runHook(slug, r, action, ev, p, { parent: 'github-app', ...(report ? { report } : {}) });
     if (out.body.ignored) {
       t.ignored = out.body.reason;
       if (out.say) t.say = out.say;
@@ -1307,23 +1325,7 @@ function routeEvent(
       t.queued = out.body.queued;
     }
     triggered.push(t);
-    const run = out.started;
-    if (run && sha && installation) {
-      const [working, done, failed] = VERB[slug];
-      void reportStatus(installation, repo, sha, r, slug, 'pending', run.update.id, `${working} ${r.name}`);
-      void run.done.then((u) =>
-        reportStatus(
-          installation,
-          repo,
-          sha,
-          r,
-          slug,
-          u.success ? 'success' : 'failure',
-          u.id,
-          u.success ? `${done} ${r.name}` : `${failed}: ${r.name}`,
-        ),
-      );
-    }
+    if (report) reportRun(report, r, slug, out);
   }
   const ran = triggered.filter((t) => t.operation);
   const outcome = !triggered.length
@@ -1639,6 +1641,7 @@ export function registerGithubApp() {
   setGithubAppCover(coverFor);
   setGithubAppReceiver(receive);
   setGithubAppPushCheck(appTakesPushes);
+  setQueueReporter(reportQueued);
   addLogScrubber(scrubTokens);
   // every call, app or not: a github_app key someone wrote is dropped even when there is no app
   RpcPeer.prepare = (_m, p, peer) => {

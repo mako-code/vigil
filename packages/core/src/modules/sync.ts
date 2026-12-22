@@ -10,7 +10,7 @@
  * what `vigil plan` and the blueprint-plan GitHub Action ask).
  */
 import { trimTrailing } from '@vigil/shared/trim';
-import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve as resolvePath } from 'node:path';
 import { isMap, isScalar, isSeq, type Document, type Pair } from 'yaml';
 import type { FileContents, Log, Resource, BlueprintInfo, ResourceTarget, ResourceType, SyncDiff, User } from '@vigil/shared';
@@ -18,6 +18,7 @@ import {
   CONFIG_SCHEMAS,
   EXECUTIONS,
   type ExecutionMeta,
+  inferAppSource,
   matchesPattern,
   RESOURCE_META,
   RESOURCE_TYPES,
@@ -33,12 +34,13 @@ import {
   withoutDefaults,
   documentsOf,
   identityOf,
-  editYamlDocument,
+  editYamlDocuments,
   fileFor,
   isSyncFile,
   parseYamlDocs,
   problemText,
   readSyncFiles,
+  referencesOf,
   removeYamlDocument,
   WRITTEN_NAME,
   yamlDocument,
@@ -53,6 +55,7 @@ import { bus } from '../bus.ts';
 import { core } from '../core.ts';
 import { json, newId } from '../db.ts';
 import { can, canSecret, isAdmin, require_, requireAdmin } from '../permissions.ts';
+import { refuseWhilePolicyNames } from '../policy.ts';
 import {
   allResources,
   createResource,
@@ -98,8 +101,8 @@ const MASK = '********';
 /** the name a blueprint's text written in the app goes by in problems and plans */
 const UI_FILE = 'vigil.yaml';
 
-/** Apply order: what others point at comes first. Deletes go the other way. */
-const ORDER: ResourceType[] = ['Server', 'Swarm', 'Build', 'App', 'Sandbox', 'NotificationChannel', 'Workflow', 'Blueprint'];
+/** Apply order: what others point at comes first (a channel may be for any of them). Deletes go the other way. */
+const ORDER: ResourceType[] = ['Server', 'Swarm', 'Build', 'App', 'Sandbox', 'Workflow', 'Blueprint', 'NotificationChannel'];
 
 const clone = <T>(v: T): T => (v === undefined ? v : JSON.parse(JSON.stringify(v)));
 const nameOf = (type: ResourceType, idOrName: string) =>
@@ -131,12 +134,17 @@ function idsToNames(type: ResourceType, config: unknown): Obj {
       if (typeof x.repo === 'string' && typeof x.server === 'string') return void (x.server = nameOf('Server', x.server));
       const meta = META[String(x.call ?? '')];
       const params = x.params as Obj | undefined;
-      if (!meta || meta.target === 'System' || !meta.key || !isObj(params) || (typeof x.targets === 'string' && x.targets.trim())) return;
+      if (!meta || meta.target === 'System' || !meta.key || !isObj(params)) return;
+      const { target } = meta;
+      const several = params[`${meta.key}s`];
+      if (Array.isArray(several)) params[`${meta.key}s`] = several.map((v) => (typeof v === 'string' ? nameOf(target, v) : v));
+      if (typeof x.targets === 'string' && x.targets.trim()) return;
       const v = params[meta.key];
       if (typeof v === 'string') params[meta.key] = nameOf(meta.target, v);
     };
     for (const x of (c.steps as Obj[]) ?? []) if (isObj(x)) step(x);
   }
+  if (type === 'Blueprint' && Array.isArray(c.only_tags)) c.only_tags = tagNames(c.only_tags.map(String));
   if (type === 'NotificationChannel') {
     for (const k of ['resources', 'skip_resources']) {
       if (Array.isArray(c[k]))
@@ -196,6 +204,8 @@ function wordsOf(type: ResourceType, c: Obj): Obj {
       delete out.source;
     }
   }
+  // written in Vigil with a repository or a folder kept beside: said, or a file without it reads as an app of those
+  if (type === 'App' && out.source === undefined && typeof out.image !== 'string' && inferAppSource(out) !== 'vigil') out.source = 'vigil';
   // a step's `kind` is left out where its keys say it (a file reads it back the same: sync-format prepConfig)
   if (type === 'Workflow' && Array.isArray(out.steps)) {
     const plain = (x: unknown): unknown => {
@@ -246,6 +256,8 @@ interface Decl {
   after: string[];
   /** names-space, full */
   config: Obj;
+  /** its file names no `source`: the one in `config` is read off what it declares */
+  source_inferred?: true;
   /** where a file declares it */
   file?: string;
   line?: number;
@@ -676,7 +688,8 @@ function readDeclared(files: FileContents[], o: { walked?: Set<string>; unknownK
   for (const x of r.resources) {
     let config: Obj;
     try {
-      config = normalizeConfig(x.kind, x.config);
+      // back in names: normalising a type may have looked its references up (a swarm's servers)
+      config = idsToNames(x.kind, normalizeConfig(x.kind, x.config));
     } catch (e) {
       d.problems.push({
         level: 'error',
@@ -698,6 +711,7 @@ function readDeclared(files: FileContents[], o: { walked?: Set<string>; unknownK
       deploy: x.deploy,
       after: x.after,
       config,
+      ...(x.source_inferred ? { source_inferred: true as const } : {}),
       file: x.file,
       line: x.line,
     });
@@ -767,23 +781,41 @@ interface Plan {
   unmanaged: { resources?: number; secrets?: number; user_groups?: number };
 }
 
-/** A short unified diff of two texts (2 lines of context). */
-function unifiedDiff(a: string, b: string, aLabel = 'current', bLabel = 'proposed'): string {
+/** past this many pairs of lines, what changed is not matched line by line (memory and time grow with their product) */
+const DIFF_CELLS = 4_000_000;
+/** of a change that large, this many lines of each side are shown */
+const DIFF_SHOWN = 200;
+/** A short unified diff of two texts (2 lines of context). A very large change is cut, and says by how much. */
+export function unifiedDiff(a: string, b: string, aLabel = 'current', bLabel = 'proposed'): string {
   const x = a.split('\n');
   const y = b.split('\n');
-  const n = x.length;
-  const m = y.length;
-  const lcs: number[][] = Array.from({ length: n + 1 }, () => new Array<number>(m + 1).fill(0));
-  for (let i = n - 1; i >= 0; i--)
-    for (let j = m - 1; j >= 0; j--) lcs[i][j] = x[i] === y[j] ? lcs[i + 1][j + 1] + 1 : Math.max(lcs[i + 1][j], lcs[i][j + 1]);
-  const ops: { t: ' ' | '-' | '+'; s: string }[] = [];
-  let i = 0;
-  let j = 0;
-  while (i < n || j < m) {
-    if (i < n && j < m && x[i] === y[j]) (ops.push({ t: ' ', s: x[i++] }), j++);
-    else if (i < n && (j >= m || lcs[i + 1][j] >= lcs[i][j + 1])) ops.push({ t: '-', s: x[i++] });
-    else ops.push({ t: '+', s: y[j++] });
+  // what both begin and end with is not compared again
+  let head = 0;
+  while (head < x.length && head < y.length && x[head] === y[head]) head++;
+  let tail = 0;
+  while (tail < x.length - head && tail < y.length - head && x[x.length - 1 - tail] === y[y.length - 1 - tail]) tail++;
+  const n = x.length - head - tail;
+  const m = y.length - head - tail;
+  const ops: { t: ' ' | '-' | '+' | '@'; s: string }[] = x.slice(Math.max(0, head - 2), head).map((s) => ({ t: ' ', s }));
+  if (n * m > DIFF_CELLS) {
+    for (const s of x.slice(head, head + Math.min(n, DIFF_SHOWN))) ops.push({ t: '-', s });
+    for (const s of y.slice(head, head + Math.min(m, DIFF_SHOWN))) ops.push({ t: '+', s });
+    const more = [n - DIFF_SHOWN, m - DIFF_SHOWN].map((k) => Math.max(0, k));
+    ops.push({ t: '@', s: `@@ cut here: ${more[0]} more lines removed, ${more[1]} more lines added` });
+  } else {
+    const lcs = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+    for (let i = n - 1; i >= 0; i--)
+      for (let j = m - 1; j >= 0; j--)
+        lcs[i]![j] = x[head + i] === y[head + j] ? lcs[i + 1]![j + 1]! + 1 : Math.max(lcs[i + 1]![j]!, lcs[i]![j + 1]!);
+    let i = 0;
+    let j = 0;
+    while (i < n || j < m) {
+      if (i < n && j < m && x[head + i] === y[head + j]) (ops.push({ t: ' ', s: x[head + i++]! }), j++);
+      else if (i < n && (j >= m || lcs[i + 1]![j]! >= lcs[i]![j + 1]!)) ops.push({ t: '-', s: x[head + i++]! });
+      else ops.push({ t: '+', s: y[head + j++]! });
+    }
   }
+  for (const s of x.slice(x.length - tail, x.length - tail + 2)) ops.push({ t: ' ', s });
   const keep = new Set<number>();
   ops.forEach((o, k) => {
     if (o.t !== ' ') for (let d = -2; d <= 2; d++) keep.add(k + d);
@@ -793,10 +825,25 @@ function unifiedDiff(a: string, b: string, aLabel = 'current', bLabel = 'propose
   ops.forEach((o, k) => {
     if (!keep.has(k)) return;
     if (last >= 0 && k > last + 1) out.push('@@');
-    out.push(`${o.t}${o.s}`);
+    out.push(o.t === '@' ? o.s : `${o.t}${o.s}`);
     last = k;
   });
   return out.join('\n');
+}
+
+/** What an app of each source is deployed from, as its config holds it. */
+const DEPLOYS_FROM: Record<string, (c: Obj) => unknown> = {
+  vigil: (c) => String(c.compose ?? '').trim(),
+  git: (c) => c.repo,
+  host: (c) => c.directory,
+  image: (c) => (c.service as Obj | undefined)?.image || (c.service as Obj | undefined)?.build_id,
+};
+/** A channel's endpoint as a file says it, each ******** the value Vigil holds (of the same kind of endpoint): for comparing. */
+function endpointToCompare(declared: unknown, stored: unknown): unknown {
+  const d = declared as { type?: string; params?: Obj } | undefined;
+  const s = stored as { type?: string; params?: Obj } | undefined;
+  if (!d?.params || !s?.params || d.type !== s.type) return declared;
+  return { ...d, params: Object.fromEntries(Object.entries(d.params).map(([k, v]) => [k, v === MASK ? s.params![k] : v])) };
 }
 
 const tagMatch = (tagNamesOf: string[], match: string[]) => match.every((t) => tagNamesOf.includes(t));
@@ -920,10 +967,37 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
           const { script_steps: _never, ...rest } = d.config;
           d = { ...d, config: rest };
         }
+        // no `source` in its file: a saved app keeps the one it has, and a file with nothing for that one is told to say it
+        if (cur && d.source_inferred) {
+          const saved = String((cur.config as Obj).source);
+          if (saved !== d.config.source && !DEPLOYS_FROM[saved]?.(d.config))
+            plan.problems.push({
+              level: 'warning',
+              ...where(d),
+              code: 'err.sync.sourceKept',
+              params: { name: d.name, saved, declared: String(d.config.source) },
+            });
+          d = { ...d, config: { ...d.config, source: saved } };
+        }
         // a webhook secret written as ******** is the stored one (none yet: none); an endpoint's masked
-        // fields are kept by updateConfig itself
+        // fields are kept by updateConfig itself, and none are there to keep for a new channel
         if (d.config.webhook_secret === MASK)
           d = { ...d, config: { ...d.config, webhook_secret: cur ? ((cur.config as Obj).webhook_secret ?? '') : '' } };
+        if (!cur && type === 'NotificationChannel') {
+          const ep = d.config.endpoint as { params?: Obj } | undefined;
+          const params = Object.fromEntries(Object.entries(ep?.params ?? {}).map(([k, v]) => [k, v === MASK ? '' : v]));
+          d = { ...d, config: { ...d.config, endpoint: { ...ep, params } } };
+        }
+        const later = referencesOf(type, d.config).filter((r) => r.later);
+        const sayLater = () => {
+          if (later.length)
+            plan.problems.push({
+              level: 'warning',
+              ...where(d),
+              code: 'err.sync.decidedAsItRuns',
+              params: { name: d.name, refs: [...new Set(later.map((r) => r.name))].slice(0, 5).join(', ') },
+            });
+        };
         if (!cur) {
           if (scripted) {
             noScripts();
@@ -934,13 +1008,22 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
             continue;
           }
           plan.ops.push({ kind: 'Create', decl: d });
+          sayLater();
           const proposed = declToYamlMasked(d);
           plan.resource_changes.push({ target: { type, id: '' }, name: d.name, kind: 'Create', log: proposed, proposed, ...where(d) });
           continue;
         }
         if (cur.id === sync.id) continue;
         const now_ = declOf(cur, { secrets: true });
-        const keys = Object.keys({ ...d.config, ...now_.config }).filter((k) => canon(d.config[k]) !== canon(now_.config[k]));
+        const said =
+          type === 'NotificationChannel' ? { ...d.config, endpoint: endpointToCompare(d.config.endpoint, now_.config.endpoint) } : d.config;
+        // a channel Vigil 1.1.3 made before what it is for holds that name where an id belongs: written again
+        const ids = type === 'NotificationChannel' ? namesToIds(type, now_.config) : undefined;
+        const keys = Object.keys({ ...said, ...now_.config }).filter(
+          (k) =>
+            canon(said[k]) !== canon(now_.config[k]) ||
+            (!!ids && (k === 'resources' || k === 'skip_resources') && canon(ids[k]) !== canon((cur.config as Obj)[k])),
+        );
         const description = d.description !== now_.description;
         const template = d.template !== now_.template;
         const tags = canon([...d.tags].sort()) !== canon([...now_.tags].sort());
@@ -955,6 +1038,7 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
           continue;
         }
         plan.ops.push({ kind: 'Update', id: cur.id, decl: d, keys, description, tags, template });
+        if (keys.length) sayLater();
         const current = declToYamlMasked(now_);
         const proposed = declToYamlMasked(d);
         const changes = [
@@ -1216,7 +1300,17 @@ function sourceKind(c: { files_on_host?: unknown; repo?: unknown }): 'ui' | 'hos
   return c.files_on_host ? 'host' : c.repo ? 'git' : 'ui';
 }
 const hostBase = (sync: Resource<'Blueprint'>) => join(core.config.data_dir, 'blueprints', slugify(sync.name));
-const agentDir = (sync: Resource<'Blueprint'>) => `blueprints/${slugify(sync.name)}`;
+/** Its checkout on Core's host: by its name, and by its id too when an older blueprint's name makes the same folder. */
+function agentDir(sync: Resource<'Blueprint'>): string {
+  const dir = slugify(sync.name);
+  const older = allResources('Blueprint').some(
+    (b) =>
+      b.id !== sync.id &&
+      slugify(b.name) === dir &&
+      (b.created_at < sync.created_at || (b.created_at === sync.created_at && b.id < sync.id)),
+  );
+  return `blueprints/${dir}${older ? `-${sync.id.slice(0, 8)}` : ''}`;
+}
 
 function localServerId(): string {
   // Core's own host is the server its in-process agent serves, never one whose config says `local`
@@ -1328,7 +1422,7 @@ async function fetchSource(sync: Resource<'Blueprint'>, fetch: boolean, signal?:
       await declaring(c.delete, p, files, errors, () => readHostTree(base, p, files, errors, walked));
     return { files, errors, walked, logs: [] };
   }
-  const info = sync.info as BlueprintInfo & { walked?: string[] };
+  const info = sync.info as SyncInfo;
   if (!fetch && !ref && info.repo_files)
     return {
       files: info.repo_files,
@@ -1364,6 +1458,30 @@ interface Computed {
   fetched?: Fetched;
   error?: string;
   problems?: SyncProblem[];
+  /** what the files declare, by identityOf */
+  declares?: string[];
+}
+/**
+ * What is held: what a blueprint's files declare that Vigil has had. Commit takes a document out only when what it
+ * declares was in Vigil and is gone: one never there is new in the files (pushed since, not applied yet).
+ */
+const HELD = (id: string) => `blueprint.held:${id}`;
+const heldOf = (id: string) => new Set(core.db.kvGet<string[]>(HELD(id)) ?? []);
+type SyncInfo = BlueprintInfo & { walked?: string[] };
+function noteHeld(sync: Resource<'Blueprint'>, declares: string[]) {
+  const before = heldOf(sync.id);
+  const there = new Set([
+    ...ORDER.flatMap((t) => namesOf(t).map((name) => identityOf(t, { name }))),
+    ...(sync.config.include_secrets ? currentVariables().map((v) => identityOf('Secret', secretDoc({ ...v, value: undefined }))) : []),
+    ...(sync.config.manage_user_groups
+      ? [
+          ...currentGroups().map((g) => identityOf('UserGroup', { name: g.name })),
+          ...allRoles().map((r) => identityOf('Role', { name: r.name })),
+        ]
+      : []),
+  ]);
+  const next = declares.filter((k) => before.has(k) || there.has(k)).sort();
+  if (canon(next) !== canon([...before].sort())) core.db.kvSet(HELD(sync.id), next);
 }
 
 /** Errors in the files stop the plan (nothing is applied in part); warnings are said beside it. */
@@ -1371,7 +1489,7 @@ function planFiles(
   sync: Resource<'Blueprint'>,
   files: FileContents[],
   walked: Set<string>,
-): { plan?: Plan; problems: SyncProblem[]; error?: string; usernames?: string[] } {
+): { plan?: Plan; problems: SyncProblem[]; error?: string; usernames?: string[]; declares?: string[] } {
   const declared = readDeclared(files, { walked });
   const errors = declared.problems.filter((p) => p.level === 'error');
   if (errors.length) return { problems: declared.problems, error: errors.map((p) => problemText(p)).join('\n') };
@@ -1387,6 +1505,12 @@ function planFiles(
       ]
     : [];
   const plan = planOf(sync, declared);
+  const declares = [
+    ...[...declared.resources.values()].flat().map((d) => identityOf(d.type, { name: d.name })),
+    ...declared.variables.map((v) => identityOf('Secret', secretDoc({ ...v, value: undefined }))),
+    ...declared.groups.map((g) => identityOf('UserGroup', { name: g.name })),
+    ...declared.roles.map((r) => identityOf('Role', { name: r.name })),
+  ];
   // files that declare a script step with the switch off (or the switch itself) are refused whole, like
   // files that cannot be read: the page says why, and nothing of them is applied
   const REFUSALS = [
@@ -1396,8 +1520,8 @@ function planFiles(
     'err.sync.rolesAreOff',
   ];
   const refused = plan.problems.filter((p) => p.level === 'error' && REFUSALS.includes(p.code ?? ''));
-  if (refused.length) return { problems: plan.problems, error: refused.map((p) => problemText(p)).join('\n'), usernames };
-  return { plan, problems: plan.problems, usernames };
+  if (refused.length) return { problems: plan.problems, error: refused.map((p) => problemText(p)).join('\n'), usernames, declares };
+  return { plan, problems: plan.problems, usernames, declares };
 }
 
 /** The blueprint with its deletes off: for files that were read in part, where what is missing may still be declared. */
@@ -1412,7 +1536,7 @@ async function compute(sync: Resource<'Blueprint'>, fetch: boolean, signal?: Abo
     // the blueprint's own files, read and understood, say who they name now; ones that were not leave what was known
     // (a name stays reserved while its blueprint cannot be read). Files someone only sends to be planned never get here
     if (r.usernames && !fetched.errors.length) rememberBlueprintUsernames(sync.id, r.usernames);
-    return { plan: r.plan, problems: r.problems, error: r.error, fetched };
+    return { plan: r.plan, problems: r.problems, error: r.error, declares: r.declares, fetched };
   } catch (e) {
     return { error: (e as Error).message, fetched };
   }
@@ -1423,8 +1547,8 @@ const planCount = (i: Partial<BlueprintInfo>) =>
 
 /** Store what was found, only when it changed (an info write tells every browser). */
 function store(sync: Resource<'Blueprint'>, r: Computed) {
-  const prev = sync.info as BlueprintInfo & { walked?: string[] };
-  const next: Partial<BlueprintInfo> & { walked?: string[] } = {
+  const prev = sync.info as SyncInfo;
+  const next: Partial<SyncInfo> = {
     resource_changes: r.plan?.resource_changes ?? [],
     secret_changes: r.plan?.secret_changes ?? [],
     group_changes: r.plan?.group_changes ?? [],
@@ -1440,6 +1564,8 @@ function store(sync: Resource<'Blueprint'>, r: Computed) {
     problems: r.problems ?? [],
     unmanaged: r.plan?.unmanaged ?? {},
   };
+  // files that could not be read, or in part, say nothing of what they no longer declare
+  if (r.declares && !r.fetched?.errors.length) noteHeld(sync, r.declares);
   if (sourceKind(sync.config) === 'git' && r.fetched) {
     next.repo_files = r.fetched.files;
     next.repo_errors = r.fetched.errors;
@@ -1485,6 +1611,13 @@ async function applyPlan(sync: Resource<'Blueprint'>, plan: Plan, ctx: ExecuteCo
   const user = SYSTEM_USER;
   const pick = (type: ResourceType, name: string) =>
     (!only?.type || only.type === type) && (!only?.names?.length || only.names.includes(name));
+  // asked for resources by type or name, it applies those and nothing else: secrets, groups and roles are no resources
+  const all = !only?.type && !only?.names?.length;
+  // before each change: the rest of Core gets its turn (a cancel among it), and a cancelled run changes nothing more
+  const cancelled = async () => {
+    await new Promise((r) => setImmediate(r));
+    return ctx.signal.aborted;
+  };
   let failures = 0;
   const note = (ok: boolean, line: string) => {
     if (ok) ctx.update.out(line);
@@ -1503,7 +1636,7 @@ async function applyPlan(sync: Resource<'Blueprint'>, plan: Plan, ctx: ExecuteCo
     ctx.update.stage(`${RESOURCE_META[type].plural}`, `${ops.length} to apply`);
     let ok = true;
     for (const o of ops) {
-      if (ctx.signal.aborted) break;
+      if (await cancelled()) break;
       const d = (o as { decl: Decl }).decl;
       try {
         if (o.kind === 'Create') {
@@ -1539,11 +1672,12 @@ async function applyPlan(sync: Resource<'Blueprint'>, plan: Plan, ctx: ExecuteCo
   }
 
   // secrets and user groups (groups name resources, so they come after them)
-  const vops = plan.varOps.filter(() => !only?.type);
+  const vops = all ? plan.varOps : [];
   if (vops.length) {
     ctx.update.stage('Secrets', `${vops.length} to apply`);
     let ok = true;
     for (const o of vops) {
+      if (await cancelled()) break;
       const v = o.v;
       const label = `${secretKey(v.path, v.name)}${v.env ? ` in ${v.env}` : ''}${v.scope ? ` for ${v.scope}` : ''}`;
       try {
@@ -1598,13 +1732,15 @@ async function applyPlan(sync: Resource<'Blueprint'>, plan: Plan, ctx: ExecuteCo
     }
     ctx.update.end(ok);
   }
-  const gops = plan.groupOps.filter(() => !only?.type);
+  const gops = all ? plan.groupOps : [];
   if (gops.length) {
     ctx.update.stage('User groups', `${gops.length} to apply`);
     let ok = true;
     for (const o of gops) {
+      if (await cancelled()) break;
       try {
         if (o.kind === 'Delete') {
+          refuseWhilePolicyNames({ id: String(o.id), name: o.name });
           core.db.tx(() => {
             core.db.run('DELETE FROM user_groups WHERE id = ?', o.id);
             core.db.run("DELETE FROM permissions WHERE user_type = 'UserGroup' AND user_id = ?", o.id);
@@ -1654,7 +1790,7 @@ async function applyPlan(sync: Resource<'Blueprint'>, plan: Plan, ctx: ExecuteCo
     ctx.update.end(ok);
   }
 
-  if (plan.roleDocs && !only?.type) {
+  if (plan.roleDocs && all && !ctx.signal.aborted) {
     ctx.update.stage('Roles', `${plan.group_changes.filter((d) => d.target.type === 'Role').length} to apply`);
     try {
       const done = applyRoleDocs(plan.roleDocs, { by: ctx.user.id, delete_others: sync.config.delete });
@@ -1676,6 +1812,7 @@ async function applyPlan(sync: Resource<'Blueprint'>, plan: Plan, ctx: ExecuteCo
     let ok = true;
     for (const type of [...ORDER].reverse()) {
       for (const o of deletes.filter((x) => x.type === type)) {
+        if (await cancelled()) break;
         try {
           await deleteResource(type, o.id, user);
           note(true, `deleted ${type} ${o.name}`);
@@ -1690,6 +1827,29 @@ async function applyPlan(sync: Resource<'Blueprint'>, plan: Plan, ctx: ExecuteCo
 
   // deploys, in rounds: each waits for what it is declared to come after
   const deploys = plan.deploys.filter((d) => pick(d.type, d.name));
+  if (!all) {
+    const picked = plan.ops.filter((o) => (o.kind === 'Delete' ? pick(o.type, o.name) : pick(o.decl.type, o.decl.name))).length;
+    const roles = plan.group_changes.filter((d) => d.target.type === 'Role').length;
+    const count = (n: number, one: string) => (n ? [`${n} ${one}${n === 1 ? '' : 's'}`] : []);
+    const left = [
+      ...count(plan.ops.length - picked, 'resource change'),
+      ...count(plan.varOps.length, 'secret change'),
+      ...count(plan.groupOps.length, 'user group change'),
+      ...count(plan.roleDocs ? roles : 0, 'role change'),
+      ...count(plan.deploys.length - deploys.length, 'deploy'),
+    ];
+    const t = now();
+    if (left.length)
+      ctx.update.push({
+        stage: 'Left out',
+        command: '',
+        stdout: `This run was asked for ${[only?.type, only?.names?.join(', ')].filter(Boolean).join(' ')} only. Left out: ${left.join(', ')}.`,
+        stderr: '',
+        success: true,
+        start_ts: t,
+        end_ts: t,
+      });
+  }
   if (deploys.length && !ctx.signal.aborted) {
     ctx.update.stage('Deploy', `${deploys.length} to deploy`);
     const names = new Set(deploys.map((d) => d.name));
@@ -1753,31 +1913,44 @@ function commitPlan(o: {
   removable: (kind: DocKind, doc: Obj) => boolean;
 }): { write: FileContents[]; remove: string[] } {
   const text = new Map(o.files.map((f) => [f.path, f.contents]));
-  const placed = new Map<string, { file: string; index: number }>();
+  const placed = new Map<string, { file: string; index: number; config?: Obj }>();
   for (const f of o.files) {
     for (const d of documentsOf(f.contents)) {
       if (!d.kind || !d.name || !d.key) continue;
-      if (!placed.has(d.key)) placed.set(d.key, { file: f.path, index: d.index });
+      if (!placed.has(d.key)) placed.set(d.key, { file: f.path, index: d.index, config: d.config });
     }
   }
   const touched = new Set<string>();
   const wanted = new Set<string>();
   const appends = new Map<string, string[]>();
+  const edits = new Map<string, { index: number; want: Obj; defaults: Obj }[]>();
   for (const d of o.docs) {
     wanted.add(d.key);
     const at = placed.get(d.key);
     if (at) {
-      const before = text.get(at.file)!;
-      const after = editYamlDocument(before, at.index, d.doc, d.defaults ? { config: d.defaults } : {});
-      if (after !== before) {
-        text.set(at.file, after);
-        touched.add(at.file);
-      }
+      const config = d.doc.config as Obj | undefined;
+      // a file that leaves an app's source to what it declares goes on doing so
+      const unsaid =
+        d.kind === 'App' && at.config && !('source' in at.config) && config?.source === inferAppSource({ ...config, source: undefined });
+      const { source: _said, ...rest } = config ?? {};
+      const want = unsaid ? { ...d.doc, config: rest } : d.doc;
+      (edits.get(at.file) ?? edits.set(at.file, []).get(at.file)!).push({
+        index: at.index,
+        want,
+        defaults: d.defaults ? { config: d.defaults } : {},
+      });
       continue;
     }
     const single = /\.(ya?ml|json)$/i.test(o.target);
     const path = single ? o.target : [o.target.replace(/\/+$/, ''), fileFor(d.kind, d.name)].filter((x) => x && x !== '.').join('/');
     (appends.get(path) ?? appends.set(path, []).get(path)!).push(yamlDocument(d.doc));
+  }
+  for (const [file, xs] of edits) {
+    const before = text.get(file)!;
+    const after = editYamlDocuments(before, xs);
+    if (after === before) continue;
+    text.set(file, after);
+    touched.add(file);
   }
   // documents that say what no longer exists, last first so the indices stay
   const removals = [...placed.entries()].filter(([k]) => !wanted.has(k)).sort((a, b) => b[1].index - a[1].index);
@@ -1828,8 +2001,16 @@ async function commitSync(sync: Resource<'Blueprint'>, user: User, log: UpdateLo
   const managed = (k: DocKind) =>
     k === 'Secret' ? c.include_secrets : k === 'UserGroup' || k === 'Role' ? c.manage_user_groups : c.manage_resources;
   // what the export left out still exists when it is a resource whose tags this sync does not match: its document stays
+  // what is in the files and was never in Vigil is someone's new work, not something deleted here: it stays, and is said
+  const held = heldOf(sync.id);
+  const news: string[] = [];
   const removable = (k: DocKind, doc: Obj) => {
     if (!managed(k)) return false;
+    if (!held.has(identityOf(k, doc))) {
+      if (!RESOURCE_TYPES.includes(k as ResourceType) || !findResource(k as ResourceType, String(doc.name ?? '')))
+        news.push(`${k} ${String(doc.name ?? '')}`);
+      return false;
+    }
     if (k === 'Secret' || k === 'UserGroup' || k === 'Role') return true;
     if (findResource(k, String(doc.name ?? ''))) return false;
     const tags = Array.isArray(doc.tags) ? doc.tags.map(String) : [];
@@ -1852,6 +2033,16 @@ async function commitSync(sync: Resource<'Blueprint'>, user: User, log: UpdateLo
     start_ts: now(),
     end_ts: now(),
   });
+  if (news.length)
+    log.push({
+      stage: 'Not applied yet',
+      command: '',
+      stdout: `The files declare what Vigil never had, so it stays in them: ${news.slice(0, 20).join(', ')}${news.length > 20 ? ` and ${news.length - 20} more` : ''}. Apply the blueprint to make it, or take it out of the files.`,
+      stderr: '',
+      success: true,
+      start_ts: now(),
+      end_ts: now(),
+    });
   if (!out.write.length && !out.remove.length) {
     await refresh(sync.id, kind === 'git');
     return;
@@ -1968,6 +2159,12 @@ export function registerSync() {
       params: { type: 'Blueprint' },
     });
   });
+  // its own folder on Core's host carries its name: renamed, the folder goes with it (never over one that is there)
+  onSave('Blueprint', (next, prev) => {
+    if (!prev || next.name === prev.name || sourceKind(prev.config) !== 'host') return;
+    const [from, to] = [hostBase(prev), hostBase({ ...prev, name: next.name })];
+    if (from !== to && existsSync(from) && !existsSync(to)) renameSync(from, to);
+  });
   // a sync's text holding secrets is shown masked to an admin without a reveal grant; saved back as shown
   // it would write ******** over them for good. Sent back unchanged it keeps the text as it is; changed, it needs the
   // secrets password first (the text itself is then shown)
@@ -1985,7 +2182,7 @@ export function registerSync() {
   });
   defineResourceType('Blueprint', {
     state: (r) => {
-      if (busyFor(r).syncing) return 'Applying';
+      if (busyFor(r).applying) return 'Applying';
       const i = r.info as BlueprintInfo;
       if (sourceKind(r.config) === 'ui' && !String(r.config.file_contents ?? '').trim()) return 'Unknown';
       if (i.plan_error) return 'Failed';
@@ -2195,7 +2392,7 @@ export function registerSync() {
     );
     for (const w of plan.problems) ctx.update.err(`warning: ${problemText(w)}`);
     ctx.update.end(!unread.length);
-    const n = plan.ops.length + plan.varOps.length + plan.groupOps.length + plan.deploys.length;
+    const n = plan.ops.length + plan.varOps.length + plan.groupOps.length + (plan.roleDocs ? 1 : 0) + plan.deploys.length;
     if (!n)
       ctx.update.push({
         stage: 'Nothing to do',
@@ -2237,6 +2434,7 @@ export function registerSync() {
 export function startBlueprintRefresh() {
   // ---------------------------------------------------------------- keeping plans current
   bus.on((e) => {
+    if (e.type === 'resource' && e.deleted && e.target.type === 'Blueprint') core.db.run('DELETE FROM kv WHERE key = ?', HELD(e.target.id));
     if (e.type !== 'resource' || e.info) return; // info writes (states, plans) never change a plan
     // refresh records its own plan_error
     if (e.target.type === 'Blueprint' && !e.deleted) void refresh(e.target.id, !!e.created).catch(() => {});

@@ -5,13 +5,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readPortainer } from '../src/import/portainer.ts';
+import { sourceAddress } from '../src/import/source-http.ts';
+import { startFakePortainer } from './fake-portainer.ts';
 import { IMPORT_WARNINGS, IMPORT_DETAILS } from '@vigil/shared';
 import {
   appOfFound,
   branchOf,
   durationSeconds,
   envLines,
-  envOfText,
+  envOfFiles,
   gitOf,
   pathParts,
   planFound,
@@ -77,7 +80,7 @@ test("a source's polling interval: Go durations in seconds; Check for new commit
 });
 
 test('environments: layers (a later key wins), quotes off; shared keys named in their folder unless the app sets them', () => {
-  assert.deepEqual(envOfText('A=1\nB="two"\n# c\n', 'A=3\nC=\n'), [
+  assert.deepEqual(envOfFiles(['A=1\nB="two"\n# c\n', 'A=3\nC=\n']).env, [
     { key: 'A', value: '3' },
     { key: 'B', value: 'two' },
     { key: 'C', value: '' },
@@ -89,8 +92,30 @@ test('environments: layers (a later key wins), quotes off; shared keys named in 
       { key: 'BIG', value: 'x'.repeat(70_000) },
     ],
     '/apps/web',
-    { folder: '/shared/stacks', keys: ['TZ', 'ORG'] },
+    {
+      folder: '/shared/stacks',
+      values: [
+        { name: 'TZ', value: 'a' },
+        { name: 'ORG', value: 'b' },
+      ],
+    },
   );
+  // a value compose would cut stands in quotes; one no line holds, or nobody can tell, is left out and said
+  const odd = envLines(
+    [
+      { key: 'NOTE', value: 'abc #def' },
+      { key: 'PEM', value: 'a\nb' },
+    ],
+    '/apps/web',
+    { folder: '/shared/stacks', values: [{ name: 'URL', value: 'x' }] },
+    ['URL'],
+  );
+  assert.equal(odd.environment, "NOTE='${{ secrets.NOTE }}'");
+  assert.deepEqual(odd.values, [{ path: '/apps/web', name: 'NOTE', value: 'abc #def' }]);
+  assert.deepEqual(odd.warnings, [
+    { code: 'envUnresolved', params: { name: 'URL' } },
+    { code: 'envNotHeld', params: { name: 'PEM' } },
+  ]);
   assert.equal(out.environment, "ORG=${{ secrets['/shared/stacks/ORG'] }}\nTZ=${{ secrets.TZ }}\nEMPTY=");
   assert.deepEqual(out.values, [{ path: '/apps/web', name: 'TZ', value: 'UTC' }]);
   assert.deepEqual(
@@ -332,4 +357,29 @@ test("a container as compose: its port bindings and mounts as lines; Arcane's ge
   );
   assert.equal(isV3('3.1.1'), true);
   assert.equal(isV3('2.17.0'), false);
+});
+
+test("Portainer: a container's values are the engine's own, as they are; a stack's are what compose read from the file it wrote", async () => {
+  const k = await startFakePortainer({ prefix: 'u-' });
+  try {
+    k.data.inspect.c0ffee01.Config.Env.push('NOTE=abc #def', 'PAD=  two', 'REF=${NOTE}', 'EQ=a=b', 'PEM=l1\nl2=\nl3');
+    const stack = k.data.stacks.find((x: any) => x.Env?.length) as any;
+    stack.Env = [
+      { name: 'U', value: 'shop' },
+      { name: 'URL', value: 'pg://${U}@db' },
+      { name: 'Q', value: '"quoted"' },
+      { name: 'X', value: '${NOBODY}' },
+    ];
+    const { found: f } = await readPortainer(sourceAddress(k.url), k.key);
+    const envOf = (a: any) => Object.fromEntries(a.env.map((e: any) => [e.key, e.value]));
+    const container = envOf(f.apps.find((a) => a.kind === 'Container' && a.name === 'u-redis'));
+    assert.deepEqual(
+      [container.NOTE, container.PAD, container.REF, container.EQ, container.PEM, container['l2']],
+      ['abc #def', '  two', '${NOTE}', 'a=b', 'l1\nl2=\nl3', undefined],
+    );
+    const app = f.apps.find((a) => a.id === String(stack.Id))!;
+    assert.deepEqual([envOf(app), app.env_unread], [{ U: 'shop', URL: 'pg://shop@db', Q: 'quoted' }, ['X']]);
+  } finally {
+    await k.close();
+  }
 });

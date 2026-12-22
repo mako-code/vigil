@@ -16,6 +16,10 @@ const english = (r: Reading | undefined): string => {
       return `Every ${r.n} seconds`;
     case 'hours':
       return `Every ${r.n} hours`;
+    case 'hourAt':
+      return `Every hour at ${r.at.join(', ')}`;
+    case 'dayAt':
+      return `Every day at ${r.at.join(', ')}`;
     case 'hour':
       return 'Every hour';
     case 'day':
@@ -47,6 +51,12 @@ test('every reading is the one describeCron says', () => {
     '0 0 9 * * 1,3',
     '0 0 3 1 * *',
     '0 0 3 1 2 *',
+    '0 */45 * * * *',
+    '0 0 */7 * * *',
+    '0 20 */6 * * *',
+    '0 */15 * * * 1-5',
+    '*/30 0 3 * * *',
+    '*/7 * * * * *',
   ])
     assert.equal(english(readCron(c)), describeCron(c), c);
 });
@@ -58,4 +68,22 @@ test('a cron schedule is read in words, not as its fields', () => {
 test('what cannot be read is shown as written, and nothing says nothing', () => {
   assert.deepEqual(readSchedule('Cron', 'not a cron'), { k: 'raw', text: 'not a cron' });
   assert.equal(readSchedule('English', undefined), undefined);
+});
+
+test('a step that does not fit its hour or day is said by its times, and one on some days only is not "every"', () => {
+  assert.deepEqual(readSchedule('English', 'every 45 minutes'), { k: 'hourAt', at: [':00', ':45'] });
+  assert.deepEqual(readSchedule('English', 'every 7 hours'), { k: 'dayAt', at: ['00:00', '07:00', '14:00', '21:00'] });
+  assert.deepEqual(readCron('0 */15 * * * 1-5'), { k: 'raw', text: '0 */15 * * * 1-5' });
+});
+
+test('an interval longer than its hour or day is the next unit where it can be, and refused with the reason where not', () => {
+  for (const [said, cron] of [
+    ['every 60 minutes', '0 0 */1 * * *'],
+    ['every 120 minutes', '0 0 */2 * * *'],
+    ['every 24 hours', '0 0 0 * * *'],
+    ['every 300 seconds', '0 */5 * * * *'],
+  ])
+    assert.equal(toCron('English', said!), cron, said);
+  for (const said of ['every 90 minutes', 'every 36 hours', 'every 90 seconds', 'every 0 minutes'])
+    assert.throws(() => toCron('English', said), /cannot be counted/, said);
 });

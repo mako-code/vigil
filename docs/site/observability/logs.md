@@ -16,6 +16,8 @@ Each opens on the last lines and follows from there. A log is a stream: lines ap
 
 If a stream ends, the log view names the source and shows **Ended** or **Interrupted**, plus the last receipt time if it received a line. For example, **2 of 3 live** means two sources are still connected. Choose **Try again** beside the affected source to reconnect it. Earlier lines remain visible and the other streams continue. A quiet source can still be live.
 
+When the connection is lost and comes back, the last lines are read again. If more was printed meanwhile than that, a line in the log says **Lines are missing here** at the place. Press Enter in the search to look through the whole log.
+
 ## From the CLI
 
 ```sh

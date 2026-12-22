@@ -146,7 +146,7 @@ for (const [lang, theme] of [
     (await page.locator('aside a[data-slot=built-with-etro], [data-slot=sidebar] a[data-slot=built-with-etro]').count()) === 0,
     `${lang}: no credit in the sidebar's foot`,
   );
-  await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+  await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
   await page.waitForTimeout(500);
   const credit = page.locator('[data-slot=popover-content] a[data-slot=built-with-etro]');
   check(
@@ -226,7 +226,7 @@ for (const [lang, theme] of [
   await page.keyboard.press('Escape');
   await settle(page);
   // the account menu: the theme, the language, then what is the person's own, and sign out (Settings is not in it)
-  await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+  await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
   await settle(page);
   await shot(page, `shell-${lang}-${theme}-account`);
   const items = (await page.locator('[data-slot=popover-content] nav button').allInnerTexts()).map((s) => s.replace(/\s+/g, ' ').trim());
@@ -326,7 +326,7 @@ for (const [lang, theme] of [
   );
   await shot(page, `shell-${lang}-theme-switched`);
   // the account menu shows the theme chosen elsewhere (one choice: theme.ts themeChoice), and sets it back
-  await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+  await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
   await settle(page);
   const shown = await page.locator('[data-slot=popover-content] [role=radiogroup]').first().locator('[aria-checked=true]').innerText();
   check(
@@ -351,7 +351,7 @@ for (const [lang, theme] of [
     [otherLang, otherLang === 'de' ? 'Deutsch' : 'English'],
     [lang, lang === 'de' ? 'Deutsch' : 'English'],
   ]) {
-    await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+    await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
     await settle(page);
     await page.getByRole('radio', { name }).click();
     await page.waitForTimeout(1200);

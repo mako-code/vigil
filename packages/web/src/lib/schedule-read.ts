@@ -1,4 +1,4 @@
-import { toCron } from '@vigil/shared';
+import { cronSteps, toCron } from '@vigil/shared';
 
 /**
  * What a schedule says, read once (no words: lib/schedule-words says it in the person's language): the shared
@@ -7,6 +7,8 @@ import { toCron } from '@vigil/shared';
 export type Reading =
   | { k: 'minutes' | 'seconds' | 'hours'; n: number }
   | { k: 'hour' }
+  /** a step that does not fit its hour or day: the times it runs at */
+  | { k: 'hourAt' | 'dayAt'; at: string[] }
   | { k: 'day' | 'weekdays'; time: string }
   | { k: 'days'; days: number[]; time: string }
   | { k: 'monthly'; day: string; time: string }
@@ -20,9 +22,11 @@ export function readCron(cron: string): Reading {
     /^\d+$/.test(hour) && /^\d+$/.test(min)
       ? `${hour.padStart(2, '0')}:${min.padStart(2, '0')}${sec !== '0' ? `:${sec.padStart(2, '0')}` : ''}`
       : null;
-  if (min.startsWith('*/') && hour === '*' && sec === '0') return { k: 'minutes', n: Number(min.slice(2)) };
-  if (sec.startsWith('*/')) return { k: 'seconds', n: Number(sec.slice(2)) };
-  if (hour.startsWith('*/') && time === null) return { k: 'hours', n: Number(hour.slice(2)) };
+  const daily = dom === '*' && mon === '*' && dow === '*';
+  const step = daily ? cronSteps(sec, min, hour) : undefined;
+  if (step?.even) return { k: step.unit, n: step.n };
+  if (step && step.unit !== 'seconds') return { k: step.unit === 'hours' ? 'dayAt' : 'hourAt', at: step.at };
+  if (step || (!daily && hour.includes('*'))) return { k: 'raw', text: cron };
   if (min === '0' && hour === '*' && sec === '0') return { k: 'hour' };
   if (!time) return { k: 'raw', text: cron };
   if (dom === '*' && mon === '*' && dow === '*') return { k: 'day', time };

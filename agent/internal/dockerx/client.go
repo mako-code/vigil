@@ -301,10 +301,11 @@ type Auth struct {
 	ServerAddress string `json:"serveraddress"`
 }
 
-// Header is X-Registry-Auth's value.
+// Header is X-Registry-Auth's value: base64 in the alphabet for URLs, the only one Docker reads there (with the other
+// one a password with a ~ or a ? in the wrong place was no login).
 func (a *Auth) Header() string {
 	b, _ := json.Marshal(a)
-	return base64.StdEncoding.EncodeToString(b)
+	return base64.URLEncoding.EncodeToString(b)
 }
 
 // RegistryAuth is a registry account as Core sends it.

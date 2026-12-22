@@ -53,8 +53,9 @@ import { mayCreate, store, useList } from '../lib/store';
 import { levelHolds } from '../lib/access';
 import { mayAttach } from '../lib/destinations';
 import { pins, setPinned } from '../lib/pins';
+import { deletedHere } from '../lib/resource';
 import { go } from '../lib/router';
-import { SLUG } from '../lib/paths';
+import { listHref, SLUG } from '../lib/paths';
 import { signal, useValue } from '../lib/signal';
 import type { Icon } from '../lib/icons';
 import { LazyCodeEditor } from './LazyCodeEditor';
@@ -423,13 +424,17 @@ function DeleteDialog({ a, open }: { a: Ask | null; open: boolean }) {
     const x = a;
     close();
     if (!x) return;
+    deletedHere.add(x.r.id);
     write(`Delete${x.type}`, resourceParams(x.type, x.r.id)).then(
       async () => {
-        go(`/${SLUG[x.type]}`, { force: true });
+        go(listHref(x.type), { force: true });
         toast(t('parts.deletedName', { name: x.r.name }));
         await store.refreshType(x.type);
       },
-      (e) => toast.error(t('parts.couldNotDeleteName', { name: x.r.name }), { description: words(e) }),
+      (e) => {
+        deletedHere.delete(x.r.id);
+        toast.error(t('parts.couldNotDeleteName', { name: x.r.name }), { description: words(e) });
+      },
     );
   };
   // neither button has the focus as it opens: the dialog does

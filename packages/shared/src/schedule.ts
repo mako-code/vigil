@@ -3,6 +3,7 @@
  * into cron here (the browser shows the reading as you type; Core runs it with croner).
  */
 import { Cron } from 'croner';
+import type { Coded } from './i18n/core.ts';
 import type { ScheduleFormat } from './common.ts';
 import type { MaintenanceWindow } from './common-schema.ts';
 
@@ -57,28 +58,62 @@ function ordinalDay(s: string): number | null {
 }
 
 /**
+ * Why a schedule cannot be read: its code (`err.schedule.*`) and the same in English. The English stands here too, or
+ * the pages that list schedules would load every message Core has.
+ */
+class Unread extends Error {
+  said: Coded;
+  constructor(code: string, english: string, params?: Record<string, unknown>) {
+    super(english);
+    this.said = params ? { code, params } : { code };
+  }
+}
+const unread = (e: unknown): { error: string; said?: Coded } =>
+  e instanceof Unread ? { error: e.message, said: e.said } : { error: (e as Error).message };
+
+/**
+ * "Every N seconds, minutes, hours" as cron, which counts from the start of the minute, the hour or the day: 60 minutes
+ * are an hour, 24 hours a day, and what cron cannot count (90 minutes) is refused with that as the reason.
+ */
+function every(n: number, unit: 'seconds' | 'minutes' | 'hours', input: string, minute = 0): string {
+  if (unit === 'seconds' && n >= 60 && n % 60 === 0) return every(n / 60, 'minutes', input);
+  if (unit === 'minutes' && n >= 60 && n % 60 === 0) return every(n / 60, 'hours', input);
+  const most = unit === 'hours' ? 24 : 59;
+  if (n < 1 || n > most)
+    throw new Unread(
+      'err.schedule.every',
+      `"${input}" cannot be counted: a schedule starts again with every ${unit === 'seconds' ? 'minute' : unit === 'minutes' ? 'hour' : 'day'}. Write 1 to ${most} ${unit}, or several schedules.`,
+      { input, unit, most },
+    );
+  if (unit === 'seconds') return `*/${n} * * * * *`;
+  if (unit === 'minutes') return `0 */${n} * * * *`;
+  return n === 24 ? `0 ${minute} 0 * * *` : `0 ${minute} */${n} * * *`;
+}
+
+/**
  * English to six-field cron ("sec min hour dom month dow"). Understands: every N seconds/minutes/hours,
  * hourly/daily/weekly/monthly, every day at T, every <weekday>[, <weekday> and <weekday>] at T, weekdays,
  * weekends, every month on the Nth at T, at T (daily), with times like 03:00, 3am, 3:30 pm, noon, midnight.
  */
 export function englishToCron(input: string): string {
   let s = input.trim().toLowerCase().replace(/\s+/g, ' ').replace(/^run /, '');
-  if (!s) throw new Error('The schedule is empty');
+  if (!s) throw new Unread('err.schedule.empty', 'The schedule is empty');
   s = s.replace(/^every day/, 'daily').replace(/^each /, 'every ');
   let m: RegExpMatchArray | null;
 
-  if ((m = s.match(/^every (\d+) ?(s|sec|secs|second|seconds)$/))) return `*/${Number(m[1])} * * * * *`;
+  if ((m = s.match(/^every (\d+) ?(s|sec|secs|second|seconds)$/))) return every(Number(m[1]), 'seconds', input);
   if (s === 'every second') return '* * * * * *';
-  if ((m = s.match(/^every (\d+) ?(m|min|mins|minute|minutes)$/))) return `0 */${Number(m[1])} * * * *`;
+  if ((m = s.match(/^every (\d+) ?(m|min|mins|minute|minutes)$/))) return every(Number(m[1]), 'minutes', input);
   if (s === 'every minute') return '0 * * * * *';
-  if ((m = s.match(/^every (\d+) ?(h|hr|hrs|hour|hours)(?: at :?(\d{1,2}))?$/))) return `0 ${Number(m[3] ?? 0)} */${Number(m[1])} * * *`;
+  if ((m = s.match(/^every (\d+) ?(h|hr|hrs|hour|hours)(?: at :?(\d{1,2}))?$/)))
+    return every(Number(m[1]), 'hours', input, Number(m[3] ?? 0));
   if (s === 'every hour' || s === 'hourly') return '0 0 * * * *';
   if ((m = s.match(/^(?:every hour|hourly) at :?(\d{1,2})$/))) return `0 ${Number(m[1])} * * * *`;
 
   const atPart = (rest: string | undefined) => {
     if (!rest) return { h: 0, m: 0, sec: 0 };
     const t = parseTime(rest);
-    if (!t) throw new Error(`I couldn't read the time "${rest}"`);
+    if (!t) throw new Unread('err.schedule.time', `I couldn't read the time "${rest}"`, { rest });
     return t;
   };
 
@@ -100,7 +135,7 @@ export function englishToCron(input: string): string {
   }
   if ((m = s.match(/^(?:monthly|every month)(?: on the (\w+))?(?: at (.+))?$/))) {
     const d = m[1] ? ordinalDay(m[1]) : 1;
-    if (d === null) throw new Error(`I couldn't read the day "${m[1]}"`);
+    if (d === null) throw new Unread('err.schedule.day', `I couldn't read the day "${m[1]}"`, { day: m[1] });
     const t = atPart(m[2]);
     return `${t.sec} ${t.m} ${t.h} ${d} * *`;
   }
@@ -117,7 +152,11 @@ export function englishToCron(input: string): string {
       return `${t.sec} ${t.m} ${t.h} * * ${[...new Set(days)].sort().join(',')}`;
     }
   }
-  throw new Error(`I couldn't read "${input}". Try "every day at 03:00", "every monday at 9am" or "every 15 minutes".`);
+  throw new Unread(
+    'err.schedule.words',
+    `I couldn't read "${input}". Try "every day at 03:00", "every monday at 9am" or "every 15 minutes".`,
+    { input },
+  );
 }
 
 /** Each cron field's name and the values a step may start at (a weekday step starts at 0 to 6: Sunday is 0). */
@@ -125,7 +164,7 @@ const FIELDS: [string, number, number][] = [
   ['seconds', 0, 59],
   ['minutes', 0, 59],
   ['hours', 0, 23],
-  ['day of the month', 1, 31],
+  ['days', 1, 31],
   ['months', 1, 12],
   ['weekdays', 0, 6],
 ];
@@ -138,39 +177,49 @@ export function toCron(format: ScheduleFormat, schedule: string): string {
     .trim()
     .split(/\s+/)
     .map((f) => (f === '?' ? '*' : f));
-  if (parts.length !== 5 && parts.length !== 6) throw new Error('Cron needs six fields: second minute hour day month weekday');
+  if (parts.length !== 5 && parts.length !== 6)
+    throw new Unread('err.schedule.fields', 'Cron needs six fields: second minute hour day month weekday');
   const six = parts.length === 5 ? ['0', ...parts] : parts;
   six.forEach((field, i) => {
     // a weekday's leading + (croner's "day and weekday") is read past, so it hides neither problem below
     for (const item of field.split(',').map((x) => x.replace(/^\+/, ''))) {
-      if (item.startsWith('/')) throw new Error(`A step needs a start: write *${item}, not ${item}`);
+      if (item.startsWith('/')) throw new Unread('err.schedule.stepStart', `A step needs a start: write *${item}, not ${item}`, { item });
       const start = /^(\d+)\//.exec(item);
       const [name, min, max] = FIELDS[i];
       if (start && (Number(start[1]) < min || Number(start[1]) > max))
-        throw new Error(`The step ${item} starts outside the ${name} (${min} to ${max})`);
+        throw new Unread(
+          'err.schedule.stepRange',
+          `The step ${item} starts outside the ${name === 'days' ? 'day of the month' : name} (${min} to ${max})`,
+          {
+            item,
+            field: name,
+            min,
+            max,
+          },
+        );
     }
   });
   return six.join(' ');
 }
 
-/** The next n runs, or the error in words. */
+/** The next n runs, or why there are none: `error` in English, `said` by its code (what the scheduler itself says has none). */
 export function nextRuns(
   format: ScheduleFormat,
   schedule: string,
   timezone = '',
   n = 3,
   from = new Date(),
-): { runs: Date[]; cron?: string; error?: string } {
+): { runs: Date[]; cron?: string; error?: string; said?: Coded } {
   try {
     const cron = toCron(format, schedule);
     const job = new Cron(cron, { timezone: timezone || undefined, paused: true, ...CRON_READING });
     const runs = job.nextRuns(n, from);
     job.stop();
     // a schedule no date matches (31 February) reads, and would never run
-    if (!runs.length) return { runs, cron, error: 'no date ever matches it, so it would never run' };
+    if (!runs.length) return { runs, cron, ...unread(new Unread('err.schedule.never', 'no date ever matches it, so it would never run')) };
     return { runs, cron };
   } catch (e) {
-    return { runs: [], error: (e as Error).message };
+    return { runs: [], ...unread(e) };
   }
 }
 
@@ -245,6 +294,30 @@ export function updateWaitsForWindow(ws: MaintenanceWindow[] | undefined, at = n
   return on.length > 0 && !anyInMaintenance(on, at, coreZone);
 }
 
+/**
+ * A step in one field of a cron that runs every day: `even` when it fits its hour or day (every 15 minutes), else the
+ * times it really runs at (a step of 45 in the minutes: :00 and :45, not 45 minutes apart).
+ */
+export function cronSteps(
+  sec: string,
+  min: string,
+  hour: string,
+): { unit: 'seconds' | 'minutes' | 'hours'; n: number; even: boolean; at: string[] } | undefined {
+  const of = (field: string, size: number) => {
+    const n = /^\*\/([1-9]\d*)$/.exec(field)?.[1];
+    if (n === undefined) return undefined;
+    return { n: Number(n), even: size % Number(n) === 0, at: Array.from({ length: Math.ceil(size / Number(n)) }, (_, i) => i * Number(n)) };
+  };
+  const two = (n: number | string) => String(n).padStart(2, '0');
+  const s = min === '*' && hour === '*' ? of(sec, 60) : undefined;
+  if (s) return { ...s, unit: 'seconds', at: s.at.map(String) };
+  const m = sec === '0' && hour === '*' ? of(min, 60) : undefined;
+  if (m) return { ...m, unit: 'minutes', at: m.at.map((x) => `:${two(x)}`) };
+  const h = sec === '0' && /^\d+$/.test(min) ? of(hour, 24) : undefined;
+  // at a minute other than :00 the times say it
+  return h && { ...h, unit: 'hours', even: h.even && min === '0', at: h.at.map((x) => `${two(x)}:${two(min)}`) };
+}
+
 /** "Every day at 03:00" for a cron the UI shows next to raw cron. */
 export function describeCron(cron: string): string {
   const p = cron.trim().split(/\s+/);
@@ -254,9 +327,17 @@ export function describeCron(cron: string): string {
     /^\d+$/.test(hour) && /^\d+$/.test(min)
       ? `${hour.padStart(2, '0')}:${min.padStart(2, '0')}${sec !== '0' ? `:${sec.padStart(2, '0')}` : ''}`
       : null;
-  if (min.startsWith('*/') && hour === '*' && sec === '0') return `Every ${min.slice(2)} minutes`;
-  if (sec.startsWith('*/')) return `Every ${sec.slice(2)} seconds`;
-  if (hour.startsWith('*/') && time === null) return `Every ${hour.slice(2)} hours`;
+  // said short only for every day and month: a step of 15 on weekdays alone is not "every 15 minutes"
+  const daily = dom === '*' && mon === '*' && dow === '*';
+  const step = daily ? cronSteps(sec, min, hour) : undefined;
+  if (step?.even) return `Every ${step.n} ${step.unit}`;
+  if (step)
+    return step.unit === 'hours'
+      ? `Every day at ${step.at.join(', ')}`
+      : step.unit === 'minutes'
+        ? `Every hour at ${step.at.join(', ')}`
+        : cron;
+  if (!daily && (hour === '*' || hour.includes('*'))) return cron;
   if (min === '0' && hour === '*' && sec === '0') return 'Every hour';
   if (!time) return cron;
   if (dom === '*' && mon === '*' && dow === '*') return `Every day at ${time}`;

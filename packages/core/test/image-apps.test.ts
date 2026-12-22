@@ -559,3 +559,11 @@ test('an image app of a build: deploys its latest version, is redeployed by the 
   for (const x of [a, composed]) await v.write('DeleteApp', { app: x.id });
   await v.write('DeleteBuild', { build: b.id });
 });
+
+test('a label reaches the container as it is written, also one YAML would read as a date or a number', () => {
+  const labels = 'built=2024-01-01\nn=1_000\nb=0b11\non=yes\nr=1:30';
+  for (const swarm of [false, true]) {
+    const text = imageAppCompose(AppServiceSchema.parse({ image: 'x', labels }), { image: 'x', swarm });
+    for (const line of labels.split('\n')) assert.ok(text.includes(`${line.replace('=', ': "')}"\n`), text);
+  }
+});

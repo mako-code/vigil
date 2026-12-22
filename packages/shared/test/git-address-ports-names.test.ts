@@ -78,9 +78,8 @@ test('hostPortVariables: the variables that set a published host port', () => {
 });
 
 test('resourceNameProblem: every type', () => {
-  assert.equal(resourceNameProblem('App', 'My App'), '', 'an app may hold spaces and capitals');
-  assert.equal(resourceNameProblem('App', ''), 'A name is required');
-  assert.equal(resourceNameProblem('App', 'x'.repeat(121)), 'Names are at most 120 characters');
-  assert.match(resourceNameProblem('Build', 'a‮b'), /control characters/);
-  assert.equal(resourceNameProblem('', 'My App'), '', 'the rule every type shares');
+  assert.equal(resourceNameProblem('My App'), undefined, 'an app may hold spaces and capitals');
+  assert.equal(resourceNameProblem('')?.code, 'err.resources.nameRequired');
+  assert.equal(resourceNameProblem('x'.repeat(121))?.code, 'err.resources.nameTooLong');
+  assert.equal(resourceNameProblem('a‮b')?.code, 'err.resources.nameCharacters');
 });

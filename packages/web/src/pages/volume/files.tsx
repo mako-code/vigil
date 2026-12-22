@@ -36,6 +36,12 @@ import { useWork } from '../../components/use-work';
 import { Why } from '../../components/why';
 import { t } from '../../i18n';
 
+/** Says so when a folder has more than one answer holds: the browser shows the first of them. */
+export function saidOfMore(shown: number, total: number | undefined, dir: string) {
+  if (total && total > shown)
+    toast.info(t('volume.onlyTheFirst', { shown }), { description: t('volume.folderHasMore', { path: dir, total }) });
+}
+
 /** an entry of a folder in a volume, as BrowseVolume answers it */
 export interface Entry {
   name: string;
@@ -320,8 +326,11 @@ export function Preview(p: {
     p.entry && !p.entry.dir ? [p.server, p.volume, p.path, p.rev] : null,
   );
   const binary = /\u0000/.test(file.value?.contents ?? '');
+  // not UTF-8: what could not be read is U+FFFD here, and saving would write that into the file. An agent before 1.1.4
+  // does not say, and a file with one of those in it is then taken for such a file
+  const otherText = !!file.value && !binary && !(file.value.utf8 ?? !file.value.contents.includes('\uFFFD'));
   // only what is shown whole as text is edited (256 KB at most, no NUL)
-  const editable = !!p.onEdit && !!file.value && !binary && !file.value.truncated;
+  const editable = !!p.onEdit && !!file.value && !binary && !otherText && !file.value.truncated;
   return (
     <div className="grid min-w-0 content-start gap-3">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
@@ -356,6 +365,7 @@ export function Preview(p: {
               readOnly
               minHeight={200}
             />
+            {otherText ? <p className="text-meta text-muted-foreground">{t('volume.notUtf8')}</p> : null}
             {file.value.truncated ? <p className="text-meta text-muted-foreground">{t('volume.theFirst256KbAre')}</p> : null}
           </>
         )

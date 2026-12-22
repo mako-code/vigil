@@ -12,7 +12,10 @@ import { CloseIcon, DiffIcon, FileIcon, RefreshIcon } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
 import { read, write, ApprovalWaits } from '../../lib/api';
 import { useTextDraft, useTrackDraft } from '../../lib/drafts';
+import { mayAttach } from '../../lib/destinations';
 import { ago, short } from '../../lib/format';
+import { useValue } from '../../lib/signal';
+import { store } from '../../lib/store';
 import { saveRefusal, useSaveKey } from '../../lib/saved';
 import { focusWhenScrollable } from '../../lib/scroll-focus';
 import { ExecButton, runEndToast } from '../../components/run';
@@ -41,19 +44,22 @@ export function Compose(p: {
 }) {
   const cfg = p.app.config ?? {};
   const info = p.app.info ?? {};
+  // the check runs compose on the app's server, which Core lets whoever may attach there do
+  useValue(store.lists);
+  const mayCheck = mayAttach(store.find('Server', cfg.server_id));
   // tracked env and config files that differ from the last deploy (Core's digests)
   const changes = fileChanges(p.app);
   const changed = new Set(changes.map((c) => c.path));
   // written here: a draft over the saved file, kept until saved or discarded (a change saved elsewhere meanwhile is
   // a conflict the save bar asks about, never written over the draft)
-  const ui = useTextDraft(p.isUi ? cfg.compose : undefined, { track: false });
+  const ui = useTextDraft(p.isUi ? cfg.compose : undefined);
   const [compare, setCompare] = useState(false);
   const [checked, setChecked] = useState<{ error?: string; services?: { service_name: string }[] } | null>(null);
   const [checking, setChecking] = useState(false);
   // what Core said of the text it saved (a compose file that does not read is saved, and said at once)
   const [warnings, setWarnings] = useState<string[]>([]);
   const deployedFiles = (info.deployed_files ?? []) as RepoFile[];
-  const deployedOf = (path: string) => deployedFiles.find((f) => f.path === path)?.contents ?? deployedFiles[0]?.contents ?? '';
+  const deployedOf = (path: string) => deployedFiles.find((f) => f.path === path)?.contents ?? '';
   const remote = (info.repo_files ?? []) as RepoFile[];
   const errors = (info.repo_errors ?? []) as RepoFile[];
   const git = cfg.source === 'git';
@@ -122,21 +128,33 @@ export function Compose(p: {
       }
     : undefined;
   // the commit bar is not a SaveBar: it counts as an unsaved draft for the leave guard itself
-  useTrackDraft(git && p.canWrite && dirty);
+  useTrackDraft(!p.isUi && p.canWrite && dirty, () => dirtyFiles.map((f) => `# ${f}\n${drafts[f]}`).join('\n\n'));
   const reset = () => (p.isUi ? ui.reset() : forget());
-  const deployed = p.isUi ? deployedOf(cfg.files?.[0] ?? 'compose.yaml') : deployedOf(file);
+  // written here there is one file, whatever it was called at the deploy; any other is compared with itself, and one
+  // added since the deploy with nothing
+  const deployed = p.isUi ? (deployedFiles[0]?.contents ?? '') : deployedOf(file);
 
   // writing files on the host or in git
   const writeFiles = async (message?: string) => {
     const done: Record<string, string> = {};
-    for (const path of dirtyFiles) {
-      await write('WriteAppFile', { app: p.app.id, file_path: path, contents: drafts[path]!, ...(message ? { message } : {}) });
-      done[path] = drafts[path]!;
+    try {
+      for (const path of dirtyFiles) {
+        const contents = drafts[path]!;
+        await write('WriteAppFile', { app: p.app.id, file_path: path, contents, ...(message ? { message } : {}) });
+        done[path] = contents;
+        // what was sent is what the draft stands over from now on (lib/draft-state's rule, for one draft per file)
+        bases.current[path] = contents;
+      }
+    } finally {
+      // what was written stands for the files until they are read again, also when a later file was refused; words
+      // typed meanwhile stay a draft
+      setWritten((w) => ({ ...w, ...done }));
+      setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => done[k] !== v)));
+      setStale((xs) => xs.filter((x) => !(x in done)));
     }
-    // the drafts go, and what was written stands for the files until they are read again
     await p.onSaved();
+    // (reading them again put away what stood for them; the same text either way)
     setWritten(done);
-    forget();
   };
   // git: the bar asks for a commit message; the dialog's button carries the commit through to the push
   const [committing, setCommitting] = useState(false);
@@ -231,7 +249,7 @@ export function Compose(p: {
         (p.isUi || (files.length === 1 && saved(file) !== undefined && /\.ya?ml$/i.test(file))) ? (
           <TailnetButton text={current} name={p.app.name} edit={edit} />
         ) : null}
-        {deployed ? (
+        {deployedFiles.length ? (
           <Button variant="ghost" size="sm" aria-pressed={compare} onClick={() => setCompare(!compare)}>
             {compare ? <CloseIcon aria-hidden="true" /> : <DiffIcon aria-hidden="true" />}
             {compare ? t('apps.closeTheComparison') : t('apps.compareWithDeployed')}
@@ -249,7 +267,7 @@ export function Compose(p: {
             <RefreshIcon aria-hidden="true" />
             {refreshWork.working ? t('work.reading') : refreshWork.status === 'done' ? t('apps.read') : t('apps.refresh')}
           </Button>
-        ) : (
+        ) : !mayCheck ? null : (
           <Button variant="outline" size="sm" working={checking} onClick={() => void validate()}>
             {t('apps.check')}
           </Button>

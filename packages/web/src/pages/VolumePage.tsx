@@ -48,7 +48,7 @@ import { Empty, Mono } from '../components/app-parts';
 import { MoreButton } from '../components/ResourceMenu';
 import { ListNote, MonoCell, NameCell, Row, TableNote } from './fleet-ui';
 import { ColumnBrowser, FolderTrail, useFolders, type ColNode } from './volume/columns';
-import { AtTop, FileActions, FileEditor, Preview, joinPath, parentOf, type Changed, type Entry } from './volume/files';
+import { AtTop, FileActions, FileEditor, Preview, joinPath, parentOf, saidOfMore, type Changed, type Entry } from './volume/files';
 import { BackUpDialog, BackupPlan, BackupsList, madeBy, newestFirst, type Backup } from './volume/backups';
 import { Msg, t } from '../i18n';
 import { containerKey, containerHref } from '../lib/paths';
@@ -79,7 +79,12 @@ export function VolumePage({ server, volume: name }: { server: string; volume: s
   const [backingUp, setBackingUp] = useState(false);
 
   // its folders, each read when it is opened
-  const f = useFolders<Entry>((dir) => read('BrowseVolume', { server: sid, volume: name, path: dir }).then((x) => x.entries));
+  const f = useFolders<Entry>((dir) =>
+    read('BrowseVolume', { server: sid, volume: name, path: dir }).then((x) => {
+      saidOfMore(x.entries.length, x.total, dir);
+      return x.entries;
+    }),
+  );
   const top = f.dirs['/'];
   const topFault = f.faults['/'];
   const [path, setPath] = useState<string[]>([]);

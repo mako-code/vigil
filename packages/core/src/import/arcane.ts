@@ -22,7 +22,7 @@
  * Bounded as the other sources: one answer MAX_ANSWER, everything MAX_TOTAL, MAX_PER_KIND of a kind.
  */
 import type { ImportListKind, ImportWarning } from '@vigil/shared';
-import { envOfText, gitOf, pathParts, sharedFolder, type Found, type FoundAccount, type FoundApp, type FoundServer } from './found.ts';
+import { envOfFiles, gitOf, pathParts, sharedFolder, type Found, type FoundAccount, type FoundApp, type FoundServer } from './found.ts';
 import { CertificateNotTrusted, SourceError, sourceJson, type SourceAddress } from './source-http.ts';
 import { plainName, READ_DEADLINE } from './komodo.ts';
 
@@ -216,7 +216,7 @@ export async function readArcane(address: SourceAddress, key: string): Promise<{
       );
       const id = `${env.id}/${pid}`;
       if (str(d?.overrideContent)) warnings.push({ code: 'extraFilesLeft', params: { n: 1 } });
-      const envList = envOfText(envText);
+      const { env: envList, unread } = envOfFiles([envText], shared[0]?.values);
       let app: FoundApp;
       const repo = sync ? repos.get(str(sync.repositoryId, 100)) : undefined;
       const g = repo ? gitOf(repo.url) : undefined;
@@ -244,6 +244,7 @@ export async function readArcane(address: SourceAddress, key: string): Promise<{
             ...(pollMin ? { poll_s: pollMin * 60 } : {}),
           },
           env: envList,
+          env_unread: unread,
           ...(shared.length ? { shared: 'global' } : {}),
           hand_over: sync.autoSync === true || ownHooks.length > 0,
           warnings,
@@ -264,6 +265,7 @@ export async function readArcane(address: SourceAddress, key: string): Promise<{
           source: 'vigil',
           compose,
           env: envList,
+          env_unread: unread,
           ...(shared.length ? { shared: 'global' } : {}),
           hand_over: ownHooks.length > 0,
           warnings,

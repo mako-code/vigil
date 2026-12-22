@@ -53,7 +53,9 @@ A failed deploy on a swarm rolls back by itself (`failure_action: rollback`).
 
 ## Rotating configs and secrets
 
-Swarm configs and secrets cannot be changed in place. **Rotate** (`RotateSwarmConfig`, `RotateSwarmSecret`) makes a new one with the new contents, moves every service that uses the old one over to it, and then removes the old one, so services are never left pointing at nothing.
+Swarm configs and secrets cannot be changed in place. **Rotate** (`RotateSwarmConfig`, `RotateSwarmSecret`) moves the services that use it to a copy with the new contents, makes it again under its own name, and moves them back. Each service is updated twice, so its tasks are replaced twice.
+
+Vigil waits for each update to settle. When a service does not run with the new contents, the rotation stops, every service goes back to what it had, and the run says which one it was: nothing has changed. After a rotation, `docker service rollback` goes back to the service as it is, with the new contents.
 
 ```sh
 vigil run RotateSwarmSecret prod secret=db_password data="…"

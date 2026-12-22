@@ -13,12 +13,12 @@ func TestExecOutputKeepsASecretWhole(t *testing.T) {
 		secret := "S3CR3T-VALUE-0123456789"
 		var mu sync.Mutex
 		var got strings.Builder
-		p := &streamPump{mu: &mu, kind: "out", emit: func(e any) { got.WriteString(e.(proc.Out).Text) }, redact: []string{secret}}
+		p := proc.NewPump(&mu, "out", func(e any) { got.WriteString(e.(proc.Out).Text) }, []string{secret}, 1<<20)
 		// one long line with no line break: the first piece ends inside the secret, past the 8 KiB the pump holds
 		_, _ = p.Write([]byte(strings.Repeat("a", 8190) + secret[:6]))
 		_, _ = p.Write([]byte(secret[6:] + strings.Repeat("b", 9000)))
 		_, _ = p.Write([]byte("\n"))
-		p.flush(p.carry)
+		p.Flush()
 		out := got.String()
 		if strings.Contains(out, secret) {
 			t.Fatal("the secret was streamed whole across two pieces")

@@ -12,7 +12,6 @@ import { Label } from '@/etro/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/etro/ui/select';
 import { StatusMark, type MarkStatus } from '@/etro/ui/status-mark';
 import { TagInput } from '@/etro/ui/tag-input';
-import { Textarea } from '@/etro/ui/textarea';
 import { FileTextIcon, KeyRoundIcon, PlusIcon } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
 import { execute, read, ApiError, type ReadResult } from '../../lib/api';
@@ -21,6 +20,7 @@ import { useRead } from '../../lib/reads';
 import { useValue } from '../../lib/signal';
 import { useLacksExecute } from '../../lib/access';
 import { ago, dateTime, tick } from '../../lib/format';
+import { ValueField } from '../../components/ValueField';
 import { Section } from '../../components/page';
 import { FaultNotice } from '../../components/FaultNotice';
 import { CodeEditor } from '../../components/CodeEditor';
@@ -283,16 +283,7 @@ function CreateItem(p: { kind: Kind | null; swarm: string; onClose: () => void; 
           ) : (
             <div className="grid gap-1.5">
               <Label htmlFor="swarm-item-value">{t('swarm.value')}</Label>
-              <Textarea
-                id="swarm-item-value"
-                value={data}
-                onValueChange={(v) => setData(String(v))}
-                placeholder={t('swarm.theSecretSValue')}
-                minRows={3}
-                spellCheck={false}
-                autoComplete="off"
-                className="font-mono"
-              />
+              <ValueField id="swarm-item-value" secret lines value={data} onInput={setData} placeholder={t('swarm.theSecretSValue')} />
               <p className="text-meta text-muted-foreground">{t('swarm.shownHereOnlyWhileYou')}</p>
             </div>
           )}
@@ -433,15 +424,7 @@ function RotateItem(p: { target: Rotation | null; swarm: string; onClose: () => 
             ) : (
               <div className="grid gap-1.5">
                 <Label htmlFor="swarm-rotate-value">{t('swarm.newValue')}</Label>
-                <Textarea
-                  id="swarm-rotate-value"
-                  value={data}
-                  onValueChange={(v) => setData(String(v))}
-                  minRows={3}
-                  spellCheck={false}
-                  autoComplete="off"
-                  className="font-mono"
-                />
+                <ValueField id="swarm-rotate-value" secret lines value={data} onInput={setData} />
               </div>
             )
           ) : null}

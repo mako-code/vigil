@@ -63,7 +63,7 @@ Start with [`vigil login`](#vigil-login): it saves a profile with an API key in 
 | [`vigil app logs <app> [-f]`](#vigil-app-logs) | its services' logs (-f follows) |
 | [`vigil app start\|stop\|restart\|pull\|destroy <app>`](#vigil-app-start-stop-restart-pull-destroy) | that, and wait for it |
 | [`vigil app adopt <server> --project <p> \| --container <c> [--name n]`](#vigil-app-adopt) | what already runs there as an app (a container's first deploy recreates it under compose) |
-| [`vigil ssh <server> [command]`](#vigil-ssh) | a shell on the server; with a command and no TTY (a pipe, --no-tty), its output and exit status |
+| [`vigil ssh <server> [command]`](#vigil-ssh) | a shell on the server; with a command and no TTY (a pipe, --no-tty), its output and exit status; options after the command's first word are the command's own (this CLI's go before it) |
 | [`vigil exec <server> <container> [shell]`](#vigil-exec) | a shell in a container |
 | [`vigil attach <server> <container>`](#vigil-attach) | attach to a container's main process (Ctrl-P Ctrl-Q detaches) |
 | [`vigil activity [-n 20]`](#vigil-activity) | recent runs and changes |
@@ -96,7 +96,7 @@ Start with [`vigil login`](#vigil-login): it saves a profile with an API key in 
 | [`vigil backup-files <server> <backup> [folder]`](#vigil-backup-files) | a volume backup's files, a folder at a time (its id from ListVolumeBackups; opened by Core with the backup key) |
 | [`vigil restore-files <server> <backup> <path…>`](#vigil-restore-files) | files and folders of a volume backup back into the volume (`--into` a folder of the volume puts them under it, `--target` another volume; a file already there is replaced only with `--yes`) |
 | [`vigil decrypt-backup <file> --key-file <key> [-o out]`](#vigil-decrypt-backup) | open an encrypted backup (.vgb) on this machine, no Core needed: Core's database back to a .db, a volume's to its .tar.gz |
-| [`vigil read\|write <Name> [json]`](#vigil-read-write) | any API call |
+| [`vigil read\|write <Name> [json \| k=v…]`](#vigil-read-write) | any API call |
 | [`vigil mcp`](#vigil-mcp) | Vigil's MCP server on stdin/stdout, for AI clients that run a command (Claude Desktop, editors): relays to Core's /mcp with this profile's key |
 | [`vigil profiles`](#vigil-profiles) | the profiles kept in ~/.config/vigil/config.json |
 | [`vigil reset-password <username>`](#vigil-reset-password) | on Core's host: a new password, printed once (--admin, --stdin, --revoke-keys, --clear-admin-networks: empties the admin networks of the security policy, --data-dir; runs Core's own command against its data dir, no network) |
@@ -323,7 +323,7 @@ vigil app adopt local --container nginx --name web
 
 ### vigil ssh {#vigil-ssh}
 
-A shell on the server; with a command and no TTY (a pipe, --no-tty), its output and exit status.
+A shell on the server; with a command and no TTY (a pipe, --no-tty), its output and exit status; options after the command's first word are the command's own (this CLI's go before it).
 
 ```sh
 vigil ssh <server> [command]
@@ -693,7 +693,7 @@ vigil decrypt-backup vigil-2026-11-23T03-00-00-000Z.db.vgb --key-file vigil-back
 Any API call.
 
 ```sh
-vigil read|write <Name> [json]
+vigil read|write <Name> [json | k=v…]
 ```
 
 For example:

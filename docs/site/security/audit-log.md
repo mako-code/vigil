@@ -116,6 +116,8 @@ The canonical JSON has its keys sorted at every depth. The first event's `prev_h
 - Every hour, and when Core stops, Core signs the newest event's number and hash with its Ed25519 key (the key your agents pin). That is an **anchor**. Each anchor is also an event (`audit.chain.anchored`), so it reaches your sinks.
 - **Verify chain** (the Forwarding tab, in **The chain**, or `VerifyAuditChain`) checks every hash, every link and every anchor, and says where the chain breaks: a changed event, a missing one, events cut off the end, a removed beginning. **The chain** also says how many events there are, the oldest, how long they are kept, when Core last signed, and Core's public key, with a button that copies it.
 
+Vigil 1.1.3 and older could cut a long name in the middle of an emoji, and stored half of that character. The hash was made with the half, so the chain looked broken at that event for good. **Verify chain** now puts the missing half back, and when the hash then fits, it goes on: `ok` stays `true`, `cut` counts those events and `cut_at` lists the first 20. The hash fits only when nothing else in the event changed, so a changed event is still reported as one. A copy of such an event in your SIEM fails the same check there.
+
 Someone who has the database file and time could rewrite every event and every hash. They cannot sign an anchor: Core's key is not in the database. So keep a copy outside Vigil, by [forwarding](#forwarding) or by exporting, and check against it:
 
 ```sh
@@ -149,7 +151,7 @@ A **sink** receives every event, in order. Add one on the **Forwarding** tab (ad
 
 | Kind | What it sends |
 |---|---|
-| **Syslog over TLS** | RFC 5424 messages over TLS with octet counting (RFC 5425), facility 13 (log audit). Structured data `[vigil@32473 seq="…" action="…" outcome="…" actor="…" ip="…" target="…" hash="…"]`, and the event's JSON as the message. Give a host, a port (6514 unless you say otherwise) and, when your server's certificate comes from a CA of your own, that CA. Never UDP, never plain TCP. |
+| **Syslog over TLS** | RFC 5424 messages over TLS with octet counting (RFC 5425), facility 13 (log audit). Structured data `[vigil@32473 seq="…" action="…" outcome="…" actor="…" ip="…" target="…" hash="…"]`, and the event's JSON as the message. Give a host, a port (6514 unless you say otherwise) and, when your server's certificate comes from a CA of your own, that CA. Vigil sends no client certificate: a receiver that requires one refuses the connection, and the sink says so. Never UDP, never plain TCP. |
 | **Webhook** | A POST of up to 500 events as JSON: `{ "sink", "delivery", "events": [ … ] }`. With a signing secret (at least 16 characters), each request carries `X-Vigil-Signature: t=<unix seconds>,v1=<hex HMAC-SHA256 of "<t>.<body>">`. The secret is sealed and never shown again. |
 
 A syslog message looks like this:
@@ -167,9 +169,9 @@ const ok = crypto.timingSafeEqual(Buffer.from(mac, 'hex'), crypto.createHmac('sh
 
 How delivery works:
 
-- **In order, at least once.** Each sink remembers the last event it took. An event counts as taken when the syslog connection accepted it or the webhook answered 2xx. A sink that is away gets everything it missed when it is back, also after Core restarts. An event can arrive twice; its `seq` tells you.
+- **In order, at least once.** Each sink remembers the last event it took. An event counts as taken when the syslog receiver closed the connection without an error after it was sent (one that keeps its side open has two seconds to refuse), or when the webhook answered 2xx. A sink that is away gets everything it missed when it is back, also after Core restarts. An event can arrive twice; its `seq` tells you.
 - **Retries.** A failed send is tried again after a second, then two, doubling up to an hour.
-- **The alert.** A sink that is 15 minutes behind raises [`AuditForwardingFailing`](/observability/alerts), closed when it accepts events again. `VIGIL_AUDIT_FORWARD_ALERT_S` changes the 15 minutes.
+- **The alert.** A sink that is 15 minutes behind raises [`AuditForwardingFailing`](/observability/alerts), closed when it accepts events again, or when you turn the sink off or remove it. `VIGIL_AUDIT_FORWARD_ALERT_S` changes the 15 minutes.
 - **A new sink** starts with what happens from now. Turn on **Send everything kept so far, not only new events** to send the whole log.
 - **Addresses.** A private or loopback address is fine: a SIEM usually has one. A link-local or cloud metadata address is refused, when you save the sink and again each time Vigil sends.
 - **Test** on a sink's row sends one test event, apart from the queue, and says what the sink answered. **Edit** changes its name, address and whether it sends (a webhook's secret stays unless you type a new one; the kind is fixed). **Remove** asks first; events that wait for that sink are then not sent, and the events themselves stay in Vigil.

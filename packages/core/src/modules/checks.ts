@@ -63,6 +63,21 @@ interface State {
 const states = new Map<string, State>();
 const keyOf = (t: CheckTarget, name: string) => `${t.type}:${t.id}:${name}`;
 
+/**
+ * An app's checks, each under a name of its own: its state, results and alerts are kept by it. A save refuses two of one
+ * name; an app saved before Vigil did has the later ones told apart by their place (`web`, `web (2)`) until it is saved again.
+ */
+function checksOf(r: Target): Check[] {
+  const names = new Set<string>();
+  const given = new Set(r.config.checks.map((c) => c.name));
+  return r.config.checks.map((c) => {
+    let name = c.name;
+    for (let n = 2; names.has(name) || (name !== c.name && given.has(name)); n++) name = `${c.name} (${n})`;
+    names.add(name);
+    return name === c.name ? c : { ...c, name };
+  });
+}
+
 function ensureTables() {
   core.db.sql.exec(`
     CREATE TABLE IF NOT EXISTS check_results (
@@ -294,7 +309,10 @@ function judge(r: Target, c: Check, st: State, shown: string) {
     // one of them passes again, others still fail: the open alert names the ones left (quietly)
     raiseAlert(t, 'CheckFailing', 'Critical', { check: down[0], checks: down }, { key: GROUP_KEY, send: false });
   }
-  if (last.cert_not_after && c.kind === 'http' && c.tls_warn_days > 0) {
+  // nothing to warn of any more: the warning is off, or it asks an address with no certificate
+  if (c.kind !== 'http' || c.tls_warn_days <= 0 || (last.ok && !last.cert_not_after))
+    resolveAlert(t, 'CertificateExpiring', c.name, { send: false, data: { closed_note: 'Not watched any more' } });
+  else if (last.cert_not_after) {
     const days = Math.floor((last.cert_not_after - Date.now()) / 86_400_000);
     if (days < c.tls_warn_days)
       raiseAlert(
@@ -312,7 +330,7 @@ function judge(r: Target, c: Check, st: State, shown: string) {
 /** The target's checks that are down now: failed past their retries at their last probe. */
 function failingChecks(r: Target): string[] {
   const t: CheckTarget = { type: r.type as CheckTarget['type'], id: r.id };
-  return r.config.checks
+  return checksOf(r)
     .filter((c) => {
       const st = states.get(keyOf(t, c.name));
       return c.enabled && !!st?.last && !st.last.ok && st.fails > c.retries;
@@ -330,7 +348,7 @@ function tick() {
   const live = new Set<string>();
   for (const r of targets()) {
     const server = serverOf(r) ?? '';
-    for (const c of r.config.checks) {
+    for (const c of checksOf(r)) {
       const k = keyOf({ type: r.type as CheckTarget['type'], id: r.id }, c.name);
       // one turned off is no longer kept: what it failed is forgotten, and its alert closes, as a removed one's
       if (!c.enabled) continue;
@@ -344,6 +362,8 @@ function tick() {
         };
         states.set(k, st);
       }
+      // its interval was made shorter since: the new one counts from now, not from the end of the old
+      if (st.next_at - now > c.interval_s * 1100) st.next_at = now + Math.random() * Math.min(c.interval_s * 1000, 15_000);
       if (st.running || now < st.next_at) continue;
       // this server's probes for this second are spent: it waits for the next one
       if (!budget.take(server, now)) continue;
@@ -460,22 +480,34 @@ function refuseSecretsInChecks(next: { config: { checks?: Check[]; server_id?: s
   }
 }
 
+/** Two checks of one name would share one state, and one of them never run. Asked when the checks change: a save of anything else goes on. */
+function refuseSameNames(next: { config: { checks?: Check[] } }, prev?: { config: { checks?: Check[] } }) {
+  const checks = next.config.checks ?? [];
+  const names = checks.map((c) => c.name);
+  const twice = [...new Set(names.filter((n, i) => names.indexOf(n) !== i))];
+  if (twice.length && JSON.stringify(checks) !== JSON.stringify(prev?.config.checks))
+    throw new HttpError(400, { code: 'err.checks.sameName', params: { n: twice.length, names: twice.join(', ') } });
+}
+
 export function registerChecks() {
   ensureTables();
-  onSave('App', (next) => refuseSecretsInChecks(next));
+  onSave('App', (next, prev) => {
+    refuseSecretsInChecks(next);
+    refuseSameNames(next, prev);
+  });
   read(
     'ListChecks',
     (p: { app?: string; target?: { type: string; id: string } }, ctx) => {
       if (p.app || p.target) {
         const r = targetOf(p);
         require_(ctx.user, { type: r.type, id: r.id }, 'View');
-        return r.config.checks.map((c) => present(r, c));
+        return checksOf(r).map((c) => present(r, c));
       }
       // every check the caller may read, with its target (a dashboard: "3 up, 1 down")
       return targets()
         .filter((r) => can(ctx.user as User, { type: r.type, id: r.id }, 'View'))
         .flatMap((r) =>
-          r.config.checks.map((c) => ({
+          checksOf(r).map((c) => ({
             ...present(r, c),
             address: specOf(r, c).shown,
             target: { type: r.type, id: r.id },
@@ -491,7 +523,7 @@ export function registerChecks() {
     (p: { app?: string; target?: { type: string; id: string }; name: string; hours?: number }, ctx) => {
       const r = targetOf(p);
       require_(ctx.user, { type: r.type, id: r.id }, 'View');
-      const c = r.config.checks.find((x) => x.name === p.name);
+      const c = checksOf(r).find((x) => x.name === p.name);
       if (!c) throw new HttpError(404, { code: 'err.checks.nameHasNoCheckNamedName2', params: { name: r.name, name2: p.name } });
       const hours = Math.max(1, Math.min(Number(p.hours ?? 24), 90 * 24));
       const since = Date.now() - hours * 3_600_000;
@@ -531,7 +563,7 @@ export function registerChecks() {
     'RunCheck',
     async (p: { app?: string; target?: { type: string; id: string }; name?: string }, ctx: ExecuteContext) => {
       const r = targetOf(p);
-      const list = r.config.checks.filter((c) => !p.name || c.name === p.name);
+      const list = checksOf(r).filter((c) => !p.name || c.name === p.name);
       if (!list.length)
         throw new HttpError(
           404,

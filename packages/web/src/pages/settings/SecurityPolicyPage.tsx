@@ -227,6 +227,10 @@ function Policy() {
         .join(' · ')
     : t('security.readingThePolicy');
   const groupOptions = useMemo<Option[]>(() => (groups.value ?? []).map((g) => ({ value: g.id, label: g.name })), [groups.value]);
+  // groups the policy names that are gone (a policy from the environment names them by name)
+  const goneGroups = groups.value
+    ? (d.draft.groups ?? []).filter((g) => !groupOptions.some((o) => o.value === g || o.label === g)).length
+    : 0;
   const over = standing.value?.api_keys.over_limit ?? [];
 
   return (
@@ -314,7 +318,17 @@ function Policy() {
             {d.draft.required === 'groups' ? (
               <FormRow
                 label={t('security.groups')}
-                description={groupOptions.length ? t('security.groupsLine') : t('security.noGroupsYet')}
+                description={
+                  goneGroups ? (
+                    <span className="text-warning-text" data-groups-gone="">
+                      {t('security.groupsGone', { n: goneGroups, left: (d.draft.groups ?? []).length - goneGroups })}
+                    </span>
+                  ) : groupOptions.length ? (
+                    t('security.groupsLine')
+                  ) : (
+                    t('security.noGroupsYet')
+                  )
+                }
                 dependent
               >
                 <GroupsPick options={groupOptions} value={d.draft.groups ?? []} onChange={(x) => d.set('groups', x)} />

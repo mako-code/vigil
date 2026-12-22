@@ -120,6 +120,7 @@ func Env(g Source) (map[string]string, error) {
 	env := map[string]string{
 		"GIT_TERMINAL_PROMPT": "0",
 		"GIT_ASKPASS":         "echo",
+		"LC_ALL":              "C", // refGone reads git's words
 		"GIT_CONFIG_COUNT":    "1",
 		"GIT_CONFIG_KEY_0":    "credential.helper",
 		"GIT_CONFIG_VALUE_0":  "",
@@ -181,6 +182,9 @@ type Ensure struct {
 var ref = regexp.MustCompile(`^[\w./+@-]{1,200}$`)
 var hexCommit = regexp.MustCompile(`^[0-9a-fA-F]{4,64}$`)
 var wholeCommit = regexp.MustCompile(`(?i)^([0-9a-f]{40}|[0-9a-f]{64})$`)
+
+// refGone is git's words for a branch or tag the host does not have (a host that does not answer says something else)
+var refGone = regexp.MustCompile(`(?i)couldn't find remote ref|remote branch .+ not found`)
 
 func isRef(s string) bool { return ref.MatchString(s) && !strings.HasPrefix(s, "-") }
 
@@ -248,6 +252,8 @@ func ensureNow(o Ensure) (Result, error) {
 			_ = os.Remove(p)
 		}
 	}
+	// a fetch leaves submodules alone: they are brought up to date by themselves below, from where the checkout says
+	// they are now, and one that moved would fail the fetch of the repository itself
 	fresh := o.Reclone || !exists(filepath.Join(o.Dir, ".git"))
 	if !fresh {
 		cur := proc.Run("git", []string{"remote", "get-url", "origin"}, proc.Options{Stage: "Origin", Cwd: o.Dir, Ctx: ctx})
@@ -262,9 +268,37 @@ func ensureNow(o Ensure) (Result, error) {
 		if o.NoSubmodules || !exists(filepath.Join(o.Dir, ".gitmodules")) {
 			return true
 		}
+		// a submodule keeps the address it was first cloned from: the checkout may name another one now
+		if s := run("Submodules", o.Dir, "submodule", "sync", "--recursive"); !s.Success {
+			logs = append(logs, s)
+			return false
+		}
 		l := run("Submodules", o.Dir, append([]string{"submodule", "update", "--init", "--recursive"}, more...)...)
 		logs = append(logs, l)
 		return l.Success
+	}
+	// byCommit goes on without the branch or tag once the host no longer has it (merged and deleted since) and the whole
+	// commit is known: it is in the checkout already, or asked for by its own name. False when it is not to be had either.
+	byCommit := func(failed proc.Log, name string) bool {
+		if !wholeCommit.MatchString(g.Commit) || !refGone.MatchString(failed.Stderr+failed.Stdout) {
+			return false
+		}
+		if !exists(filepath.Join(o.Dir, ".git")) {
+			if err := os.MkdirAll(o.Dir, 0o755); err != nil {
+				return false
+			}
+			for _, a := range [][]string{{"init", "-q"}, {"remote", "add", "origin", u}} {
+				if !run("Clone repo", o.Dir, a...).Success {
+					return false
+				}
+			}
+		}
+		have := proc.Run("git", []string{"cat-file", "-e", g.Commit + "^{commit}"}, proc.Options{Stage: "Commit", Cwd: o.Dir, Ctx: ctx})
+		if !have.Success && !run("Fetch "+g.Commit[:8], o.Dir, "fetch", "--no-recurse-submodules", "--depth", "1", "origin", g.Commit).Success {
+			return false
+		}
+		logs = append(logs, proc.Tell(o.Emit, proc.Note("Fetch "+name, name+" is no longer in the repository: its commit "+g.Commit[:8]+" is checked out by itself", true)))
+		return true
 	}
 	switch {
 	case fresh && g.Tag != "":
@@ -278,12 +312,15 @@ func ensureNow(o Ensure) (Result, error) {
 		}{
 			{"Clone repo at " + g.Tag, []string{"init", "-q"}},
 			{"Clone repo at " + g.Tag, []string{"remote", "add", "origin", u}},
-			{"Fetch " + g.Tag, []string{"fetch", "--depth", "1", "--force", "origin", "+refs/tags/" + g.Tag + ":refs/tags/" + g.Tag}},
+			{"Fetch " + g.Tag, []string{"fetch", "--no-recurse-submodules", "--depth", "1", "--force", "origin", "+refs/tags/" + g.Tag + ":refs/tags/" + g.Tag}},
 			{"Check out " + g.Tag, []string{"checkout", "--force", "--detach", "refs/tags/" + g.Tag}},
 		}
 		for _, s := range steps {
 			l := run(s.stage, o.Dir, s.args...)
 			quiet := s.args[0] == "init" || s.args[0] == "remote"
+			if !l.Success && s.args[0] == "fetch" && byCommit(l, g.Tag) {
+				break
+			}
 			if !quiet || !l.Success {
 				logs = append(logs, l)
 			}
@@ -312,12 +349,18 @@ func ensureNow(o Ensure) (Result, error) {
 			args = append(args, "--recurse-submodules")
 		}
 		l := run("Clone repo", "", append(args, u, o.Dir)...)
+		if !l.Success && byCommit(l, branch) {
+			break
+		}
 		logs = append(logs, l)
 		if !l.Success {
 			return done()
 		}
 	case g.Tag != "":
-		f := run("Fetch "+g.Tag, o.Dir, "fetch", "--depth", "50", "--force", "origin", "+refs/tags/"+g.Tag+":refs/tags/"+g.Tag)
+		f := run("Fetch "+g.Tag, o.Dir, "fetch", "--no-recurse-submodules", "--depth", "50", "--force", "origin", "+refs/tags/"+g.Tag+":refs/tags/"+g.Tag)
+		if !f.Success && byCommit(f, g.Tag) {
+			break
+		}
 		logs = append(logs, f)
 		if !f.Success {
 			return done()
@@ -335,7 +378,10 @@ func ensureNow(o Ensure) (Result, error) {
 		if branch == "" {
 			branch = "main"
 		}
-		f := run("Fetch", o.Dir, "fetch", "--depth", "50", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
+		f := run("Fetch", o.Dir, "fetch", "--no-recurse-submodules", "--depth", "50", "origin", "+refs/heads/"+branch+":refs/remotes/origin/"+branch)
+		if !f.Success && byCommit(f, branch) {
+			break
+		}
 		logs = append(logs, f)
 		if !f.Success {
 			return done()
@@ -356,7 +402,7 @@ func ensureNow(o Ensure) (Result, error) {
 		}
 		co := run("Check out "+short, o.Dir, "checkout", "--force", "--detach", g.Commit)
 		if !co.Success && wholeCommit.MatchString(g.Commit) {
-			f := run("Fetch "+short, o.Dir, "fetch", "--depth", "1", "origin", g.Commit)
+			f := run("Fetch "+short, o.Dir, "fetch", "--no-recurse-submodules", "--depth", "1", "origin", g.Commit)
 			if f.Success {
 				co = run("Check out "+short, o.Dir, "checkout", "--force", "--detach", g.Commit)
 			} else {

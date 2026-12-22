@@ -27,6 +27,8 @@ import (
 	"github.com/mako-code/vigil/agent/internal/proc"
 	"github.com/mako-code/vigil/agent/internal/protocol"
 	"github.com/mako-code/vigil/agent/internal/rpc"
+	"github.com/mako-code/vigil/agent/internal/safe"
+	"github.com/mako-code/vigil/agent/internal/text"
 )
 
 const historyBytes = 512 * 1024
@@ -271,40 +273,24 @@ func (t *Terminals) start(name, kind, container, command, file string, args []st
 		return nil, err
 	}
 	s := &session{info: Info{Name: name, Kind: kind, Container: container, Command: command, CreatedAt: proc.Now(), Alive: true}, pty: f, input: &inputQueue{more: make(chan struct{}, 1)}, cmd: cmd, viewers: map[int]func(message){}, mark: mark, done: make(chan struct{})}
-	go s.input.pump(f)
+	safe.Go(func() { s.input.pump(f) })
 	read := make(chan struct{})
-	go func() {
+	safe.Go(func() {
 		defer close(read)
 		buf := make([]byte, 32*1024)
-		var partial []byte
+		var whole text.Whole
 		for {
 			n, err := f.Read(buf)
 			if n > 0 {
-				data := append(partial, buf[:n]...)
-				cut := len(data)
-				for i := 0; i < 3 && i < len(data); i++ {
-					if c := data[len(data)-1-i]; c&0xc0 != 0x80 {
-						if !utf8.FullRune(data[len(data)-1-i:]) {
-							cut = len(data) - 1 - i
-						}
-						break
-					}
-				}
-				partial = append([]byte(nil), data[cut:]...)
-				d := strings.ToValidUTF8(string(data[:cut]), "�")
-				s.send(message{data: &d}, func() {
-					s.history += d
-					if len(s.history) > historyBytes {
-						s.history = s.history[len(s.history)-historyBytes:]
-					}
-				})
+				d := whole.Next(buf[:n])
+				s.send(message{data: &d}, func() { s.history = lastOf(s.history + d) })
 			}
 			if err != nil {
 				return
 			}
 		}
-	}()
-	go func() {
+	})
+	safe.Go(func() {
 		err := cmd.Wait()
 		select {
 		case <-read:
@@ -324,8 +310,17 @@ func (t *Terminals) start(name, kind, container, command, file string, args []st
 		})
 		_ = f.Close()
 		close(s.done)
-	}()
+	})
 	return s, nil
+}
+
+// lastOf is the end of h that is kept, from a whole character on.
+func lastOf(h string) string {
+	at := max(0, len(h)-historyBytes)
+	for at > 0 && at < len(h) && !utf8.RuneStart(h[at]) {
+		at++
+	}
+	return h[at:]
 }
 
 // Create makes a session (or answers the one of that name, as its recreate rule says).
@@ -413,7 +408,7 @@ func (t *Terminals) Create(spec Spec) (Info, error) {
 	t.sessions[spec.Name] = s
 	if existing != nil {
 		// Reaping can take seconds. Never look up the reused name from this goroutine.
-		go existing.stop()
+		safe.Go(existing.stop)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -477,7 +472,7 @@ func (t *Terminals) DeleteAll() int {
 	t.mu.Unlock()
 	var wg sync.WaitGroup
 	for _, s := range sessions {
-		wg.Go(s.stop)
+		wg.Go(func() { _ = safe.Do(s.stop) })
 	}
 	wg.Wait()
 	return len(sessions)
@@ -551,14 +546,14 @@ func (t *Terminals) Attach(c *rpc.Call, name string, cols, rows int) (Exit, erro
 	id, hist, exited := s.view(func(m message) {
 		if m.exit != nil {
 			// not waited for here: ending a session does not hang on a viewer whose link is slow
-			go func() {
+			safe.Go(func() {
 				turn.Lock()
 				defer turn.Unlock()
 				select {
 				case ended <- *m.exit:
 				default:
 				}
-			}()
+			})
 			return
 		}
 		if m.data == nil || held.keep(*m.data) {
@@ -641,21 +636,26 @@ func (t *Terminals) Run(c *rpc.Call, command string) (map[string]int, error) {
 	pump := func(r io.Reader, stderr bool) {
 		defer wg.Done()
 		buf := make([]byte, 32*1024)
+		var whole text.Whole
+		send := func(t string) {
+			if t != "" {
+				mu.Lock()
+				defer mu.Unlock()
+				_ = c.Emit(Data{Data: t, Stderr: stderr})
+			}
+		}
 		for {
 			n, err := r.Read(buf)
-			if n > 0 {
-				mu.Lock()
-				_ = c.Emit(Data{Data: strings.ToValidUTF8(string(buf[:n]), "�"), Stderr: stderr})
-				mu.Unlock()
-			}
+			send(whole.Next(buf[:n]))
 			if err != nil {
+				send(whole.Rest())
 				return
 			}
 		}
 	}
 	wg.Add(2)
-	go pump(out, false)
-	go pump(errp, true)
+	safe.Go(func() { pump(out, false) })
+	safe.Go(func() { pump(errp, true) })
 	stopped := make(chan struct{})
 	stop := context.AfterFunc(c.Ctx, func() {
 		defer close(stopped)
@@ -685,6 +685,14 @@ func (t *Terminals) Run(c *rpc.Call, command string) (map[string]int, error) {
 		return nil, err
 	}
 	return map[string]int{"exit_code": code}, nil
+}
+
+// typedCommand is a command as a line the shell of a session takes whole. What a person writes may end in a comment, a &
+// or a ;, or not be a command at all (a quote left open): typed as it is it took the end mark behind it along, and the
+// call waited for ever. `eval` keeps it apart. `command` before it keeps a syntax error from ending the line in ash and
+// dash; zsh's own `command` runs no builtins, its `builtin` does.
+func typedCommand(command string) string {
+	return `$([ "$ZSH_VERSION" ] && echo builtin || echo command) eval '` + strings.ReplaceAll(command, "'", `'\''`) + "'"
 }
 
 // Execute types one command into a session and streams until it prints its sentinel with the exit code.
@@ -774,7 +782,7 @@ func (t *Terminals) Execute(c *rpc.Call, name, command string, init *Spec) (map[
 		}
 	})
 	defer s.unview(vid)
-	if !s.write("printf '%s\\n' '" + start + "'; " + command + "; printf '%s:%s\\n' '" + end + "' \"$?\"\n") {
+	if !s.write("printf '%s\\n' '" + start + "'; " + typedCommand(command) + "; printf '%s:%s\\n' '" + end + "' \"$?\"\n") {
 		return nil, fmt.Errorf("%s takes no input now: it ended, or its program is not reading what was sent before", name)
 	}
 	select {

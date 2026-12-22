@@ -37,6 +37,7 @@ import { useDocumentTitle, usePageTitle } from '../lib/title';
 import { ShellContext } from '../components/page';
 import { makeSlot, PageSlotHost } from './PageSlotHost';
 import { NotFound } from '../pages/NotFound';
+import { DeletedNotice } from '../components/DeletedNotice';
 import { PageReadNotice } from '../components/FaultNotice';
 import { t } from '../i18n';
 import { currentTheme, setTheme, sky, skyPlace, THEME_KEY, themeChoice } from '../theme';
@@ -249,7 +250,12 @@ export function Shell({ brand }: { brand?: CoreBrand }) {
         <ShellContext.Provider value={{ scroller, draftHost: drafts.host, onTitleShownChange: setTitleShown }}>
           <main id="page" className="min-h-full" data-page-scroll="">
             <Stage
-              readNotice={<PageReadNotice />}
+              readNotice={
+                <>
+                  <DeletedNotice />
+                  <PageReadNotice />
+                </>
+              }
               notFound={(e) => <NotFound error={e} />}
               loading={<div className="h-40" aria-busy="true" />}
             />

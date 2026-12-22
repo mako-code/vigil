@@ -41,7 +41,7 @@ Each alert has a **level**:
 | **Warning** | needs a look: a deploy failed, a newer image is out, a disk at 75% |
 | **Notice** | for the record: a scheduled run, a resolution. The API and the CLI call this level `Ok` |
 
-A resolved alert keeps the level it reached, and notification channels are told when it resolves. **Dismiss** (`CloseAlert`) resolves one by hand, from the Alerts page, the bell or the Dashboard. An admin may dismiss any alert, anyone else the alerts of what they manage; Core's own alerts (such as Core downgraded) are an admin's to dismiss, so nobody else is offered it. Resolved alerts are kept for 30 days (`VIGIL_KEEP_ALERTS_FOR_DAYS`).
+A resolved alert keeps the level it reached, and notification channels are told when it resolves: always after they were told it opened, also when a channel is slow or Core restarts in between. After a restart a channel may hear an opening twice, with the same delivery id. **Dismiss** (`CloseAlert`) resolves one by hand, from the Alerts page, the bell or the Dashboard. An admin may dismiss any alert, anyone else the alerts of what they manage; Core's own alerts (such as Core downgraded) are an admin's to dismiss, so nobody else is offered it. Resolved alerts are kept for 30 days (`VIGIL_KEEP_ALERTS_FOR_DAYS`).
 
 ## Alert types {#alert-types}
 

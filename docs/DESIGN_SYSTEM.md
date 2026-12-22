@@ -197,6 +197,10 @@ that moves into whichever slot the shell draws, so it keeps its state when the w
   place); the lit tab pressed again takes its page back to the top.
 - **Leaving with a draft** asks once, "Leave without saving?" (`LeaveGuard`, `lib/drafts`), Keep editing the safe
   answer.
+- **A session that ends** asks for the sign-in over the window (`components/SignInOver.tsx`, `App.tsx`): the page under
+  it waits with its drafts for the same person. The shell is keyed by the person, so another one gets a window anew.
+- **A resource someone else deleted** keeps its open page, to read only: `DeletedNotice` in the shell's notice slot says
+  who deleted it, offers what was typed to copy, and the way back to its list.
 
 ### Settings
 
@@ -305,7 +309,10 @@ export function ThingPage({ id }: { id: string }) {
   at the page's foot, and the page keeps room for it), the draft kept across reads, ⌘S or Ctrl+S, read-only values for
   View. A section either has one save bar or holds switch rows that apply at once and say so in their row, never both.
   The save bar rests after the form it saves until the first edit, then docks at the scroll pane's foot (the shell's
-  draft host) while there is a draft: it is never made sticky by a page. A `FormSection`'s head is a `Section`'s
+  draft host) while there is a draft: it is never made sticky by a page. What was sent becomes the draft's base
+  (`lib/draft-state`, through `saving()` in `lib/drafts`): words typed while a save is under way stay a draft with Save
+  offered, and only a value someone else saved is a conflict ("Take the saved version", "Keep my version"). `hold` on
+  the bar says why Save waits (a row with no name), as the field itself does. A `FormSection`'s head is a `Section`'s
   (`CardHead`: the same offsets, the same edge-to-edge rule); the hairlines between its rows run edge to edge too, as
   a table's rows do. A form section whose body draws nothing just now (a closed `Collapsible`'s content, which Etro
   unmounts) is its head alone, unruled (`data-form-body`, `styles/app.css`): the page passes nothing for it. A `FormRow` puts its label in the left third and its control in the right two. The label hyphenates in
@@ -328,6 +335,9 @@ export function ThingPage({ id }: { id: string }) {
   (`Summary`, held in view while the steps scroll). The last step's button names the outcome ("Create and deploy") and
   is never disabled: pressed with something missing, it opens that step and says what is missing there. Leaving asks
   first once something was entered. A one-field create stays a dialog.
+- **A secret or a value** is typed in `ValueField` (`components/ValueField.tsx`), alone or in a `KeyValueEditor` row: one
+  line, dots with an eye at its end for a secret, and a pasted key or certificate arrives with its lines, still hidden
+  ("4 lines, hidden"). An `Input type="password"` is for what is one line by nature: a password, a token.
 - **Logs** (`components/LiveLogs.tsx`, Vigil's own log well on Etro's tokens) take the pane's full width and height, with one toolbar row: Live or
   Paused, the search with its options, a View popover for the levels, line count, clock, wrap and the other display
   switches, then Download. Scrolling up pauses following, and a Follow pill brings you back to the end.

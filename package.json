@@ -1,6 +1,6 @@
 {
   "name": "vigil",
-  "version": "1.1.3",
+  "version": "1.1.4",
   "private": true,
   "allowScripts": {
     "esbuild": false,
@@ -30,7 +30,7 @@
     "pretest:pwa": "npm run build",
     "test:pwa": "node e2e/pwa-local.mjs",
     "pretest:browser": "npm run pretest && npm run build",
-    "test:browser": "node e2e/release-check.mjs && node e2e/secret-share-check.mjs --both && node e2e/tailscale-check.mjs --both && node e2e/pwa-local.mjs",
+    "test:browser": "node e2e/release-check.mjs && node e2e/secret-share-check.mjs --both && node e2e/tailscale-check.mjs --both && node e2e/kept-work.mjs --both && node e2e/pwa-local.mjs",
     "pretest:routes": "npm run pretest:browser",
     "test:routes": "node e2e/route-sweep.mjs --temporary --strict --axe",
     "i18n:check": "node scripts/i18n-check.mjs",

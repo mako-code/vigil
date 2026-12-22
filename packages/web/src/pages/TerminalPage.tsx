@@ -45,6 +45,8 @@ export function TerminalPage(p: { kind: string }) {
   const ctl = useRef<TerminalControls | undefined>(undefined);
   const [session, setSession] = useState<Session | null | undefined>(undefined);
   const [again, setAgain] = useState(0);
+  /** the session's shell is over, or its server no longer has it (Core or the agent started again): only a new one helps */
+  const [over, setOver] = useState(false);
   const { ask, Asking } = useAsk();
 
   // a kept session: make it (server kind) or find it (session kind)
@@ -158,15 +160,32 @@ export function TerminalPage(p: { kind: string }) {
     }
   };
 
-  // a closed session made again under its own name and target
+  /** what the terminal says of itself; a kept session that failed is looked for, as a lost connection is no end */
+  const onState = (s: TerminalState, d?: string) => {
+    setState(s);
+    setDetail(d);
+    if (kind === 'exec') return;
+    setOver(s === 'ended');
+    if (s === 'failed' && session)
+      read('ListTerminals', {}).then(
+        (all) => setOver(!all.some((x) => x.server_id === session.server_id && x.agent_name === session.agent_name)),
+        // not known: Reconnect tries the one there was
+        () => {},
+      );
+  };
+
+  // a session that is over, or closed, made again under its own name and target
   const reopen = async () => {
-    const d = decodeSession(serverId, terminal || 'term');
+    const d = session ?? { ...decodeSession(serverId, terminal || 'term'), mode: undefined };
     try {
       const it = await write('CreateTerminal', {
         name: d.name,
         target: d.target,
         command: shell && shell !== 'auto' ? shell : undefined,
+        mode: d.mode,
+        recreate: 'Always',
       });
+      setOver(false);
       setDetail(undefined);
       setQuery({ terminal: it.agent_name });
       setAgain((n) => n + 1);
@@ -218,7 +237,7 @@ export function TerminalPage(p: { kind: string }) {
     );
   const kept =
     kind === 'exec' ? t('terminal.aFreshShellItEnds') : isAttach ? t('terminal.itsMainProcessWhatYou') : t('terminal.keptOnItsServerIt');
-  const closed = kind === 'session' && session === null;
+  const closed = (kind === 'session' && session === null) || over;
   const box = useRef<HTMLDivElement>(null);
   const h = useFootHeight(box, 24, [detail && state === 'failed']);
 
@@ -317,10 +336,7 @@ export function TerminalPage(p: { kind: string }) {
             copyOnSelect={copyOnSelect}
             autofocus
             controls={(c) => (ctl.current = c)}
-            onState={(s, d) => {
-              setState(s);
-              setDetail(d);
-            }}
+            onState={onState}
           />
         </div>
       </div>

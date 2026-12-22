@@ -18,7 +18,7 @@ import { MaintenanceEditor } from '../../components/MaintenanceEditor';
 import { cn } from '@/etro/lib/utils';
 import { SecretTextRow } from '../../components/SecretsLock';
 import { WebhookUrls } from '../../components/WebhookUrls';
-import { ConfigFilesRow, RegistryRows, WhereRows } from '../../components/AppFields';
+import { ConfigFilesRow, filesHold, RegistryRows, WhereRows } from '../../components/AppFields';
 import { ImageSettings } from '../../components/AppImage';
 import {
   BoolRow,
@@ -437,6 +437,7 @@ export function Settings({ app, save }: { app: any; save: (c: Record<string, unk
         count={Object.keys(d.changes).length}
         onReset={d.reset}
         conflict={d.conflictBar}
+        hold={filesHold(d.draft.watch_files)}
         onSave={() => save(d.changes)}
       />
     </div>

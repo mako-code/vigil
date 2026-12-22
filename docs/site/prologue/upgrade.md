@@ -14,12 +14,12 @@ Upgrading Vigil is replacing Core's image (or checkout) and starting it again; C
 
 ```sh
 curl -s https://vigil.example.com/health
-# {"ok":true,"version":"1.1.3"}
+# {"ok":true,"version":"1.1.4"}
 ```
 
 ## Where new versions come from
 
-Core reads the registry the release images are published to (`ghcr.io/mako-code/vigil-core` and `ghcr.io/mako-code/vigil-agent`) once a day, and **Check now** on **Settings › Core** reads it at once. Only full versions such as `1.1.3` are offered; pre-releases only when an admin turns on **Offer pre-releases**. To read a mirror on your network instead, set `VIGIL_UPDATE_REGISTRY`; to release versions you build yourself, see [A private release channel](/operations/private-release-channel).
+Core reads the registry the release images are published to (`ghcr.io/mako-code/vigil-core` and `ghcr.io/mako-code/vigil-agent`) once a day, and **Check now** on **Settings › Core** reads it at once. Only full versions such as `1.1.4` are offered; pre-releases only when an admin turns on **Offer pre-releases**. To read a mirror on your network instead, set `VIGIL_UPDATE_REGISTRY`; to release versions you build yourself, see [A private release channel](/operations/private-release-channel).
 
 ## Upgrading Core
 
@@ -28,15 +28,15 @@ Core reads the registry the release images are published to (`ghcr.io/mako-code/
 **By hand:** Vigil's `compose.yaml` takes the image from `VIGIL_IMAGE` (`ghcr.io/mako-code/vigil-core:latest` when unset). Pull the new one and recreate the container:
 
 ```sh
-VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.3 docker compose pull     # or keep :latest, or :1.1 for its fixes
-VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.3 docker compose up -d
-docker compose logs -f vigil                                            # "Vigil Core 1.1.3 on http://…"
+VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.4 docker compose pull     # or keep :latest, or :1.1 for its fixes
+VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.4 docker compose up -d
+docker compose logs -f vigil                                            # "Vigil Core 1.1.4 on http://…"
 ```
 
 To check the signature yourself first:
 
 ```sh
-cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.3
+cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.4
 ```
 
 From source:
@@ -58,7 +58,7 @@ Upgrade Core first, then each agent, to the same version. Until an agent is upgr
 
 **From the app:** a server whose agent runs as a container from the vigil-agent image has **Upgrade agent** on its page, and **Settings › Core** has **Upgrade agents** for all of them, one at a time. The agent is swapped for the new version with the same settings and key, and put back if it doesn't connect again within 2 minutes. A server outside its [maintenance windows](/observability/maintenance) waits for one unless you choose **Upgrade now anyway**. See [Upgrading an agent](/operations/upgrading#upgrading-an-agent).
 
-**By hand:** `docker pull ghcr.io/mako-code/vigil-agent:1.1.3`, then remove and run its container again with the same command and the same `/etc/vigil` (it holds the agent's key). See [Upgrading an agent by hand](/operations/upgrading#upgrading-an-agent-by-hand).
+**By hand:** `docker pull ghcr.io/mako-code/vigil-agent:1.1.4`, then remove and run its container again with the same command and the same `/etc/vigil` (it holds the agent's key). See [Upgrading an agent by hand](/operations/upgrading#upgrading-an-agent-by-hand).
 
 The agent Core runs for its own host upgrades with Core: it is in Core's image, and a checkout builds it with `npm run agent:go`.
 
@@ -71,6 +71,25 @@ An upgrade that crosses a major version (`1.x` to `2.0`) may change names the AP
 A database moves to the new version's schema when Core starts, and an older Core refuses to open it after that, without changing it. To go back, stop Core, put back the data directory you backed up before upgrading (the database and its `keys/` folder together), and start the older image. A backup made by a newer Vigil is refused by **Restore**. An agent goes back the same way it went forward: run its container again on the older image with the same `/etc/vigil`.
 
 ## By version {#by-version}
+
+### 1.1.4 {#v1-1-4}
+
+Upgrade Core first, then every agent: many of the [fixes](./release-notes#v1-1-4) are in the agent. Until a server's agent is upgraded, a rollback there goes by tag and images built on that server are not scanned; the run says so. No database migration or configuration change is needed. Some things behave differently:
+
+- **Two-step sign-in.** People in a group that `VIGIL_SECURITY_POLICY` gives by name are now asked to set it up. Their time to do so counts from the upgrade.
+- **Vulnerability policy.** With **All deploys** on, a first deploy and a rollback by hand can now be held up. A rollback that Vigil makes itself after a failed deploy never is.
+- **Syslog.** A receiver that asks for a client certificate now shows as failing. Its events were lost before.
+- **Deploy if changed** may redeploy an app once, if its settings or secrets changed since its last deploy.
+- **Environment values.** A secret that stands alone on its line, or a value you type on the app's page, is now written in quotes where Compose would cut it: `pass #word` arrived as `pass`. The next deploy gives the container the whole value. Lines you put in quotes yourself stay as they are. In a longer line, such a secret stops the deploy with a message that names it.
+- **Volume backups with stop** now scale a swarm service to 0 and back. A global service is refused, because it cannot be scaled.
+- **Restoring a volume** brings back links that point outside it. When you restore single files, such a link is left out and named.
+- **Rotating a swarm config or secret** takes longer, because Vigil waits for each service.
+- **Blueprints.** An app that 1.1.3 created from a file without `source` stays as it is until the file says `source: git` (or what it is). An `environment` written as a map with quotes, ` #` or line breaks, and a channel stored by name, show one pending change.
+- **Workflows.** A script can no longer start its own workflow.
+- **Checks.** Two checks with one name on an app both run, but the next change to its checks asks you to rename one.
+- **CLI.** Put options for `vigil ssh` before the server's name: everything after it goes to the server.
+
+At its first start, Core closes alerts of audit destinations that are off or gone, and ends share links and requests of deleted accounts.
 
 ### 1.1.3 {#v1-1-3}
 

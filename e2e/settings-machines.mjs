@@ -522,7 +522,7 @@ for (const [path, de, en] of [
     ['Deutsch', de],
     ['English', en],
   ]) {
-    await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+    await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
     await page.waitForTimeout(600);
     await page.getByRole('radio', { name: radio }).click();
     await page.waitForTimeout(1200);

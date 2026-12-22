@@ -309,7 +309,8 @@ const shot = (page, name) => page.screenshot({ path: join(out, `${name}.png`) })
 const articles = (page) =>
   page.locator('[data-dash=changes] [role=article]').evaluateAll((as) => as.map((a) => a.getAttribute('aria-label') ?? ''));
 const row = (page, card, text) => page.locator(`[data-dash=${card}] li`).filter({ hasText: text });
-const account = (page) => page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first();
+const account = (page) =>
+  page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first();
 
 const res = await all();
 const id = (type, name) => res[type]?.find((r) => r.name === name)?.id;

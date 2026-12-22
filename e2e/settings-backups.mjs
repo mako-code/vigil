@@ -608,7 +608,7 @@ if (S3) {
     ['Deutsch', 'Backups', 'Auf der Disk von Core'],
     ['English', 'Backups', "On Core's disk"],
   ]) {
-    await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+    await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
     await page.waitForTimeout(600);
     await page.getByRole('radio', { name: radio }).click();
     await page.waitForTimeout(1200);

@@ -163,6 +163,7 @@ export default {
   'audit.cancel': "Abbrechen",
   'audit.caPlaceholder': "-----BEGIN CERTIFICATE-----",
   'audit.chainBroken': "Die Kette ist bei Event {seq} gebrochen: {why}",
+  'audit.chainCut': "{n, plural, one {# Event hat} other {# Events haben}} an der Stelle, an der Vigil 1.1.3 oder älter einen langen Namen gekürzt hat, nur ein halbes Zeichen. Der Hash passt zum ganzen Zeichen: Sonst wurde nichts verändert.",
   'audit.chainHolds': "Kette intakt: {n, plural, one {# Event} other {# Events}} geprüft, {anchors, plural, one {# signierter Anker} other {# signierte Anker}}",
   'audit.changeRetention': "Aufbewahrung ändern",
   'audit.changeTheFilters': "Ändere die Filter oder den Zeitraum, um mehr zu sehen",

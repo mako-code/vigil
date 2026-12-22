@@ -91,7 +91,8 @@ test('deploy, run a command, logs, metrics, inspect: secrets interpolated going 
   });
   // stored and returned as written
   assert.equal(sb.config.environment, 'GREETING=hello\nTOKEN=${{ secrets.SB_SECRET }}');
-  assert.equal((await listed('vigil-test-one')).state, 'NotDeployed');
+  // (Unknown until Core has read the server's list for the first time, on its first poll)
+  await until('not deployed', async () => (await listed('vigil-test-one')).state === 'NotDeployed');
   const u = await v.run('DeploySandbox', { sandbox: sb.id });
   assert.ok(u.success, v.logsOf(u));
   assert.ok(!JSON.stringify(u).includes(SECRET), 'the secret never shows in the update');

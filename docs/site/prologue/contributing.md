@@ -91,7 +91,7 @@ The sandboxed Docker is shared by everything on your machine that tests against 
 The browser checks run by hand, in Chromium and WebKit; `e2e/README.md` in the repository lists every script and what it checks.
 
 ```sh
-npm run test:browser             # interactions in both engines, one-time sharing, Tailscale setup, the installed app
+npm run test:browser             # interactions in both engines, one-time sharing, Tailscale setup, typed work is kept, the installed app
 npm run test:routes              # every route and tab in both themes, on a temporary Core
 npm run test:docs                # the built docs at phone and tablet widths
 ```

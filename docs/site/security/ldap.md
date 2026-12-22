@@ -15,7 +15,7 @@ When directory sign-in is on and someone signs in with a name that is not a Vigi
 1. Vigil connects to the first server that answers, over TLS (see [Connections](#connections)).
 2. It binds with its own directory account (the **bind DN**) and searches for the person under the **search base** with the **filter**. What they typed goes into `{username}`, escaped (RFC 4515), so `*)(uid=*` is looked for as those eight characters, never as a wildcard.
 3. It binds as the person's DN, on a connection of its own, with the password they typed. An empty password is refused before anything is sent: an empty bind is an anonymous one, which most servers accept.
-4. It reads their groups, checks they may sign in, and makes their Vigil account the first time (or brings it up to date): their display name and email follow the directory.
+4. It reads their groups, checks they may sign in, and makes their Vigil account the first time (or brings it up to date): their display name and email follow the directory (an email removed there goes here too).
 5. Two-step sign-in follows, when they turned it on, and only then do their mapped groups change.
 
 A wrong password, an unknown username and a username that matches more than one person give the same answer, "That username and password do not match", and take the same time: when nobody is found, Vigil still makes a second connection and a bind that cannot succeed, so the directory is asked the same things either way. A bind the directory refuses for another reason (an account a 389 server has inactivated, say) answers the same too; Core's log has the directory's own words. Wrong tries count as they do for a Vigil password: by default, five within 15 minutes make the name wait (see [Lockout](./policies#lockout)).
@@ -100,7 +100,7 @@ The saved bind password only goes where it went before. When you add a server ad
 
 ## Groups {#groups}
 
-**Directory groups to Vigil groups** maps a directory group to a Vigil user group. A directory group is written as its name (`ops`) or its whole DN (`cn=ops,ou=groups,dc=example,dc=org`); case and spaces after commas do not count.
+**Directory groups to Vigil groups** maps a directory group to a Vigil user group. A directory group is written as its name (`ops`) or its whole DN (`cn=ops,ou=groups,dc=example,dc=org`); case, spaces after commas and how a character is escaped (`\,` or `\2C`) do not count.
 
 At each sign-in, for each Vigil group that has a mapping, the person is added when they are in one of its directory groups and taken out when they are in none. Vigil groups with no mapping are left as they are, so you can still add people to them by hand. The change is in the log as UpdateUserGroupsFromDirectory.
 
@@ -115,7 +115,7 @@ Mapping by name matches a group of that name anywhere the directory says the per
 
 ## When someone leaves {#leaving}
 
-Every 5 minutes (`VIGIL_LDAP_CHECK_INTERVAL_S`, see [Configuration](/start/configuration#core-directory-sign-in)) Vigil asks the directory about every person who signs in with it. Someone deleted, disabled, locked, no longer matched by the filter, or no longer in a group that may sign in is signed out everywhere: their sessions end and their API keys stop working, so within 5 minutes at most. Their Users page says **Refused by the directory**, with the reason.
+Every 5 minutes (`VIGIL_LDAP_CHECK_INTERVAL_S`, see [Configuration](/start/configuration#core-directory-sign-in)) Vigil asks the directory about every person who signs in with it. Someone deleted, disabled, locked, no longer matched by the filter, or no longer in a group that may sign in is signed out everywhere: their sessions end and their API keys stop working, so within 5 minutes at most. The check reads the person's own entry, so another username does not sign anyone out: neither one they gave their Vigil account under **Your account** nor a filter that finds people by email. They keep signing in with their directory name. Their Users page says **Refused by the directory**, with the reason.
 
 A directory that cannot be reached changes nothing: nobody is signed out because of an outage. A person the directory will not answer about (it refers Vigil to another server for their entry) is skipped and asked again next time; everyone else is still asked. Commands they started from a terminal page end with their sessions, as their open pages do. When the directory lets them in again, their next sign-in works and clears the mark.
 

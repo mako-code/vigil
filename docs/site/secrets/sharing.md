@@ -18,7 +18,7 @@ Open Vigil over HTTPS. Choose one of these starting points in **Secrets**.
 3. Choose **Create link**, then **Copy link**. You cannot retrieve the complete link again after closing the dialog.
 4. Send the full link privately. Treat it like the password itself. If you sent it to the wrong person, go to **Secrets › Share links not yet opened**. Match the first eight characters after `/share/` and choose **Take back**.
 
-A link nobody opened yet stops working when it expires, when you take it back, when an admin turns sharing off, and when your account is [deactivated](/security/users#deactivating-someone).
+A link nobody opened yet stops working when it expires, when you take it back, when an admin turns sharing off, and when your account is [deactivated](/security/users#deactivating-someone) or deleted.
 
 ### A link made from a saved secret ends with its value {#ends-with-its-value}
 

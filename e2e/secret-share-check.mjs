@@ -156,6 +156,8 @@ await checkInBrowsers({ admin: ['admin', password], env: { VIGIL_LOCAL_AGENT: 'f
   assert.equal(await page.locator('[data-make-link]').getAttribute('aria-disabled'), 'true');
   // several lines, spaces at both ends, and markup that must stay text
   const value = '  message-⌛\n<img src=x onerror="window.__drawn=1"><b>second</b> line  ';
+  // (hidden, the field is one line to type in: several are typed where they show)
+  await page.getByRole('button', { name: 'Show the value' }).click();
   await field.fill(value);
   const { link, request } = await make();
   assert.deepEqual(Object.keys(request).sort(), ['ciphertext', 'hours', 'require_sign_in']);

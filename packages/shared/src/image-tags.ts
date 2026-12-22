@@ -47,6 +47,24 @@ export function parseTag(tag: string): TagVersion | null {
   return { tag, prefix: m[1]!.toLowerCase(), nums: m[2]!.split('.').map(Number), pre, suffix };
 }
 
+/**
+ * Git tags in the order they were released: versions as versions (v1.10.0 after v1.9.0, and after v1.10.0-rc.1), also
+ * behind a name of their own (api/v1.2.0); anything else by name, its numbers as numbers.
+ */
+export function compareGitTags(a: string, b: string): number {
+  const by = (x: string, y: string) => x.localeCompare(y, 'en', { numeric: true });
+  const read = (t: string) => {
+    // the first number that begins the tag or follows a separator, with its v
+    const m = /(?:^|[^A-Za-z0-9.])(?=v?\d)/i.exec(t);
+    const at = m ? m.index + m[0].length : 0;
+    const v = m && parseTag(t.slice(at));
+    return v ? { name: t.slice(0, at), v } : undefined;
+  };
+  const [x, y] = [read(a), read(b)];
+  if (!x || !y || x.name !== y.name) return by(a, b);
+  return compareVersions(x.v, y.v) || by(a, b);
+}
+
 /** Compare two versions: numbers as numbers, a release above its prereleases. */
 export function compareVersions(a: TagVersion, b: TagVersion): number {
   for (let i = 0; i < Math.max(a.nums.length, b.nums.length); i++) {
@@ -277,6 +295,19 @@ export type ComposeImageAt =
   /** found: the service writes an image, in a form Vigil does not change */
   | { kind: 'none'; why: string; found?: boolean };
 
+/** `$NAME`, `${NAME}`, or either with a default (`${NAME:-main}`, `${NAME-main}`), alone: the variable and its default. */
+function soleVariable(text: string): { name: string; fallback?: string } | undefined {
+  const m = /^\$(?:([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*)(?::?-([^${}]*))?\})$/.exec(text);
+  return m ? { name: (m[1] ?? m[2])!, ...(m[3] ? { fallback: m[3] } : {}) } : undefined;
+}
+/** An image whose tag alone is a variable (`ghcr.io/acme/web:${WEB_TAG:-main}`): its repository, and that variable. */
+function tagVariable(text: string): { repo: string; name: string; fallback?: string } | undefined {
+  const at = text.indexOf('$');
+  if (at < 2 || text[at - 1] !== ':') return undefined;
+  const v = soleVariable(text.slice(at));
+  return v && { repo: text.slice(0, at - 1), ...v };
+}
+
 /** Where a compose service's image is written: a literal reference, a tag held by a variable, or neither. */
 export function composeImageAt(compose: string, service: string): ComposeImageAt {
   const doc = parseDocument(compose);
@@ -290,8 +321,10 @@ export function composeImageAt(compose: string, service: string): ComposeImageAt
     return { kind: 'none', why: `${service} has no image line of its own` };
   const v = img.value;
   if (!v.includes('$')) return { kind: 'literal', text: v };
-  const m = /^[^$]+:\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(v);
-  return m ? { kind: 'variable', name: m[1]! } : { kind: 'none', why: `${service}'s image is built from variables (${v})`, found: true };
+  const held = tagVariable(v);
+  return held
+    ? { kind: 'variable', name: held.name }
+    : { kind: 'none', why: `${service}'s image is built from variables (${v})`, found: true };
 }
 
 /**
@@ -440,7 +473,8 @@ const envNameOf = (service: string) => service.toUpperCase().replace(/[^A-Z0-9]+
  *   - `image: ghcr.io/acme/web:1.4` in the app's own compose text (an app whose file Vigil holds): that line;
  *   - `image: ghcr.io/acme/web:${WEB_TAG}`: the variable WEB_TAG in the app's environment (a tag only);
  *   - `image: ${WEB_IMAGE}`: the variable WEB_IMAGE, the whole reference (a digest too). Its current value in the
- *     app's environment says the repository, so it must be set there first.
+ *     app's environment, or its default in the file (`${WEB_IMAGE:-ghcr.io/acme/web:1.4}`), says the repository, so
+ *     one of them must be there first.
  * A literal line in a file Vigil does not hold (git, on the host) is never rewritten: that is a problem, with its fix.
  * `files` are the app's compose files as last read (a UI app: its own text, first); the last that writes a
  * service's image counts, as compose merges them. Pure.
@@ -472,8 +506,8 @@ export function planAppImages(o: {
       no(`${service} has no image line in the app's compose files`);
       continue;
     }
-    const whole = /^\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(text);
-    const tagged = /^([^$]+):\$\{?([A-Za-z_][A-Za-z0-9_]*)\}?$/.exec(text);
+    const whole = soleVariable(text);
+    const tagged = tagVariable(text);
     if (!text.includes('$')) {
       const next = imageWithTag(text, given, what);
       if ('error' in next) {
@@ -495,8 +529,8 @@ export function planAppImages(o: {
       compose = r.text;
       changes.push({ service, from: text, to: next.image, where: 'compose' });
     } else if (whole) {
-      const name = whole[1]!;
-      const cur = envValue(environment, name);
+      const name = whole.name;
+      const cur = envValue(environment, name) || whole.fallback;
       if (!cur) {
         no(
           `its image is the variable ${name}: set ${name} in the app's environment first (to the image it runs now), so Vigil knows its repository`,
@@ -516,9 +550,8 @@ export function planAppImages(o: {
       environment = r.text;
       changes.push({ service, from: cur, to: next.image, where: 'env', variable: name });
     } else if (tagged) {
-      const repo = tagged[1]!;
-      const name = tagged[2]!;
-      const cur = envValue(environment, name) ?? 'latest';
+      const { repo, name } = tagged;
+      const cur = envValue(environment, name) || tagged.fallback || 'latest';
       const next = imageWithTag(repo, given, what);
       if ('error' in next) {
         no(next.error);

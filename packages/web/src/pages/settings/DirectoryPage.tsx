@@ -112,6 +112,8 @@ function Directory() {
     try {
       const r = await write('UpdateLdapSettings', c);
       saved.mutate({ ...r, bind_password: '' });
+      // the password is sealed and never read back: once sent it is no draft (one typed meanwhile is)
+      d.setDraft((x) => (x.bind_password === c.bind_password ? { ...x, bind_password: '' } : x));
     } catch (e) {
       saved.refetch();
       throw e;

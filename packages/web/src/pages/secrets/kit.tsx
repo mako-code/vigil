@@ -18,7 +18,8 @@ import { toast } from '@/etro/ui/toast';
 import { cn } from '@/etro/lib/utils';
 import { ApiError, ApprovalWaits } from '../../lib/api';
 import { failed, succeeded } from '../../lib/outcome';
-import { unlockSecrets } from '../../lib/secrets';
+import { secretsHidden, unlockSecrets } from '../../lib/secrets';
+import { useValue } from '../../lib/signal';
 import {
   moveSecret,
   NAME_RE,
@@ -102,12 +103,14 @@ export function Value(p: { id: string; env: string; is_secret: boolean; plain?: 
   const eye = useRef<HTMLButtonElement>(null);
   const hide = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(hide.current), []);
-  // a different value (another environment or target) starts masked
+  const hidden = useValue(secretsHidden);
+  // a different value (another environment or target) starts masked, and so does each once secrets are locked again or the
+  // session is over
   useEffect(() => {
     clearTimeout(hide.current);
     setRevealed(false);
     setShown(null);
-  }, [p.id, p.env, p.target?.type, p.target?.id]);
+  }, [p.id, p.env, p.target?.type, p.target?.id, hidden]);
   const mask = () => {
     clearTimeout(hide.current);
     setRevealed(false);

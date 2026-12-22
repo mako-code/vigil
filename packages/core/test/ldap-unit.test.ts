@@ -11,6 +11,7 @@ import {
   escapeFilterValue,
   fillFilter,
   groupMatches,
+  filterForKnown,
   normalizeDn,
   rdnValue,
   DEFAULT_USER_FILTER,
@@ -39,6 +40,19 @@ test('DNs: compared without case or spaces; the first RDN value is the name', ()
   assert.equal(normalizeDn(' CN=Ops , OU=Groups,dc=Example,dc=org'), 'cn=ops,ou=groups,dc=example,dc=org');
   assert.equal(rdnValue('cn=Ops,ou=groups,dc=example,dc=org'), 'Ops');
   assert.equal(rdnValue('CN=Smith\\, John,OU=People'), 'Smith, John');
+  // OpenLDAP writes the comma, and any byte, in hex
+  assert.equal(rdnValue('cn=Ops\\2C EU,ou=groups'), 'Ops, EU');
+  assert.equal(rdnValue('cn=Caf\\C3\\A9,ou=groups'), 'Café');
+  assert.equal(normalizeDn('cn=Ops\\2C EU,dc=x'), normalizeDn('CN=Ops\\, EU, DC=x'));
+  assert.notEqual(normalizeDn('cn=Ops\\,dc=x'), normalizeDn('cn=Ops,dc=x'), 'an escaped comma parts nothing');
+});
+
+test('the filter for someone known by DN asks nothing about their name, and everything else as before', () => {
+  assert.equal(
+    filterForKnown('(&(objectClass=person)(|(uid={username})(mail={username}@example.org))(memberOf=cn=staff,dc=x))'),
+    '(&(objectClass=person)(|(uid=*)(mail=*))(memberOf=cn=staff,dc=x))',
+  );
+  assert.equal(filterForKnown('(&(uid={username})(!(cn={username})))'), '(&(uid=*)(!(!(objectClass=*))))');
 });
 
 test('groupMatches: a DN when it has "=", else a name; case does not count', () => {

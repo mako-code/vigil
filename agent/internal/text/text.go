@@ -385,6 +385,7 @@ var (
 	singleQuoted        = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `'`)
 	oneLineSingleQuoted = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `'[^'\n]*'[ \t]*$`)
 	assignment          = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp)
+	quotedValue         = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `['"]`)
 	blankOrComment      = regexp.MustCompile(`^` + sp + `(?:#.*)?$`)
 	afterQuote          = regexp.MustCompile(`^[ \t]*(?:#.*)?$`)
 	singleBad           = regexp.MustCompile(`['\n\r]`)
@@ -451,6 +452,32 @@ func merge(rs []Interpolated) Interpolated {
 	return Interpolated{Text: b.String(), Used: used.list, Missing: missing.list, Secrets: secrets.list}
 }
 
+// quotedForItsSecret is `KEY=${{ secrets.S }}` and nothing else on the line, where compose would cut the secret or change
+// it (a ` #` begins a comment, white space at its ends goes, quotes and backslashes are read): the same line with its
+// value in single quotes, which gives it back whole. A line no quotes help stays as it is, and is refused by what looks
+// at it next (as text.ts quotedForItsSecret).
+func quotedForItsSecret(line string, vars map[string]Var) string {
+	masked := maskRefs(line)
+	at := assignment.FindStringIndex(masked)
+	if at == nil {
+		return line
+	}
+	value := strings.TrimRight(line[at[1]:], " \t\r")
+	r := Interpolate(value, vars)
+	if len(r.Used) != 1 {
+		return line
+	}
+	v := vars[r.Used[0]]
+	if !v.IsSecret || r.Text != v.Value {
+		return line
+	}
+	changes := strings.Contains(v.Value, " #") || strings.TrimFunc(v.Value, isJSSpaceRune) != v.Value || strings.ContainsAny(v.Value, `"\`)
+	if !changes || strings.ContainsAny(v.Value, "'\n\r") || strings.HasSuffix(v.Value, `\`) {
+		return line
+	}
+	return line[:at[1]] + "'" + value + "'"
+}
+
 func fillSingleQuotedLine(line string, vars, escaped map[string]Var) Interpolated {
 	masked := maskRefs(line)
 	open := len(singleQuoted.FindString(masked))
@@ -503,6 +530,9 @@ func InterpolateForCompose(t string, vars map[string]Var, kind string) (Interpol
 	lines := strings.Split(t, "\n")
 	for i, line := range lines {
 		inside := untrusted
+		if !inside {
+			line = quotedForItsSecret(line, vars)
+		}
 		opensSingle := singleQuoted.MatchString(maskRefs(line))
 		var r Interpolated
 		if !inside && opensSingle {
@@ -533,8 +563,8 @@ func InterpolateForCompose(t string, vars map[string]Var, kind string) (Interpol
 				if singleBad.MatchString(v.Value) || endsBackslashQuote.MatchString(r.Text) {
 					return Interpolated{}, &ComposeFillError{"The secret " + SecretRef(name) + " contains a single quote or a line break, or ends with a backslash, which a single-quoted env value cannot hold: set it in the compose file's environment instead"}
 				}
-			} else if quoteBad.MatchString(v.Value) {
-				return Interpolated{}, &ComposeFillError{"The secret " + SecretRef(name) + " contains a quote, a backslash or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='" + strings.ReplaceAll(SecretRef(name), "'", `"`) + "', nothing after it), or set it in the compose file's environment"}
+			} else if quoteBad.MatchString(v.Value) || (strings.Contains(v.Value, " #") && !quotedValue.MatchString(maskRefs(line))) {
+				return Interpolated{}, &ComposeFillError{"The secret " + SecretRef(name) + " contains a quote, a backslash, a # after a space or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='" + strings.ReplaceAll(SecretRef(name), "'", `"`) + "', nothing after it), or set it in the compose file's environment"}
 			}
 		}
 		for _, x := range r.Used {

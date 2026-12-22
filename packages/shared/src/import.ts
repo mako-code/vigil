@@ -189,6 +189,11 @@ export const IMPORT_WARNINGS = [
   'channelOff',
   // the folder its values would go to holds secrets already: they go to {folder}
   'folderTaken',
+  // the value of {name} cannot be told: it names a variable the source's files do not set, or compose does not read its
+  // line: it is left out
+  'envUnresolved',
+  // {name} holds what no line of an environment can (a line break, a quote beside what needs quoting): it is left out
+  'envNotHeld',
   // an environment of more lines than the importer reads ({n} values read): the rest is left out
   'environmentCut',
   // a compose project of its name ({project}) runs from another folder ({directory}): the folder is not

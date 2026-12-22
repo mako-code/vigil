@@ -25,6 +25,7 @@ import { useValue } from '../../lib/signal';
 import { useRead } from '../../lib/reads';
 import { kindName } from '../../lib/kinds';
 import { cronWords } from '../../lib/schedule-words';
+import { countRuns } from '../../lib/schedule-count';
 import { Section } from '../../components/page';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/Table';
 import { Empty } from '../../components/app-parts';
@@ -325,7 +326,8 @@ export function SchedulesTab() {
 /** What every schedule comes to, after the list: the next 24 hours across them, in order, then the week ahead. */
 function Summary({ all }: { all: Schedule[] }) {
   useValue(tick);
-  const end = Date.now() + DAY;
+  const now = Date.now();
+  const end = now + DAY;
   const day: { s: Schedule; at: number }[] = [];
   for (const s of all.filter(isOn)) {
     const n = nextRuns(s.format, s.schedule, zone(s), 24);
@@ -333,6 +335,9 @@ function Summary({ all }: { all: Schedule[] }) {
     for (const r of (n.runs ?? []).slice(0, 4)) if (r.getTime() <= end) day.push({ s, at: r.getTime() });
   }
   day.sort((a, b) => a.at - b.at).splice(12);
+  // the list is cut; what it is a list of is counted whole
+  const running = all.filter((s) => isOn(s) && !!s.cron);
+  const inDay = running.reduce((n, s) => n + countRuns(s.cron!, zone(s), [{ from: now, to: end }])[0]!, 0);
   // the week ahead: each of the next seven days, how many runs and which schedules run then
   const start = new Date();
   start.setHours(0, 0, 0, 0);
@@ -346,17 +351,16 @@ function Summary({ all }: { all: Schedule[] }) {
       names: new Map<string, number>(),
     };
   });
-  const weekEnd = start.getTime() + 7 * DAY;
-  for (const s of all.filter(isOn)) {
-    for (const r of nextRuns(s.format, s.schedule, zone(s), 500).runs ?? []) {
-      const at = r.getTime();
-      if (at > weekEnd) break;
-      const d = days.findLast((x) => at >= x.start);
-      if (!d) continue;
-      d.n++;
-      d.names.set(s.name, (d.names.get(s.name) ?? 0) + 1);
-    }
-  }
+  const weekEnd = new Date(start);
+  weekEnd.setDate(start.getDate() + 7);
+  const stretches = days.map((d, i) => ({ from: Math.max(now, d.start), to: days[i + 1]?.start ?? weekEnd.getTime() }));
+  for (const s of running)
+    countRuns(s.cron!, zone(s), stretches).forEach((n, i) => {
+      if (!n) return;
+      const d = days[i]!;
+      d.n += n;
+      d.names.set(s.name, (d.names.get(s.name) ?? 0) + n);
+    });
   // a week of days alike (the same runs every day after today) says nothing the next 24 hours do not
   const sig = (d: { n: number; names: Map<string, number> }) => `${d.n}|${[...d.names.entries()].sort().join(',')}`;
   const rest = days.slice(1);
@@ -369,7 +373,9 @@ function Summary({ all }: { all: Schedule[] }) {
           {t('schedules.theNext24Hours')}
           <span className="text-ui font-normal text-muted-foreground">
             {day.length
-              ? t('count.run', { n: day.length })
+              ? inDay > day.length
+                ? t('schedules.firstOfRuns', { n: inDay, shown: day.length })
+                : t('count.run', { n: day.length })
               : all.some(isOn)
                 ? t('schedules.nothingRunsEveryScheduleOn')
                 : t('schedules.nothingRunsEveryScheduleIs')}
@@ -421,14 +427,14 @@ function Summary({ all }: { all: Schedule[] }) {
         <MovingRows className="py-1">
           {days.map((d) => (
             <div key={d.start} className="flex min-w-0 items-start gap-3 px-4 py-2 text-ui">
-              <span className="w-7 shrink-0 text-right font-medium text-foreground tabular-nums">{d.n}</span>
+              <span className="min-w-7 shrink-0 text-right font-medium text-foreground tabular-nums">{fmt().int(d.n)}</span>
               <span className="grid min-w-0">
                 <span className="text-foreground">{d.label}</span>
                 <span className="truncate text-meta text-muted-foreground">
                   {d.n
                     ? [...d.names.entries()]
                         .sort((a, b) => b[1] - a[1])
-                        .map(([n, k]) => (k > 1 ? `${n} ×${k}` : n))
+                        .map(([n, k]) => (k > 1 ? `${n} ×${fmt().int(k)}` : n))
                         .join(', ')
                     : t('schedules.nothingRuns')}
                 </span>

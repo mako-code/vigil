@@ -1,4 +1,4 @@
-import { t, locale } from '../i18n';
+import { fmt, t, locale } from '../i18n';
 import { readCron, readSchedule, type Reading } from './schedule-read';
 
 /** a weekday's name in the person's language (0 = Sunday), from Intl */
@@ -14,6 +14,10 @@ function say(r: Reading): string {
       return t('schedules.everyNSeconds', { n: r.n });
     case 'hours':
       return t('schedules.everyNHours', { n: r.n });
+    case 'hourAt':
+      return t('schedules.everyHourAt', { at: fmt().list(r.at) });
+    case 'dayAt':
+      return t('schedules.everyDayAt', { time: fmt().list(r.at) });
     case 'hour':
       return t('schedules.everyHour');
     case 'day':

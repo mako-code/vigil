@@ -15,7 +15,6 @@ import (
 	"sync"
 	"syscall"
 	"time"
-	"unicode/utf8"
 
 	"github.com/mako-code/vigil/agent/internal/js"
 	"github.com/mako-code/vigil/agent/internal/proc"
@@ -80,7 +79,11 @@ type Ran struct {
 	Code int
 	Out  string
 	Err  string
+	// Cut says that Out is only the end of what msb wrote
+	Cut bool
 }
+
+const outMax = 8 * 1024 * 1024
 
 func tail(s string, n int) string {
 	if len(s) > n {
@@ -109,7 +112,7 @@ func Run(ctx context.Context, bin string, args []string, timeout time.Duration, 
 	var out, errb strings.Builder
 	cmd.Stdout, cmd.Stderr = &out, &errb
 	err := cmd.Run()
-	r := Ran{Out: tail(out.String(), 8*1024*1024), Err: tail(errb.String(), 1024*1024)}
+	r := Ran{Out: tail(out.String(), outMax), Err: tail(errb.String(), 1024*1024), Cut: out.Len() > outMax}
 	var ee *exec.ExitError
 	switch {
 	case err == nil:
@@ -537,56 +540,6 @@ type ExecResult struct {
 	ExitCode int `json:"exit_code"`
 }
 
-type streamPump struct {
-	mu     *sync.Mutex
-	kind   string
-	emit   proc.Emit
-	redact []string
-	carry  string
-	kept   strings.Builder
-	// hold is what a long line keeps back when it is flushed: one character less than the longest form
-	// of a secret, so one cut by the flush is whole, and hidden, when its rest comes
-	hold  int
-	sized bool
-}
-
-func (p *streamPump) flush(t string) {
-	if t == "" {
-		return
-	}
-	shown := text.Redact(t, p.redact)
-	p.kept.WriteString(shown)
-	p.mu.Lock()
-	p.emit(proc.Out{Kind: p.kind, Text: shown})
-	p.mu.Unlock()
-}
-
-func (p *streamPump) Write(b []byte) (int, error) {
-	t := p.carry + js.ValidUTF8(b)
-	cut := strings.LastIndexByte(t, '\n')
-	if cut >= 0 {
-		p.carry = t[cut+1:]
-		p.flush(t[:cut+1])
-	} else {
-		p.carry = t
-	}
-	if len(p.carry) > 8192 {
-		if !p.sized {
-			p.sized = true
-			p.hold = max(0, text.LongestForm(p.redact)-1)
-		}
-		// redacted before it is cut: what is flushed holds no whole secret, what is kept may hold the start of one
-		shown := text.Redact(p.carry, p.redact)
-		at := max(0, len(shown)-p.hold)
-		for at > 0 && !utf8.RuneStart(shown[at]) {
-			at--
-		}
-		p.flush(shown[:at])
-		p.carry = shown[at:]
-	}
-	return len(b), nil
-}
-
 // Exec is msb.exec: a one-off command on stdin (never on argv), its output streamed.
 func (h *Host) Exec(ctx context.Context, name, command, workdir string, timeoutS float64, redact []string, emit proc.Emit) (ExecResult, error) {
 	if err := CheckName(name); err != nil {
@@ -611,8 +564,8 @@ func (h *Host) Exec(ctx context.Context, name, command, workdir string, timeoutS
 	shownCmd := text.Redact(command, redact)
 	emit(proc.StageEvent("Run", shownCmd))
 	var mu sync.Mutex
-	out := &streamPump{mu: &mu, kind: "out", emit: emit, redact: redact}
-	errp := &streamPump{mu: &mu, kind: "err", emit: emit, redact: redact}
+	out := proc.NewPump(&mu, "out", emit, redact, 4*1024*1024)
+	errp := proc.NewPump(&mu, "err", emit, redact, 4*1024*1024)
 	cmd := exec.CommandContext(ctx, b, args...)
 	cmd.Env = proc.CleanEnv()
 	cmd.Stdin = strings.NewReader(command)
@@ -620,8 +573,8 @@ func (h *Host) Exec(ctx context.Context, name, command, workdir string, timeoutS
 	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
 	cmd.WaitDelay = 3 * time.Second
 	runErr := cmd.Run()
-	out.flush(out.carry)
-	errp.flush(errp.carry)
+	out.Flush()
+	errp.Flush()
 	code := 0
 	extra := ""
 	var ee *exec.ExitError
@@ -633,7 +586,7 @@ func (h *Host) Exec(ctx context.Context, name, command, workdir string, timeoutS
 		code = -1
 		extra = runErr.Error()
 	}
-	stdout, stderr := tail(out.kept.String(), 4*1024*1024), tail(errp.kept.String(), 4*1024*1024)+extra
+	stdout, stderr := out.Result(), errp.Result()+extra
 	aborted := ctx.Err() != nil
 	if aborted {
 		stderr += "Cancelled\n"
@@ -686,10 +639,11 @@ func (h *Host) Follow(ctx context.Context, name string, tailN int, sessions bool
 	}
 	buf := make([]byte, 64*1024)
 	carry := ""
+	var whole text.Whole
 	for {
 		n, rerr := pipe.Read(buf)
 		if n > 0 {
-			t := carry + js.ValidUTF8(buf[:n])
+			t := carry + whole.Next(buf[:n])
 			cut := strings.LastIndexByte(t, '\n')
 			if cut >= 0 {
 				for _, l := range ParseLogLines(t[:cut], sessions) {

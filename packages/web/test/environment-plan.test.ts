@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readComposeEnv } from '@vigil/shared/compose-env';
 import { planEnvironment, saveEnvironment } from '../src/pages/app-new/environment-plan.ts';
 
 test('screen visibility and the choice to store a secret are independent', async () => {
@@ -50,4 +51,25 @@ test('a failed store never falls back to writing a literal into the app', async 
     ),
     /refused/,
   );
+});
+
+test('a new app’s variables are written as its deploy reads them, and a stored secret holds the value itself', async () => {
+  const key = '-----BEGIN KEY-----\nabc+/def==\n-----END KEY-----\n';
+  const stored: string[] = [];
+  const text = await saveEnvironment(
+    planEnvironment(
+      'web',
+      [
+        { id: 'a', key: 'KEY', value: key },
+        { id: 'b', key: 'TOKEN', value: '"a # b"', store: true },
+        { id: 'c', key: 'NOTE', value: 'a # b' },
+      ],
+      [],
+    ),
+    async (_key, _name, value) => void stored.push(value),
+    () => {},
+  );
+  assert.deepEqual(stored, ['a # b']);
+  const { values, unread } = readComposeEnv([text]);
+  assert.deepEqual([values.get('KEY'), values.get('NOTE'), unread], [key, 'a # b', []]);
 });

@@ -16,9 +16,9 @@ import { cn } from '@/etro/lib/utils';
 import { providerOfMethod, type SessionInfo } from '@vigil/shared';
 import { ApiError, read, write } from '../lib/api';
 import { ago, dateTime } from '../lib/format';
+import { hangUp, reconnectNow } from '../lib/live';
 import { failed, succeeded } from '../lib/outcome';
 import { useRead } from '../lib/reads';
-import { go } from '../lib/router';
 import { providerName } from '../lib/sign-in';
 import { FaultNotice } from './FaultNotice';
 import { useAsk } from './AskFirst';
@@ -104,12 +104,14 @@ export function Sessions(p: {
   const shown = all ? ordered : ordered.slice(0, FIRST);
 
   const out = async (s: SessionInfo) => {
+    if (s.current) hangUp();
     const done = await said(
       () => (own ? write('RevokeMySession', { id: s.id }) : write('RevokeUserSessions', { user: p.user!.id, id: s.id })),
       t('audit.signedOut'),
     );
     // this browser's own session: there is nobody signed in here any more
-    if (done !== undefined && s.current) return go('/');
+    if (done !== undefined && s.current) return void (window.location.href = '/');
+    reconnectNow();
     r.refetch();
   };
   const outMany = async (which: 'others' | 'all') => {
@@ -125,11 +127,13 @@ export function Sessions(p: {
       danger: true,
     });
     if (!yes) return;
+    const here = own && which === 'all';
+    if (here) hangUp();
     const done = await said(() =>
       own ? write(which === 'others' ? 'RevokeMyOtherSessions' : 'SignOutEverywhere') : write('RevokeUserSessions', { user: p.user!.id }),
     );
-    if (done === undefined) return;
-    if (own && which === 'all') return void (window.location.href = '/');
+    if (done === undefined) return reconnectNow();
+    if (here) return void (window.location.href = '/');
     r.refetch();
   };
 

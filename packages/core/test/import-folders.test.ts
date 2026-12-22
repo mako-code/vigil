@@ -194,3 +194,45 @@ test('importing again changes nothing; the hand-over is a checklist (nothing cal
   assert.ok(list.some((e: any) => e.details?.kind === 'folders'));
   await v.write('EndImport', { session });
 });
+
+test('an app deployed from an imported folder runs with the environment it had: quotes, comments and variables as compose reads them', async () => {
+  const name = `${P}env`;
+  const root2 = join(root, 'more');
+  const compose = `services:\n  a:\n    image: busybox:1.37\n    command: [sh, -c, "env | grep ^X_ | sort; sleep 600"]\n    env_file: [.env]\n    stop_grace_period: 1s\n`;
+  put(join(root2, name, 'compose.yaml'), compose);
+  put(
+    join(root2, name, '.env'),
+    'X_USER=shop\nX_PASS="s3c ret" # the db\nX_URL=postgres://${X_USER}:${X_PASS}@db\nX_NOTE=\'a #b\'\nX_JSON={"a": "$X_USER"}\nX_PEM="l1\nl2"\nX_LAST=ok\n',
+  );
+  const seen = () =>
+    docker(['logs', `${name}-a-1`])
+      .split('\n')
+      .filter(Boolean);
+  const ran = async () => {
+    for (let i = 0; i < 40 && !seen().includes('X_LAST=ok'); i++) await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 300));
+    return seen();
+  };
+  try {
+    docker(['compose', '--project-directory', join(root2, name), '-f', join(root2, name, 'compose.yaml'), '-p', name, 'up', '-d']);
+    const before = await ran();
+    assert.ok(before.includes('X_URL=postgres://shop:s3c ret@db'), before.join('\n'));
+    const p = await v.write('ConnectImportSource', { source: 'folders', server: 'local', folder: root2 });
+    const row = p.rows.find((r: any) => r.group === 'apps');
+    assert.deepEqual(
+      row.warnings.filter((w: any) => w.code.startsWith('env')),
+      [{ code: 'envNotHeld', params: { name: 'X_PEM' } }],
+      'the one no line of an environment holds is said',
+    );
+    const u = await v.run('RunImport', { session: p.session, environment: 'base', choices: {}, tokens: {} });
+    assert.ok(u.success, v.logsOf(u));
+    const d = await v.run('DeployApp', { app: name });
+    assert.ok(d.success, v.logsOf(d));
+    assert.deepEqual(
+      await ran(),
+      before.filter((l) => !l.startsWith('X_PEM')),
+    );
+  } finally {
+    docker(['compose', '-p', name, 'down', '-t', '1']);
+  }
+});

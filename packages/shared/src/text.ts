@@ -2,8 +2,9 @@
  * Text helpers both ends need: `${{ secrets.NAME }}` interpolation with secret redaction, KEY=value env parsing,
  * line lists, command joining, and name matching for batch executions (wildcards and \\regex\\).
  */
-import { trimTrailing } from './trim.ts';
-import { linearRegex, type LinearRegex } from './linear-regex.ts';
+import type { Coded } from './i18n/core.ts';
+import { trimTrailing, trimTrailingAny } from './trim.ts';
+import { LINEAR_REGEX_MAX, linearRegex, type LinearRegex } from './linear-regex.ts';
 
 export interface Interpolated {
   text: string;
@@ -286,11 +287,62 @@ export function joinCommand(command: string, shellMode = false): string {
   return lines(command).join(' && ');
 }
 
-const patternParts = (pattern: string) =>
-  String(pattern ?? '')
-    .split(/[,\n]/)
-    .map((p) => p.trim())
+/**
+ * Whether every comma between two bits of a pattern belongs to the regular expression the first one opens: it stands
+ * inside `{1,2}` or `[a,b]`. Reads no further than an expression may be long: past that it is refused as a whole.
+ */
+function commasBelong(bits: string[], from: number, to: number): boolean {
+  let read = 0;
+  let escaped = false;
+  let set = false;
+  let braces: 'none' | 'open' | 'digits' = 'none';
+  for (let i = from; i < to; i++) {
+    const bit = i === from ? bits[i]!.trim().replace(/^\\+/, '') : bits[i]!;
+    for (const c of bit.trimEnd()) {
+      if (set && !escaped) set = c !== ']';
+      else if (!escaped && c === '[') set = true;
+      if (!escaped && c === '{') braces = 'open';
+      else braces = !escaped && braces !== 'none' && c >= '0' && c <= '9' ? 'digits' : 'none';
+      escaped = !escaped && c === '\\';
+    }
+    if (!set && braces !== 'digits') return false;
+    braces = 'none';
+    read += bit.length + 1;
+    if (read > LINEAR_REGEX_MAX) return true;
+  }
+  return true;
+}
+/**
+ * The parts of a pattern: commas and new lines part them, but not a comma inside a regular expression between
+ * backslashes. A part that opens one takes in what follows its comma when that closes it; over several commas only while
+ * each stands inside braces or brackets, as a whole name between two others (`\\a, web-*, b\\`) is a name of its own.
+ * The time grows with the pattern's length only.
+ */
+function patternParts(pattern: string): string[] {
+  return String(pattern ?? '')
+    .split('\n')
+    .flatMap((line) => {
+      const bits = line.split(',');
+      const out: string[] = [];
+      let end = 0; // the next bit after this one that ends in a backslash
+      for (let i = 0; i < bits.length; i++) {
+        if (end <= i) for (end = i + 1; end < bits.length && !bits[end]!.trimEnd().endsWith('\\');) end++;
+        const bit = bits[i]!.trim();
+        const opens = end < bits.length && bit.startsWith('\\') && regexBody(bit) === undefined;
+        if (opens && (end === i + 1 || commasBelong(bits, i, end))) {
+          out.push(
+            bits
+              .slice(i, end + 1)
+              .join(',')
+              .trim(),
+          );
+          i = end;
+        } else out.push(bit);
+      }
+      return out;
+    })
     .filter(Boolean);
+}
 /** the regular expression between backslashes (single or double), or undefined for a wildcard part */
 const regexBody = (p: string) =>
   p.startsWith('\\\\') && p.endsWith('\\\\') && p.length > 4
@@ -363,18 +415,17 @@ export function looksLikeGitAddress(text: string): boolean {
 }
 
 /**
- * What is wrong with a new resource's name, in Core's words (empty: nothing). The creation flows ask this, and Core
+ * What is wrong with a new resource's name (undefined: nothing). The creation flows ask this, and Core
  * refuses the same when a resource is made. Every type: given, at most 120 characters, no control or invisible
  * formatting characters (a name is shown in terminals and pages). An app's name may hold spaces
  * and capitals: its compose project is made from it (slugify).
  */
-export function resourceNameProblem(_type: string, name: string): string {
+export function resourceNameProblem(name: string): Coded | undefined {
   const n = name.trim();
-  if (!n) return 'A name is required';
-  if (n.length > 120) return 'Names are at most 120 characters';
-  if (/[\x00-\x1f\x7f-\x9f]|[\p{Cf}\p{Zl}\p{Zp}]/u.test(n))
-    return 'Names cannot contain control characters or invisible formatting characters';
-  return '';
+  if (!n) return { code: 'err.resources.nameRequired' };
+  if (n.length > 120) return { code: 'err.resources.nameTooLong' };
+  if (/[\x00-\x1f\x7f-\x9f]|[\p{Cf}\p{Zl}\p{Zp}]/u.test(n)) return { code: 'err.resources.nameCharacters' };
+  return undefined;
 }
 
 /** A safe name for folders, compose projects and container names. */
@@ -440,6 +491,25 @@ function plainlyWhole(line: string): boolean {
   return i < v.length && /^[ \t]*(?:#.*)?$/.test(v.slice(i + 1));
 }
 
+/** An env file line whose value begins with a quote. */
+const QUOTED_VALUE = new RegExp(`${ASSIGNMENT.source}['"]`);
+/**
+ * `KEY=${{ secrets.S }}` and nothing else on the line, where compose would cut the secret or change it (a ` #` begins a
+ * comment, white space at its ends goes, quotes and backslashes are read): the same line with its value in single quotes,
+ * which gives it back whole. A line no quotes help stays as it is, and is refused by what looks at it next.
+ */
+function quotedForItsSecret(line: string, vars: Map<string, { value: string; is_secret: boolean }>): string {
+  const masked = maskRefs(line);
+  const at = ASSIGNMENT.exec(masked)?.[0].length;
+  if (at === undefined) return line;
+  const value = trimTrailingAny(line.slice(at), ' \t\r');
+  const used = interpolate(value, vars).used;
+  const v = used.length === 1 ? vars.get(used[0]!) : undefined;
+  if (!v?.is_secret || interpolate(value, vars).text !== v.value) return line;
+  const changes = v.value.includes(' #') || v.value !== v.value.trim() || /["\\]/.test(v.value);
+  return changes && !/['\n\r]|\\$/.test(v.value) ? `${line.slice(0, at)}'${value}'` : line;
+}
+
 /**
  * A line that opens a single-quoted value is filled in parts. Only what lies inside the quotes is read
  * literally by compose; before them and after the closing quote compose reads the line as usual (`K='a' B=${{ secrets.S }}`
@@ -498,8 +568,9 @@ export function interpolateForCompose(
   let untrusted = false;
   const out = text
     .split('\n')
-    .map((line) => {
+    .map((written) => {
       const inside = untrusted;
+      const line = inside ? written : quotedForItsSecret(written, vars);
       const opensSingle = SINGLE_QUOTED.test(maskRefs(line));
       const quoted = !inside && opensSingle;
       const r = quoted ? fillSingleQuotedLine(line, vars, escaped) : interpolate(line, escaped);
@@ -530,9 +601,9 @@ export function interpolateForCompose(
             throw new Error(
               `The secret ${secretRef(name)} contains a single quote or a line break, or ends with a backslash, which a single-quoted env value cannot hold: set it in the compose file's environment instead`,
             );
-        } else if (/['"\\\n\r]/.test(v.value)) {
+        } else if (/['"\\\n\r]/.test(v.value) || (v.value.includes(' #') && !QUOTED_VALUE.test(maskRefs(line)))) {
           throw new Error(
-            `The secret ${secretRef(name)} contains a quote, a backslash or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${secretRef(name).replace(/'/g, '"')}', nothing after it), or set it in the compose file's environment`,
+            `The secret ${secretRef(name)} contains a quote, a backslash, a # after a space or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${secretRef(name).replace(/'/g, '"')}', nothing after it), or set it in the compose file's environment`,
           );
         }
       }

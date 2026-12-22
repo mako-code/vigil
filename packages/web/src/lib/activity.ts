@@ -26,6 +26,8 @@ export function createActivity(getRun: (id: string) => Promise<Run>) {
   const active = signal(0);
   const outcome = signal<Run | undefined>(undefined);
   const seen = new Map<string, number>();
+  /** the last row of the page last read: what is older and still listed (a long run) has unread rows before it */
+  let read: Run | undefined;
   let slow: ReturnType<typeof setTimeout> | undefined;
   let generation = 0;
 
@@ -86,6 +88,7 @@ export function createActivity(getRun: (id: string) => Promise<Run>) {
     const before = new Map(updates().map((u) => [u.id, u]));
     const rows = await answer;
     if (generation !== request) return;
+    read = rows.at(-1);
     const next = new Map(rows.map((u) => [u.id, u]));
     const missing: Run[] = [];
     for (const u of updates()) {
@@ -165,5 +168,14 @@ export function createActivity(getRun: (id: string) => Promise<Run>) {
     return result;
   }
 
-  return { updates, running, active, outcome, receive, refresh, finished, detail };
+  /** The oldest record with nothing missing between it and the newest: where the next older page begins. */
+  function oldestRead(): Run | undefined {
+    return updates()
+      .slice(0, RECENT)
+      .filter((u) => !read || u.id === read.id || u.start_ts > read.start_ts)
+      .sort((a, b) => b.start_ts - a.start_ts)
+      .at(-1);
+  }
+
+  return { updates, running, active, outcome, receive, refresh, finished, detail, oldestRead };
 }

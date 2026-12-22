@@ -9,35 +9,17 @@ import type { SandboxNetwork } from '@vigil/shared';
 import { read } from '../../lib/api';
 import { useList } from '../../lib/store';
 import { useRead } from '../../lib/reads';
-import { useValueDraft } from '../../lib/drafts';
 import { useCanChange } from '../../lib/access';
 import { BoolRow, CodeRow, FormSection, ListRow, NumberRow, SaveBar, SelectRow, TextRow, useDraft } from '../../components/ConfigForm';
-import { KeyValueEditor, kvId, secretLooking, type KVPair } from '../../components/KeyValueEditor';
+import { KeyValueEditor, useEnvDraft } from '../../components/KeyValueEditor';
 import { Notice } from '../../components/Notice';
 import type { SandboxRecord } from './shape';
 import { t } from '../../i18n';
 
-/** its environment's text as rows, and back (comments and blank lines left out) */
-const envPairs = (text: string): KVPair[] =>
-  text
-    .split('\n')
-    .filter((l) => l.trim() && !l.trim().startsWith('#'))
-    .map((l) => {
-      const at = l.indexOf('=');
-      const key = at < 0 ? l.trim() : l.slice(0, at).trim();
-      const value = at < 0 ? '' : l.slice(at + 1);
-      return { id: kvId(), key, value, secret: secretLooking(key, value) };
-    });
-const pairsText = (xs: KVPair[]) =>
-  xs
-    .filter((x) => x.key)
-    .map((x) => `${x.key}=${x.value}`)
-    .join('\n');
-
 export function Settings({ sb, save }: { sb: SandboxRecord; save: (c: Record<string, unknown>) => Promise<unknown> }) {
   const d = useDraft<Record<string, any>>(sb.config);
   // the env as rows: a draft kept until saved or discarded
-  const env = useValueDraft<KVPair[]>(sb.config.environment ?? '', envPairs, pairsText);
+  const env = useEnvDraft(sb.config.environment, 'lines');
   const canChange = useCanChange();
   const known = useRead(() => read('ListMicrosandboxServers'), [], { fallback: [] });
   const byId = new Map((known.value ?? []).map((s) => [s.id, s]));
@@ -52,7 +34,7 @@ export function Settings({ sb, save }: { sb: SandboxRecord; save: (c: Record<str
   // the network is one setting of three fields: its rows edit it through a draft of their own
   const net: SandboxNetwork = d.draft.network ?? { enabled: true, allow: [], deny: [] };
   const nd = { draft: net, set: (k: string, v: unknown) => d.set('network', { ...net, [k]: v }) };
-  const changes = { ...d.changes, ...(env.dirty ? { environment: pairsText(env.value) } : {}) };
+  const changes = { ...d.changes, ...(env.dirty ? { environment: env.text } : {}) };
   return (
     <div className="grid min-w-0 gap-5">
       <Notice icon={InfoIcon}>{t('sandbox.changesTakeEffectAtThe')}</Notice>
@@ -168,8 +150,10 @@ export function Settings({ sb, save }: { sb: SandboxRecord; save: (c: Record<str
             label={t('sandbox.environment')}
             kind="env"
             secrets
-            value={env.value}
-            onChange={(x) => env.set(x)}
+            value={env.rows}
+            text="lines"
+            oneLine
+            onChange={env.set}
             readOnly={!canChange}
           />
         </div>
@@ -191,6 +175,7 @@ export function Settings({ sb, save }: { sb: SandboxRecord; save: (c: Record<str
           env.reset();
         }}
         conflict={d.conflictBar ?? env.conflictBar}
+        hold={env.hold}
         onSave={() => save(changes)}
       />
     </div>

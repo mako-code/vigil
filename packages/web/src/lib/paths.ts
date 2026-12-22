@@ -1,5 +1,7 @@
 import { RESOURCE_ROUTES as SLUG, RESOURCE_TYPES, type ResourceType } from '@vigil/shared';
 export { SLUG };
+/** a type's list (a channel's is a tab of Alerts) */
+export const listHref = (type: ResourceType) => (type === 'NotificationChannel' ? '/alerts?tab=channels' : `/${SLUG[type]}`);
 export const TYPE_OF_SLUG = Object.fromEntries(Object.entries(SLUG).map(([t, s]) => [s, t])) as Record<string, ResourceType>;
 /** the morph key of the sidebar's accent `+` ("Deploy an app"): AppNew's PageHeader carries it, so the button grows
  * into the page (lib/router finds the source in the shell) */

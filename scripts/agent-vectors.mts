@@ -714,6 +714,11 @@ async function shared() {
     PLAIN: { value: 'plain-value', is_secret: false },
     QUOTE: { value: `it's "q"`, is_secret: true },
     FOLDER: { value: 'in-a-folder', is_secret: true },
+    HASH: { value: 'pass #w$rd', is_secret: true },
+    ENDS: { value: ' both ends\t', is_secret: true },
+    MARKS: { value: 'a "b" \\c', is_secret: true },
+    BACK: { value: 'ends #in\\', is_secret: true },
+    PLAIN_HASH: { value: 'plain #cut', is_secret: false },
   };
   const varMap = new Map(Object.entries(vars));
   const interp: {
@@ -735,6 +740,17 @@ async function shared() {
     ['${{secrets["FOLDER"]}} ${{ secrets . DB }} $${{ secrets.DB }} [[DB]] ${{ secrets.my-name }} ${{ github.sha }}', 'plain'],
     ["K='${{ secrets['FOLDER'] }}'\nJ=$${{ secrets.DB }}", 'env'],
     ['K=\'${{ secrets["/shop/FOLDER"] }}\' B=${{ secrets.DB }}', 'env'],
+    // a secret alone on its line, which compose would cut or change: put in quotes; beside other text it is refused
+    [
+      'A=${{ secrets.HASH }}\nexport B: ${{ secrets.ENDS }}  \r\nC=${{ secrets.MARKS }}\nD=${{ secrets.PLAIN_HASH }}\nE=${{ secrets.DB }}',
+      'env',
+    ],
+    ['A="${{ secrets.HASH }}"\nB=\'x ${{ secrets.HASH }}\'', 'env'],
+    ['A=x${{ secrets.HASH }}', 'env'],
+    ['A=${{ secrets.HASH }} # why', 'env'],
+    ['A=${{ secrets.BACK }}', 'env'],
+    ['X="open\nA=${{ secrets.MARKS }}', 'env'],
+    ['A=${{ secrets.DB }}${{ secrets.HASH }}', 'env'],
   ] as const) {
     try {
       const r = kind === 'plain' ? t.interpolate(text, varMap) : t.interpolateForCompose(text, varMap, kind);

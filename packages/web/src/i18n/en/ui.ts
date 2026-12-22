@@ -6,6 +6,7 @@ export default {
   'ui.kvDuplicate': "{key} is set on rows {rows}. Rename or remove one.",
   'ui.kvFilled': "{n} rows filled",
   'ui.kvHide': "Hide the value of {label}",
+  'ui.kvHold': "{n, plural, one {# row needs a fix first} other {# rows need a fix first}}",
   'ui.kvKey': "Key",
   'ui.kvMalformed': "A key can’t be empty.",
   'ui.kvMalformedEnv': "“{key}” isn’t a valid variable name. Use letters, digits and _, and start with a letter or _.",
@@ -13,6 +14,7 @@ export default {
   'ui.kvMalformedLabel': "“{key}” isn’t a valid label key. Use letters, digits, - _ . and /, with a letter or digit at each end.",
   'ui.kvMissing': "This value has no key. Add one, or remove the row.",
   'ui.kvMoved': "Moved {label} to position {n} of {count}",
+  'ui.kvOneLine': "This value has a line break, and each variable is one line here. Store it base64-encoded in one line.",
   'ui.kvRemoved': "Removed {label}",
   'ui.kvReorder': "Reorder {label}",
   'ui.kvReveal': "Show the value of {label}",
@@ -27,4 +29,7 @@ export default {
   'ui.nextPage': "Next page",
   'ui.pageN': "Page {n}",
   'ui.previousPage': "Previous page",
+  'ui.valueHide': "Hide the value",
+  'ui.valueLines': "{n, plural, one {# line} other {# lines}}, hidden. Show it to edit, or paste over it.",
+  'ui.valueShow': "Show the value",
 };

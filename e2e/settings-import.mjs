@@ -216,7 +216,7 @@ if (width >= 1080) {
   const other = lang === 'en' ? 'de' : 'en';
   const words = () => now(4).locator('h2').innerText();
   const was = await words();
-  await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+  await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
   await settle();
   await page.getByRole('radio', { name: other === 'de' ? 'Deutsch' : 'English' }).click();
   await settle(1200);
@@ -225,7 +225,7 @@ if (width >= 1080) {
     (await page.evaluate(() => document.documentElement.lang)) === other && (await words()) !== was,
     `the page follows the language live (${was} → ${await words()})`,
   );
-  await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+  await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
   await settle();
   await page.getByRole('radio', { name: lang === 'de' ? 'Deutsch' : 'English' }).click();
   await settle(1200);

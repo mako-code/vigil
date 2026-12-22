@@ -7,8 +7,8 @@
  */
 import { createHash } from 'node:crypto';
 import type { BuildInfo, BuildSpec, BuildState, CommandSpec, GitSource, Log, Resource, ResourceType, User, Version } from '@vigil/shared';
-import { parseEnv, replaceSecretRefs, slugify, versionIsNone, versionString } from '@vigil/shared';
-import { busyFor, cancelRunning, execute, manyOrOne, read, startExecution, write, type ExecuteContext } from '../api.ts';
+import { hasSecretRef, parseEnv, replaceSecretRefs, slugify, versionIsNone, versionString } from '@vigil/shared';
+import { ApprovalPending, busyFor, cancelRunning, execute, manyOrOne, read, startExecution, write, type ExecuteContext } from '../api.ts';
 import { agent, coreHostServer, isConnected } from '../agents.ts';
 import { bus } from '../bus.ts';
 import { core } from '../core.ts';
@@ -33,8 +33,9 @@ import { ADMIN_PEER, commitMessage, gitSource, Interpolator, registryAuth, scope
 import { recordWrite } from '../updates.ts';
 import { sanitize } from './resources-api.ts';
 import { checkRunsOn, leaseFor, setUpByAdmin, type BuildLease } from './build-machines.ts';
-import { applyRef, checkRef, sayRef, type DeployRef } from './deploy-safety.ts';
+import { applyRef, checkRef, noteOnUpdate, sayRef, type DeployRef } from './deploy-safety.ts';
 import { HttpError } from '../users.ts';
+import { queueAfter } from '../work-queue.ts';
 
 type Build = Resource<'Build'>;
 
@@ -96,8 +97,9 @@ const imageSafe = (s: string) =>
 
 /** registry/org/name for one registry entry; a short name when it names no account (local only). */
 function fullImageName(reg: { domain: string; organization: string; account: string }, short: string) {
-  if (reg.domain && reg.organization && reg.account) return `${reg.domain}/${reg.organization}/${short}`;
-  if (reg.domain && reg.account) return `${reg.domain}/${reg.account}/${short}`;
+  // a registry's repositories are lowercase, whatever the account's name is written like (Acme-Bot signs in as itself)
+  if (reg.domain && reg.organization && reg.account) return `${reg.domain}/${reg.organization.toLowerCase()}/${short}`;
+  if (reg.domain && reg.account) return `${reg.domain}/${reg.account.toLowerCase()}/${short}`;
   return short;
 }
 
@@ -250,6 +252,21 @@ function argWords(line: string, ip: Pick<Interpolator, 'arg'>): string[] {
   return splitWords(held).map((w) => ip.arg(w.replace(/\u0000(\d+)\u0000/g, (_m, i: string) => refs[Number(i)]!)));
 }
 
+/**
+ * KEY=value lines (build arguments, secrets, labels) with their references filled in. A line is read first and its value
+ * filled in after: a secret with a ` #` or quotes of its own is the value whole, never a comment or a quoting.
+ */
+function filledPairs(text: string, ip: Interpolator, where: string): { key: string; value: string }[] {
+  // refused as one text: a value with a line break, whichever line names it
+  ip.forLines(text, where);
+  return text.split('\n').flatMap((line) => {
+    const own = parseEnv(line)[0];
+    if (own && !hasSecretRef(own.key)) return [{ key: own.key, value: ip.text(unquote(own.value)) }];
+    // a line that is one reference: what it holds is the line
+    return parseEnv(ip.text(line)).map((e) => ({ key: e.key, value: unquote(e.value) }));
+  });
+}
+
 /** The agent's spec for one build, interpolated (the Interpolator remembers the secrets it used). */
 function buildSpec(b: Build, ip: Interpolator, dir: string, tags: string[]): BuildSpec {
   const c = b.config;
@@ -263,9 +280,9 @@ function buildSpec(b: Build, ip: Interpolator, dir: string, tags: string[]): Bui
     build_path: c.files_on_host ? '.' : c.build_path || '.',
     dockerfile_path: c.dockerfile_path || 'Dockerfile',
     tags,
-    build_args: parseEnv(ip.forLines(c.build_args, "a build's arguments")).map((e) => `${e.key}=${unquote(e.value)}`),
-    secret_args: parseEnv(ip.forLines(c.secret_args, "a build's secret arguments")).map((e) => ({ id: e.key, value: unquote(e.value) })),
-    labels: [...parseEnv(ip.forLines(c.labels, "a build's labels")).map((e) => `${e.key}=${unquote(e.value)}`), `vigil.build=${b.id}`],
+    build_args: filledPairs(c.build_args, ip, "a build's arguments").map((e) => `${e.key}=${e.value}`),
+    secret_args: filledPairs(c.secret_args, ip, "a build's secret arguments").map((e) => ({ id: e.key, value: e.value })),
+    labels: [...filledPairs(c.labels, ip, "a build's labels").map((e) => `${e.key}=${e.value}`), `vigil.build=${b.id}`],
     extra_args: c.extra_args.flatMap((a) => argWords(a, ip)),
     use_buildx: c.use_buildx,
     push: false,
@@ -277,6 +294,8 @@ function buildSpec(b: Build, ip: Interpolator, dir: string, tags: string[]): Bui
 }
 
 async function runBuild(b: Build, ctx: ExecuteContext, ref?: DeployRef) {
+  // said at once, before anything is waited for: a push asks which ref a running build is of (webhooks.ts)
+  if (ref) noteOnUpdate(ctx.update, { ref });
   const version: Version = b.config.bump_version ? { ...b.config.version, patch: b.config.version.patch + 1 } : { ...b.config.version };
   ctx.update.setVersion(version);
   const ip = new Interpolator(b.config.skip_secret_interp, [], { runner: runnerFor(b) });
@@ -393,7 +412,11 @@ const redactText = (t: string, secrets: string[]) => {
   return out;
 };
 
-/** redeploy_after_build: image apps of this build that follow its latest version are deployed again. */
+/**
+ * redeploy_after_build: image apps of this build that follow its latest version are deployed again. One that is busy
+ * (an earlier build's redeploy, say) is deployed once it is free, at the version the build has then: several builds in
+ * a row end up on the last one.
+ */
 function redeployAfterBuild(b: Build, ctx: ExecuteContext) {
   const ds = allResources('App').filter(
     (d) =>
@@ -403,13 +426,19 @@ function redeployAfterBuild(b: Build, ctx: ExecuteContext) {
       versionIsNone(d.config.service.build_version),
   );
   for (const d of ds) {
+    const job = { name: 'DeployApp', params: { app: d.id }, parent: ctx.update.id };
     try {
       // as whoever set the app to follow this build, not as the platform
       const runner = runnerFor(d);
       if (!runner) throw new Error('whoever last saved it is gone or disabled');
-      const started = startExecution('DeployApp', { app: d.id }, { user: runner, parent: ctx.update.id });
+      const started = startExecution(job.name, job.params, { user: runner, parent: job.parent });
       ctx.update.push(note('Redeploy', `Redeploying ${d.name} (update ${started.update.id})`));
     } catch (e) {
+      if (e instanceof HttpError && e.status === 409 && !(e instanceof ApprovalPending)) {
+        queueAfter({ type: 'App', id: d.id }, 'DeployApp:build', job);
+        ctx.update.push(note('Redeploy', `${d.name} is busy: it is redeployed once it is free`));
+        continue;
+      }
       // the build itself went well: say what did not start without failing it
       ctx.update.push(note('Redeploy', `Could not start a redeploy of ${d.name}: ${(e as Error).message}`));
     }
@@ -608,6 +637,9 @@ export function registerBuilds() {
     const b = buildParam(p);
     require_(ctx.user, { type: 'Build', id: b.id }, 'Manage');
     if (isUiDockerfile(b)) throw new HttpError(400, { code: 'err.builds.nameSDockerfileIsWrittenHere', params: { name: b.name } });
+    // a text copied from where its secrets are hidden (redactText): the mark is no value
+    if (String(p.contents).includes('«secret»'))
+      throw new HttpError(400, { code: 'err.apps.hiddenSecretInText', params: { hidden: '«secret»' } });
     const path = b.config.dockerfile_path || 'Dockerfile';
     // the writer becomes its runner: a limited key must reach where it builds
     checkKeySave(b, ctx.user);

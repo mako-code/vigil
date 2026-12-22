@@ -80,6 +80,7 @@ export default {
   'security.groupHoldsRole': "{group} has the role {name}",
   'security.groups': "Groups",
   'security.groupsAndRoles': "Groups and roles",
+  'security.groupsGone': "{left, plural, =0 {The groups named here were deleted, so nobody is asked for two-step sign-in now. Choose a group, or Nobody.} other {{n, plural, one {# group named here was deleted and leaves the policy at the next save.} other {# groups named here were deleted and leave the policy at the next save.}}}}",
   'security.groupsLine': "Members of any of these must use two-step sign-in.",
   'security.handedOver': "{n, plural, one {# resource handed over} other {# resources handed over}}{left, plural, =0 {} one {, # stayed} other {, # stayed}}",
   'security.handOver': "Hand over",

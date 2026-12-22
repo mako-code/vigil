@@ -54,7 +54,7 @@ A call names an execution by its API name (`call`) and gives it its params (`par
   targets: web-*
 ```
 
-A pattern is names separated by commas, with `*` and `?` as wildcards, or a regular expression between backslashes (`\^web-[0-9]+$\`). Only what the person running it may read is matched. A call that starts another workflow (`RunWorkflow`) waits for it.
+A pattern is names separated by commas, with `*` and `?` as wildcards, or a regular expression between backslashes (`\^web-[0-9]{1,2}$\`). Only what the person running it may read is matched. A call that starts another workflow (`RunWorkflow`) waits for it.
 
 `Wait` (`Sleep` with `duration_ms`) pauses the run.
 
@@ -93,7 +93,7 @@ for (const s of down) {
 }
 ```
 
-The editor completes every call by name and the params it knows. When a script throws, the step fails at its line, in Vigil's words: "The script stopped at line 3: boom". A call Vigil refuses stops it the same way: "The script stopped: GetApp answered 404: No app named missing". A script stops after **Stop after** (`timeout_s`, an hour by default, 0 for never), or when the run is cancelled.
+The editor completes every call by name and the params it knows. When a script throws, the step fails at its line, in Vigil's words: "The script stopped at line 3: boom". A call Vigil refuses stops it the same way: "The script stopped: GetApp answered 404: No app named missing". A script stops after **Stop after** (`timeout_s`, an hour by default, 0 for never), or when the run is cancelled. It has 1 GB of memory: one that needs more is stopped by the system, and the step says so.
 
 Only admins add, change or remove a script step: a script runs on Core's host.
 
@@ -188,7 +188,7 @@ events:
     alert_types: [ServerUnreachable]
 ```
 
-A deploy is any deploy of an app or a sandbox, whoever started it (each app of a `DeployApp` on several is a deploy of its own). An alert is any alert as it opens. The workflow only hears of what whoever last saved it may read. It never starts itself again through what its own run did (a workflow that deploys on a deploy runs once), and its own alerts never start it.
+A deploy is any deploy of an app or a sandbox, whoever started it (each app of a `DeployApp` on several is a deploy of its own). An alert is any alert as it opens. The workflow only hears of what whoever last saved it may read. It never starts itself again through what its own run did, a script's calls included (a workflow that deploys on a deploy runs once), and its own alerts never start it.
 
 ## Schedules {#schedules}
 
@@ -218,6 +218,8 @@ Write when it runs the way you would say it. The form shows the next five runs a
 | `every hour at :20` | hourly, twenty past |
 | `every 30 seconds` | |
 | `hourly`, `daily`, `weekly`, `monthly`, `at midnight` | |
+
+An interval counts from the start of the hour or the day. `every 45 minutes` runs at :00 and :45 of every hour, so its gaps are 45 and 15 minutes; the form says the times. An interval that fits no hour or day, such as `every 90 minutes`, is refused: write several schedules.
 
 Times can be `03:00`, `3am`, `3:30 pm`, `noon` or `midnight`. A schedule Vigil cannot read says so, with examples, and is not saved: "I couldn't read "every other tuesday". Try "every day at 03:00", "every monday at 9am" or "every 15 minutes"."
 
@@ -293,7 +295,7 @@ A step that deploys, rolls back or destroys a [protected app](/security/approval
 
 ## Runs and alerts
 
-**Runs** lists every run, newest first, the chosen one open under its row with its steps; a press on a step opens what it printed (a call: its own run's log). **Cancel** (`CancelWorkflowRun`) stops the steps running now; the steps after them do not run. A run that fails raises **Workflow failed** (`alert_on_failure`, on by default); a schedule can raise **Scheduled run** each time it starts it (`alert_on_schedule`).
+**Runs** lists every run, newest first, the chosen one open under its row with its steps; a press on a step opens what it printed (a call: its own run's log). **Cancel** (`CancelWorkflowRun`) stops the steps running now and every run they started, in other workflows and from scripts too; the steps after them do not run. A run that fails raises **Workflow failed** (`alert_on_failure`, on by default); a schedule can raise **Scheduled run** each time it starts it (`alert_on_schedule`).
 
 ## Starting points
 

@@ -239,6 +239,7 @@ export const store = (() => {
     activeRuns: activity.active,
     runOutcome: activity.outcome,
     finished: activity.finished,
+    oldestRead: activity.oldestRead,
     runDetail: activity.detail,
     stats,
     busy,

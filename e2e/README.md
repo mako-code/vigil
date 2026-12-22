@@ -22,8 +22,9 @@ npm run test:routes -- --webkit --mobile --width 375 --height 812 --locale de-DE
 ```
 
 - **Browser workflows.** `test:browser` builds the web app and Go agent, then runs `release-check.mjs` (navigation,
-  forms, recovery, live updates and keyboard controls in Chromium and WebKit), one-time sharing and Tailscale in both
-  engines on separate test instances, and the installed-app check in Chromium. The Tailscale check uses a configured
+  forms, recovery, live updates and keyboard controls in Chromium and WebKit), one-time sharing, Tailscale and
+  `kept-work.mjs` (nothing typed, pasted or read is lost) in both engines on separate test instances, and the
+  installed-app check in Chromium. The Tailscale check uses a configured
   sidecar address without connecting to a tailnet.
 - **Installed app only.** `npm run test:pwa` (`pwa-local.mjs`) builds a temporary copy for offline startup, two
   upgrades and a local test notification. It skips Docker and Go. The temporary copy is removed even if a check fails.
@@ -77,6 +78,7 @@ Each script's header says what it needs, how to start its Core and where its fra
 | Script | What it checks |
 |---|---|
 | `shell.mjs` | the window: the places, the Built with Etro credit, G keys, the command bar (a page that is a tab of a place found by its name), the shortcut sheet, the account popover, the drawer under 840 px, the theme and the language switched live (every word and count as a fresh load says it, once both windows have settled; every count a whole number, never below 0), the night sky and its Reduce-motion form, no console errors (`node e2e/shell.mjs <base> [<out dir>] [en\|de]`) |
+| `kept-work.mjs` | `node e2e/kept-work.mjs --both` checks that nothing typed, pasted or read is lost: environments and files edited while saves run, keys pasted whole and hidden, YAML exports that read back, a resource deleted or a session ended under an open page, gaps in a log, a terminal opened again, days in Activity. Needs no Docker. |
 | `release-recovery.mjs` | `node e2e/release-recovery.mjs --both` signs in to a fresh Core, deploys to the sandboxed Docker, checks logs, exercises a failed revision and automatic recovery, then rolls back a corrected deployment from Runs. |
 | `release-check.mjs` | Both engines check sign-in and branding, stable navigation and badges, pins and shortcuts, live runs and slow reads, audit and alert history, table focus, form recovery, mobile layout, settings, templates and the downloadable API client. Its parts are the modules listed under [Helpers](#helpers). |
 | `view-loading.mjs` | `release-check.mjs` interrupts a startup script, stylesheet, API page and Settings menu. Each can reload at its original address. Missing illustrations leave navigation and the page usable. |

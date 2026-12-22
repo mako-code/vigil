@@ -62,7 +62,7 @@ Signature checked: a sigstore bundle signed with the key (key G2FmYDgTRQoU…)
 An image with no signature is refused:
 
 ```txt
-ghcr.io/mako-code/vigil-agent:1.1.3 is not signed (the registry holds no signature for it). Nothing was pulled.
+ghcr.io/mako-code/vigil-agent:1.1.4 is not signed (the registry holds no signature for it). Nothing was pulled.
 An admin can allow unsigned images in Settings › Core.
 ```
 
@@ -128,23 +128,24 @@ The app can't upgrade:
 
 - **The agent inside Core.** It upgrades with Core.
 - **An agent that doesn't run in a container** (a service, a checkout), or runs from another image. Its **Agent upgrade** section says why, and how to do it by hand.
+- **An agent started with `docker run --rm`.** Docker removes it when it stops, so there would be nothing to go back to: the upgrade is refused before anything is touched. Start it again without `--rm`.
 
 For an agent container, pull the new image and start it again with the same settings and the same `/etc/vigil`:
 
 ```sh
-docker pull ghcr.io/mako-code/vigil-agent:1.1.3
+docker pull ghcr.io/mako-code/vigil-agent:1.1.4
 docker rm -f vigil-agent
 docker run -d --name vigil-agent --restart unless-stopped \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /etc/vigil:/etc/vigil \
   …the same settings as before… \
-  ghcr.io/mako-code/vigil-agent:1.1.3
+  ghcr.io/mako-code/vigil-agent:1.1.4
 ```
 
 To check the signature yourself first:
 
 ```sh
-cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-agent:1.1.3
+cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-agent:1.1.4
 ```
 
 ## Upgrading Core

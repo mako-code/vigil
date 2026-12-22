@@ -20,7 +20,8 @@
  * reference but the app's own values (no `RefRules` but none); a thing's values go to a folder no other secret is in
  * (`folderFor`, the row's `folder`); nothing comes over turned on (auto update off, no trigger).
  */
-import { parseEnv, SECRET_NAME, secretKey, secretRef, slugify, type ImportDetail, type ImportRow, type ImportWarning } from '@vigil/shared';
+import { SECRET_NAME, secretKey, secretRef, slugify, type ImportDetail, type ImportRow, type ImportWarning } from '@vigil/shared';
+import { readComposeEnv, secretEnvLine } from '@vigil/shared/compose-env';
 import { appFolder, foreignRefs, hostOf, type VigilView } from './komodo-plan.ts';
 
 /** what a value may be at most (the secret store's limit) */
@@ -86,6 +87,8 @@ export interface FoundApp {
   files?: string[];
   /** its own environment, as the source layers it (a later key wins) */
   env: FoundEnv[];
+  /** names whose value cannot be told (readComposeEnv): left out, and said */
+  env_unread?: string[];
   /** a FoundShared id: values every app of its folder reads first */
   shared?: string;
   git?: FoundGit;
@@ -107,6 +110,8 @@ export interface FoundShared {
   values: FoundEnv[];
   /** names whose value the source did not return */
   masked: string[];
+  /** names whose value cannot be told (readComposeEnv) */
+  unread?: string[];
 }
 export interface FoundAccount {
   id: string;
@@ -209,12 +214,13 @@ export function pathParts(p: string): { directory: string; file: string } {
 }
 
 // ------------------------------------------------------------------ environments
-/** KEY=value text as keys and values (quotes taken off), the later of a key winning; comments go. Pure. */
-export function envOfText(...texts: (string | undefined)[]): FoundEnv[] {
-  const out = new Map<string, string>();
-  for (const t of texts)
-    for (const { key, value } of parseEnv(typeof t === 'string' ? t : '')) out.set(key, value.replace(/^(["'])(.*)\1$/s, '$2'));
-  return [...out].map(([key, value]) => ({ key, value }));
+/**
+ * Env files as the values their containers have now: read by compose's own rules (quotes, several lines, comments,
+ * `${NAME}` from the lines above and from `known`), a later file winning. What cannot be told is named, never guessed. Pure.
+ */
+export function envOfFiles(texts: string[], known: FoundEnv[] = []): { env: FoundEnv[]; unread: string[] } {
+  const r = readComposeEnv(texts, new Map(known.map((x) => [x.key, x.value])));
+  return { env: [...r.values].map(([key, value]) => ({ key, value })), unread: r.unread };
 }
 
 export interface EnvLines {
@@ -224,15 +230,24 @@ export interface EnvLines {
 }
 /**
  * An app's environment as Vigil keeps it: each shared key it does not set itself names the shared folder's secret,
- * each of its own a secret in its folder (`KEY=${{ secrets.KEY }}`), an empty value stays empty. Pure.
+ * each of its own a secret in its folder (`KEY=${{ secrets.KEY }}`, in quotes where compose would cut the value), an
+ * empty value stays empty; one no line can hold, and those of `unread`, are left out and said. Pure.
  */
-export function envLines(own: FoundEnv[], folder: string, shared?: { folder: string; keys: string[] }): EnvLines {
+export function envLines(
+  own: FoundEnv[],
+  folder: string,
+  shared?: { folder: string; values: { name: string; value: string }[] },
+  unread: string[] = [],
+): EnvLines {
   const lines: string[] = [];
   const values: EnvLines['values'] = [];
-  const warnings: ImportWarning[] = [];
-  const mine = new Set(own.map((e) => e.key));
-  for (const k of shared?.keys ?? [])
-    if (!mine.has(k) && SECRET_NAME.test(k)) lines.push(`${k}=${secretRef(secretKey(shared!.folder, k))}`);
+  const warnings: ImportWarning[] = unread.map((name) => ({ code: 'envUnresolved', params: { name: name.slice(0, 80) } }));
+  // the shared value stands for none of its own, one left out included: that would be another value under its name
+  const mine = new Set([...own.map((e) => e.key), ...unread]);
+  for (const x of shared?.values ?? []) {
+    const line = mine.has(x.name) ? undefined : secretEnvLine(x.name, secretRef(secretKey(shared!.folder, x.name)), x.value);
+    if (line) lines.push(line);
+  }
   for (const { key, value } of own) {
     if (!value) {
       lines.push(`${key}=`);
@@ -246,16 +261,22 @@ export function envLines(own: FoundEnv[], folder: string, shared?: { folder: str
       warnings.push({ code: 'valueTooLong', params: { name: key } });
       continue;
     }
+    const line = secretEnvLine(key, secretRef(key), value);
+    if (line === undefined) {
+      warnings.push({ code: 'envNotHeld', params: { name: key } });
+      continue;
+    }
     values.push({ path: folder, name: key, value });
-    lines.push(`${key}=${secretRef(key)}`);
+    lines.push(line);
   }
   return { environment: lines.join('\n'), values, warnings };
 }
 
-/** a shared file's values as secrets in its folder (masked ones and unreadable names left out). Pure. */
+const holdable = (v: FoundEnv) => secretEnvLine(v.key, secretRef(v.key), v.value) !== undefined;
+/** a shared file's values as secrets in its folder (masked ones, unreadable names and what no line holds left out). Pure. */
 export function sharedValues(s: FoundShared) {
   return s.values
-    .filter((v) => v.value && SECRET_NAME.test(v.key) && v.value.length <= VALUE_MAX && !s.masked.includes(v.key))
+    .filter((v) => v.value && SECRET_NAME.test(v.key) && v.value.length <= VALUE_MAX && !s.masked.includes(v.key) && holdable(v))
     .map((v) => ({ path: s.folder, name: v.key, value: v.value }));
 }
 
@@ -406,12 +427,16 @@ export function planFound(f: Found, v: VigilView, suffix: string): Plan {
   const sharedAt = new Map<string, string>();
   for (const s of f.shared) {
     const id = `SharedEnv:${s.id}`;
-    const warnings: ImportWarning[] = s.masked.map((n) => ({ code: 'valueMasked' as const, params: { name: n } }));
+    const warnings: ImportWarning[] = [
+      ...s.masked.map((n) => ({ code: 'valueMasked' as const, params: { name: n } })),
+      ...(s.unread ?? []).map((n) => ({ code: 'envUnresolved' as const, params: { name: n.slice(0, 80) } })),
+    ];
     const folder = folderFor(s.folder, id, warnings) ?? s.folder;
     sharedAt.set(s.id, folder);
     for (const x of s.values) {
       if (!SECRET_NAME.test(x.key)) warnings.push({ code: 'nameUnread', params: { name: x.key.slice(0, 80) } });
       else if (x.value.length > VALUE_MAX) warnings.push({ code: 'valueTooLong', params: { name: x.key } });
+      else if (!holdable(x)) warnings.push({ code: 'envNotHeld', params: { name: x.key } });
     }
     const n = sharedValues(s).length;
     push(
@@ -518,7 +543,7 @@ export function appOfFound(f: Found, a: FoundApp, r: FoundResolver, into: FoundI
   const folder = into.folder ?? appFolder(into.name);
   const shared = a.shared ? f.shared.find((x) => x.id === a.shared) : undefined;
   const sharedAt = shared ? r.shared(shared.id) : undefined;
-  const env = envLines(a.env, folder, shared && sharedAt ? { folder: sharedAt, keys: sharedValues(shared).map((x) => x.name) } : undefined);
+  const env = envLines(a.env, folder, shared && sharedAt ? { folder: sharedAt, values: sharedValues(shared) } : undefined, a.env_unread);
   const found = f.servers.find((x) => x.id === a.server);
   const server = found?.vigil ?? r.server(a.server);
   const base = {

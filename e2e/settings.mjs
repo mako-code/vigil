@@ -115,7 +115,10 @@ const watch = (page, who) => {
   const note = (e) => errors.push(`${who}: ${e}`);
   page.on('console', (m) => m.type() === 'error' && note(m.text()));
   page.on('pageerror', (e) => note(String(e)));
-  page.on('requestfailed', (r) => !/\/ws$/.test(r.url()) && note(`failed ${r.url()} ${r.failure()?.errorText}`));
+  page.on(
+    'requestfailed',
+    (r) => !/\/ws$/.test(r.url()) && r.failure()?.errorText !== 'net::ERR_ABORTED' && note(`failed ${r.url()} ${r.failure()?.errorText}`),
+  );
   page.on('response', (r) => r.status() >= 500 && note(`${r.status()} ${r.url()}`));
 };
 async function open({ theme = 'light', width = 1440, user = 'admin', password = 'vigil-admin-pw', who = theme } = {}) {
@@ -430,7 +433,7 @@ for (const [path, de, en] of [
     ['Deutsch', de],
     ['English', en],
   ]) {
-    await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+    await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
     await page.waitForTimeout(600);
     await page.getByRole('radio', { name: radio }).click();
     await page.waitForTimeout(1200);

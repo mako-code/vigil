@@ -22,14 +22,36 @@
 import { randomBytes, X509Certificate } from 'node:crypto';
 import { connect, isIP } from 'node:net';
 import tls, { type ConnectionOptions } from 'node:tls';
-import { Client, FilterParser, InvalidCredentialsError, type Entry } from 'ldapts';
+import {
+  AndFilter,
+  Client,
+  ExtensibleFilter,
+  FilterParser,
+  InvalidCredentialsError,
+  NotFilter,
+  OrFilter,
+  PresenceFilter,
+  type Entry,
+  type Filter,
+} from 'ldapts';
 import type { ResourceTarget, User } from '@vigil/shared';
+import { coreText, type Coded } from '@vigil/shared/i18n/core';
 import { guardHost } from './probe.ts';
 import { core } from './core.ts';
 import { json } from './db.ts';
 import { openValue, sealValue } from './at-rest.ts';
 import { recordWrite } from './updates.ts';
-import { createUser, getUser, getUserByName, HttpError, revokeAllSessions, storedData, updateStored, userCount } from './users.ts';
+import {
+  createUser,
+  getUser,
+  getUserByName,
+  HttpError,
+  noteTwoStepCover,
+  revokeAllSessions,
+  storedData,
+  updateStored,
+  userCount,
+} from './users.ts';
 import { log } from './log.ts';
 import { PassedOn } from './passed-on.ts';
 
@@ -132,12 +154,43 @@ function readableFilter(filter: string): boolean {
   }
 }
 
-/** A DN compared loosely: case and the spaces around `,` and `=` do not count. */
-export const normalizeDn = (dn: string) =>
+/**
+ * The user filter for a person whose entry is read by its DN: every part that looks for the username asks only that the
+ * entry has that attribute. Which name found them is settled (the DN is theirs), and it may have changed since, here
+ * (they renamed their Vigil account) or there. Everything else the filter asks still holds.
+ */
+export function filterForKnown(filter: string): string {
+  const MARK = 'vigilnamemark';
+  const settle = (f: Filter, not: boolean): Filter => {
+    if (f instanceof AndFilter) return new AndFilter({ filters: f.filters.map((x) => settle(x, not)) });
+    if (f instanceof OrFilter) return new OrFilter({ filters: f.filters.map((x) => settle(x, not)) });
+    if (f instanceof NotFilter) return new NotFilter({ filter: settle(f.filter, !not) });
+    if (!f.toString().includes(MARK)) return f;
+    // inside a `not` the part is false for them, as it was when they signed in
+    if (not) return new NotFilter({ filter: new PresenceFilter({ attribute: 'objectClass' }) });
+    const attribute = f instanceof ExtensibleFilter ? f.matchType : (f as Filter & { attribute?: string }).attribute;
+    return new PresenceFilter({ attribute: attribute || 'objectClass' });
+  };
+  return settle(FilterParser.parseString(fillFilter(filter, { username: MARK })), false).toString();
+}
+
+/** A DN as an id is made of it (an entry with no entryUUID or objectGUID): stored with accounts, so it never changes. */
+const dnId = (dn: string) =>
   dn
     .trim()
     .toLowerCase()
     .replace(/\s*([,=+])\s*/g, '$1');
+
+/** The escapes of a DN's text (RFC 4514): `\2C` or `\C3\A9` (bytes, in hex) and `\,` (the character itself). */
+const DN_ESCAPES = /(?:\\[0-9a-f]{2})+|\\(.)/gis;
+const unescapeDn = (s: string, each: (text: string) => string = (x) => x) =>
+  s.replace(DN_ESCAPES, (m, one: string | undefined) => each(one ?? Buffer.from(m.replaceAll('\\', ''), 'hex').toString('utf8')));
+/**
+ * A DN compared loosely: case and the spaces around `,` and `=` do not count, nor how a character is escaped (Active
+ * Directory writes a comma in a name `\,`, OpenLDAP `\2C`).
+ */
+export const normalizeDn = (dn: string) =>
+  dnId(unescapeDn(dn, (text) => text.replace(/[,=+"\\<>;]/g, (c) => `\\${c.charCodeAt(0).toString(16).padStart(2, '0')}`)));
 
 /** The directory's root a DN is under, its trailing dc= parts: `ou=people,dc=example,dc=org` → `dc=example,dc=org`. */
 export function domainOf(dn: string): string {
@@ -161,7 +214,7 @@ export function domainOf(dn: string): string {
 export function rdnValue(dn: string): string {
   const first = dn.match(/^((?:\\.|[^,])*)/)?.[1] ?? dn;
   const v = first.includes('=') ? first.slice(first.indexOf('=') + 1) : first;
-  return v.trim().replace(/\\(.)/g, '$1');
+  return unescapeDn(v.trim());
 }
 
 export interface DirGroup {
@@ -339,16 +392,22 @@ export const isLdapUser = (u: Pick<User, 'linked_logins'> | undefined) => !!u?.l
 // ------------------------------------------------------------------ talking to the directory
 
 export class DirectoryUnreachable extends PassedOn {}
-/** A refusal to show as it is (wrong password and unknown user say the same). */
+/** A refusal to show as it is (wrong password and unknown user say the same): Vigil's own words by their code, or the directory's. */
 export class DirectoryRefused extends PassedOn {
   status: number;
-  constructor(message: string, status = 403) {
-    super(message);
+  /** what the sign-in page is told: the code when the words are Vigil's */
+  says: string | Coded;
+  /** the directory's id of the person it refused, once their password was right */
+  person?: string;
+  constructor(says: string | Coded, status = 403, person?: string) {
+    super(typeof says === 'string' ? says : coreText(says.code, says.params));
     this.status = status;
     this.answer_status = status;
+    this.says = says;
+    if (person) this.person = person;
   }
 }
-const MISMATCH = 'That username and password do not match';
+const MISMATCH: Coded = { code: 'err.authRoutes.thatUsernameAndPasswordDoNot' };
 const SEVERAL = 'More than one directory account matches that username. Make the user filter stricter.';
 
 /**
@@ -465,7 +524,7 @@ async function serviceClient(s: LdapSettings, said?: string[]) {
     return await connectAndBind(s, s.bind_dn, bindPassword(s), said);
   } catch (e) {
     if (e instanceof DirectoryRefused)
-      throw new DirectoryUnreachable(e.message === MISMATCH ? "The directory refused Vigil's bind DN and password" : e.message);
+      throw new DirectoryUnreachable(e.says === MISMATCH ? "The directory refused Vigil's bind DN and password" : e.message);
     throw e;
   }
 }
@@ -498,7 +557,7 @@ const userAttrs = (s: LdapSettings) => [
 function toDirUser(s: LdapSettings, e: Entry, typed: string): DirUser {
   const guid = e.objectGUID ?? e.objectGuid;
   const g = Array.isArray(guid) ? guid[0] : guid;
-  const id = first(e, 'entryUUID') || (Buffer.isBuffer(g) ? g.toString('hex') : g ? String(g) : '') || normalizeDn(e.dn);
+  const id = first(e, 'entryUUID') || (Buffer.isBuffer(g) ? g.toString('hex') : g ? String(g) : '') || dnId(e.dn);
   return {
     dn: e.dn,
     id,
@@ -511,16 +570,16 @@ function toDirUser(s: LdapSettings, e: Entry, typed: string): DirUser {
 }
 
 /** One match for the filter (scope `base` on a DN, or the user base); none: undefined; two: a refusal. */
-async function searchUser(client: Client, s: LdapSettings, filterValue: string, at?: string): Promise<DirUser | undefined> {
+async function searchUser(client: Client, s: LdapSettings, name: string, at?: string): Promise<DirUser | undefined> {
   const { searchEntries } = await client.search(at ?? s.user_base, {
     scope: at ? 'base' : 'sub',
-    filter: fillFilter(s.user_filter, { username: filterValue }),
+    filter: at ? filterForKnown(s.user_filter) : fillFilter(s.user_filter, { username: name }),
     attributes: userAttrs(s),
     explicitBufferAttributes: ['objectGUID'],
     sizeLimit: 2,
   });
   if (searchEntries.length > 1) throw new DirectoryRefused(SEVERAL);
-  return searchEntries[0] ? toDirUser(s, searchEntries[0], filterValue) : undefined;
+  return searchEntries[0] ? toDirUser(s, searchEntries[0], name) : undefined;
 }
 
 async function readGroups(client: Client, s: LdapSettings, u: DirUser): Promise<DirGroup[]> {
@@ -580,10 +639,14 @@ async function directoryAuthenticate(username: string, password: string, s: Ldap
     }
     const mine = await connectAndBind(s, found.dn, password, undefined, true);
     await mine.client.unbind().catch(() => {});
-    if (found.disabled) throw new DirectoryRefused(`Your directory account is ${found.disabled}. Ask an admin.`);
+    if (found.disabled)
+      throw new DirectoryRefused(
+        { code: 'err.ldap.yourAccountIsOff', params: { why: found.disabled.startsWith('locked') ? 'locked' : 'disabled' } },
+        403,
+        found.id,
+      );
     found.groups = await readGroups(client, s, found);
-    if (!allowedBy(s, found.groups))
-      throw new DirectoryRefused('Your directory account is not in a group that may sign in to Vigil. Ask an admin.');
+    if (!allowedBy(s, found.groups)) throw new DirectoryRefused({ code: 'err.ldap.notInAGroupThatMaySignIn' }, 403, found.id);
     return found;
   } finally {
     await client.unbind().catch(() => {});
@@ -592,11 +655,13 @@ async function directoryAuthenticate(username: string, password: string, s: Ldap
 
 /** Whether the directory still lets this Vigil user in: 'ok', a reason, or undefined when it cannot be asked. */
 async function stillAllowed(client: Client, s: LdapSettings, u: User): Promise<string | 'ok'> {
-  const dn = (storedData(u.id) as { ldap_dn?: string }).ldap_dn;
+  const d = storedData(u.id);
+  const dn = d.ldap_dn;
   if (!dn) return 'ok';
   let found: DirUser | undefined;
   try {
-    found = await searchUser(client, s, u.username, dn);
+    // the name is the directory's own, as it was at their last sign-in: their Vigil username may be another
+    found = await searchUser(client, s, d.ldap_username ?? u.username, dn);
   } catch (e) {
     if (isNoSuchObject(e)) return 'no longer in the directory';
     throw e;
@@ -619,13 +684,9 @@ const findLinked = (id: string) => {
 function upsertDirectoryUser(d: DirUser, s: LdapSettings = storedSettings()): User {
   let user = findLinked(d.id);
   if (!user) {
-    if (userCount() === 0) throw new DirectoryRefused('Vigil has no admin yet: sign in with the first admin first.');
+    if (userCount() === 0) throw new DirectoryRefused({ code: 'err.sso.setUpVigilFirst' });
     const same = getUserByName(d.username);
-    if (same)
-      throw new DirectoryRefused(
-        `${d.username} is a Vigil account that does not sign in with the directory. Ask an admin to rename one of them.`,
-        409,
-      );
+    if (same) throw new DirectoryRefused({ code: 'err.ldap.nameIsAVigilAccount', params: { username: d.username } }, 409);
     user = createUser({ username: d.username, login: 'Ldap', external: { provider: 'Ldap', id: d.id }, email: d.email || undefined });
     if (s.auto_enable && !user.enabled) updateStored(user.id, (x) => (x.enabled = true));
     recordWrite(
@@ -637,20 +698,23 @@ function upsertDirectoryUser(d: DirUser, s: LdapSettings = storedSettings()): Us
       { target: { type: 'User', id: user.id, name: user.username }, details: { method: 'ldap', reason: 'first_sign_in' } },
     );
   }
-  const was = storedData(user.id) as { display_name?: string; email?: string; ldap_dn?: string; directory_refused?: number };
+  const was = storedData(user.id);
+  // the email follows the directory, gone too when it is gone there (not while no attribute for it is set)
+  const email = attrList(s.attr_email).length ? d.email || undefined : was.email;
   if (
     was.display_name !== (d.display_name || undefined) ||
-    (d.email && was.email !== d.email) ||
+    was.email !== email ||
     was.ldap_dn !== d.dn ||
+    was.ldap_username !== d.username ||
     was.directory_refused
   ) {
     updateStored(user.id, (x) => {
-      const y = x as typeof x & { display_name?: string; ldap_dn?: string; directory_refused?: number; directory_refused_why?: string };
-      y.display_name = d.display_name || undefined;
-      if (d.email) y.email = d.email;
-      y.ldap_dn = d.dn;
-      delete y.directory_refused;
-      delete y.directory_refused_why;
+      x.display_name = d.display_name || undefined;
+      x.email = email;
+      x.ldap_dn = d.dn;
+      x.ldap_username = d.username;
+      delete x.directory_refused;
+      delete x.directory_refused_why;
     });
   }
   return getUser(user.id)!;
@@ -691,6 +755,7 @@ export function applyDirectoryGroups(user: User, groups: DirGroup[], s: LdapSett
       said.push(`${want ? 'added to' : 'taken out of'} ${r.name}`);
     }
   });
+  if (said.length) noteTwoStepCover();
   if (said.length)
     recordWrite(
       'UpdateUserGroupsFromDirectory',
@@ -721,13 +786,13 @@ function mappedGroupsFor(groups: DirGroup[], s: LdapSettings): { in: string[]; o
  */
 export async function ldapSignIn(username: string, password: string): Promise<{ user: User; groups: DirGroup[] }> {
   const s = storedSettings();
-  const known = getUserByName(username);
   let d: DirUser;
   try {
     d = await directoryAuthenticate(username, password, s);
   } catch (e) {
-    if (e instanceof DirectoryRefused && e.status === 403 && known && isLdapUser(known) && e.message !== SEVERAL)
-      refuseDirectoryUser(known, e.message);
+    // whose account that is comes from the directory's own id: the name typed may be another person's Vigil username
+    const known = e instanceof DirectoryRefused && e.person ? findLinked(e.person) : undefined;
+    if (known) refuseDirectoryUser(known, (e as Error).message);
     throw e;
   }
   return { user: upsertDirectoryUser(d, s), groups: d.groups };

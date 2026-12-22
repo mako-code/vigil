@@ -518,6 +518,14 @@ test('config files: DeployAppIfChanged restarts or recreates only the services t
   assert.match(v.logsOf(u), /Redeploying web/);
   assert.notEqual(idOf(`${P}cfg-web-1`), before.webId, 'Redeploy did not recreate web');
   assert.equal(idOf(`${P}cfg-worker-1`), before.workerId);
+  // a setting and the file changed together: the app is deployed, and web is still seen to
+  const between = idOf(`${P}cfg-web-1`);
+  await v.write('UpdateApp', { app: s.id, config: { environment: 'NEW=1\n' } });
+  writeFileSync(join(dir, 'web.conf'), 'v=3b\n');
+  u = await v.run('DeployApp', { only_if_changed: true, app: s.id });
+  assert.ok(u.success, v.logsOf(u));
+  assert.match(v.logsOf(u), /Its environment changed.*Changed: web\.conf/s);
+  assert.notEqual(idOf(`${P}cfg-web-1`), between, 'the changed file was noted as deployed and web never saw it');
   // requires None: ignored
   await v.write('UpdateApp', { app: s.id, config: { watch_files: [{ path: 'web.conf', services: [], on_change: 'nothing' }] } });
   writeFileSync(join(dir, 'web.conf'), 'v=4\n');

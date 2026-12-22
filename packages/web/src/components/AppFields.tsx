@@ -112,6 +112,10 @@ function useRowKeys(len: number, prefix: string) {
 /** a row's remove button, and the list's add: they only edit, so a page the person may only read hides them */
 const EDIT_ONLY = 'in-data-readonly:hidden';
 
+/** why a list of files cannot be saved yet: a row with no path in it (each such row says so too) */
+export const filesHold = (rows: { path: string }[] | undefined) =>
+  rows?.some((r) => !r.path.trim()) ? t('parts.nameTheFileOrRemove') : undefined;
+
 /** Env files beside the main one: `--env-file` each, in order (a later one wins). */
 export function EnvFilesRow({ d }: { d: Draft }) {
   const rows = (d.draft.env_files ?? []) as { path: string; track: boolean }[];
@@ -166,6 +170,7 @@ export function EnvFilesRow({ d }: { d: Draft }) {
             >
               <CloseIcon aria-hidden="true" />
             </Button>
+            {r.path.trim() ? null : <p className="basis-full text-meta text-warning-text">{t('parts.nameTheFileOrRemove')}</p>}
           </div>
         ))}
         <div className={EDIT_ONLY}>
@@ -270,6 +275,7 @@ export function ConfigFilesRow({ d, services }: { d: Draft; services: string[] }
             >
               <CloseIcon aria-hidden="true" />
             </Button>
+            {r.path.trim() ? null : <p className="basis-full text-meta text-warning-text">{t('parts.nameTheFileOrRemove')}</p>}
           </div>
         ))}
         <div className={EDIT_ONLY}>

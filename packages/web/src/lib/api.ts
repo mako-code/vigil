@@ -206,11 +206,12 @@ export const auth = {
     if (!info || typeof info !== 'object') throw new Error('Missing sign-in information');
     return info;
   },
-  // signed out is null; no answer from Core (offline, or a proxy's 5xx while Core is down) throws: App says Core can't be reached
+  // signed out is null, which Core answers with a 200; anything else (offline, a proxy's 502 or 404 while Core is down) throws:
+  // App says Core can't be reached
   me: (asked?: Promise<Response>): Promise<CurrentUser | null> =>
     (asked ?? fetch('/auth/me', { credentials: 'same-origin' })).then(async (r) => {
-      if (r.status >= 500) throw new Error(`Core answered ${r.status}`);
-      return r.ok ? ((await r.json()).user ?? null) : null;
+      if (!r.ok) throw new Error(`Core answered ${r.status}`);
+      return (await r.json()).user ?? null;
     }),
   login: (username: string, password: string) =>
     post<{ user?: User; second_factor?: string[]; ticket?: string; change_password?: boolean }>('/auth/login', { username, password }),

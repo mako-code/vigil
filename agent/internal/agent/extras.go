@@ -1,6 +1,7 @@
 package agent
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -8,15 +9,19 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/mako-code/vigil/agent/internal/dockerx"
+	"github.com/mako-code/vigil/agent/internal/js"
 	"github.com/mako-code/vigil/agent/internal/proc"
 	"github.com/mako-code/vigil/agent/internal/rpc"
 	"github.com/mako-code/vigil/agent/internal/terminals"
+	"github.com/mako-code/vigil/agent/internal/volumes"
 )
 
 // ---------------------------------------------------------------- image references (shared/src/image-tags.ts)
@@ -193,19 +198,34 @@ func refPath(ref string) string {
 	return strings.Join(parts, "/")
 }
 
-func (a *Agent) inVolume(ctx context.Context, volume, script string, args []string) (string, error) {
+// inVolume runs a script that reads a named volume: no network, the volume mounted read-only, and one capability, to read
+// past the modes of its files (a database keeps its folder to itself, and whoever may browse here may read it).
+func (a *Agent) inVolume(ctx context.Context, volume, script string, args []string) ([]byte, error) {
 	if !plainName.MatchString(volume) {
-		return "", fmt.Errorf("%s is not a volume name", volume)
+		return nil, fmt.Errorf("%s is not a volume name", volume)
 	}
 	if _, err := a.engine.Raw(ctx, "/volumes/"+dockerx.Esc(volume), "volume"); err != nil {
-		return "", dockerx.Err(err)
+		return nil, dockerx.Err(err)
 	}
 	if err := a.engine.EnsureImage(ctx, a.Config.HelperImage); err != nil {
-		return "", err
+		return nil, err
 	}
-	full := append([]string{"run", "--rm", "--network", "none", "--user", "65534:65534", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--read-only",
+	// named, so that a call that ends (a timeout) takes its container with it: the docker client alone would leave it
+	name := "vigil-read-" + randHex(6)
+	stop := context.AfterFunc(ctx, func() { _ = proc.Run("docker", []string{"rm", "-f", name}, proc.Options{Stage: "Cancel"}) })
+	defer stop()
+	full := append([]string{"run", "--rm", "--name", name, "--network", "none", "--log-driver", "none", "--cap-drop", "ALL", "--cap-add", "DAC_READ_SEARCH", "--security-opt", "no-new-privileges", "--read-only",
 		"--mount", "type=volume,src=" + volume + ",dst=/v,readonly", a.Config.HelperImage, "sh", "-c", script, "sh"}, args...)
-	return proc.Docker(ctx, full...)
+	var out bytes.Buffer
+	l := proc.Run("docker", full, proc.Options{Stage: "Read", Ctx: ctx, MaxOutput: 4096, Stdout: &out})
+	if !l.Success {
+		msg := strings.TrimSpace(l.Stderr)
+		if msg == "" {
+			msg = "The volume could not be read"
+		}
+		return nil, errors.New(msg)
+	}
+	return out.Bytes(), nil
 }
 
 func relPath(p string) (string, error) {
@@ -218,7 +238,23 @@ func relPath(p string) (string, error) {
 	return rel, nil
 }
 
-const browseScript = `cd "/v/$1" 2>/dev/null || { echo "__NOPE__"; exit 0; }; for f in * .[!.]* ..?*; do [ -e "$f" ] || [ -L "$f" ] || continue; if [ -d "$f" ]; then t=d; else t=f; fi; s=$(stat -c %s "$f" 2>/dev/null || echo 0); m=$(stat -c %Y "$f" 2>/dev/null || echo 0); printf "%s\t%s\t%s\t%s\n" "$t" "$s" "$m" "$f"; done`
+// inside is where a path is once its links are followed, refused when that is outside the volume.
+const inside = `p=$(readlink -f -- "/v/$1") || p=; case "$p" in /v|/v/*) ;; *) p=;; esac; `
+
+// browseScript lists a folder: a line for each entry (its mode in hex, size, time and name), then one for each link to a
+// folder. stat is handed as many names at once as fit: twice a process for each file took minutes for a folder of many.
+const browseScript = inside + `[ -n "$p" ] && [ -d "$p" ] && cd "$p" || { echo __NOPE__; exit 0; }
+find . -mindepth 1 -maxdepth 1 -exec stat -c '%f|%s|%Y|%n' {} +; echo __LINKS__
+find . -mindepth 1 -maxdepth 1 -type l -exec sh -c 'for f do [ -d "$f" ] && printf "%s\n" "$f"; done; :' sh {} +`
+
+var browseLine = regexp.MustCompile(`^([0-9a-f]+)\|(\d+)\|(-?\d+)\|\./(.*)$`)
+
+type browsed struct {
+	Name  string  `json:"name"`
+	Dir   bool    `json:"dir"`
+	Size  float64 `json:"size"`
+	MTime float64 `json:"mtime"`
+}
 
 func (a *Agent) browse(ctx context.Context, name, path string) (any, error) {
 	rel, err := relPath(path)
@@ -229,29 +265,38 @@ func (a *Agent) browse(ctx context.Context, name, path string) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	if strings.HasPrefix(out, "__NOPE__") {
+	if bytes.HasPrefix(out, []byte("__NOPE__")) {
 		return nil, &rpc.Error{Message: "There is no folder " + path + " in " + name, Code: "not_found"}
 	}
-	entries := []map[string]any{}
-	for _, l := range strings.Split(out, "\n") {
-		if l == "" {
+	listed, links, _ := strings.Cut("\n"+string(out), "\n__LINKS__\n")
+	folders := map[string]bool{}
+	for _, l := range strings.Split(links, "\n") {
+		folders[strings.TrimPrefix(l, "./")] = true
+	}
+	entries := []browsed{}
+	for _, l := range strings.Split(strings.Trim(listed, "\n"), "\n") {
+		m := browseLine.FindStringSubmatch(l)
+		if m == nil {
+			// the rest of a name with a line break in it
+			if n := len(entries); n > 0 {
+				entries[n-1].Name += "\n" + l
+			}
 			continue
 		}
-		f := strings.Split(l, "\t")
-		for len(f) < 4 {
-			f = append(f, "")
-		}
-		size, _ := strconv.ParseFloat(f[1], 64)
-		mt, _ := strconv.ParseFloat(f[2], 64)
-		entries = append(entries, map[string]any{"name": strings.Join(f[3:], "\t"), "dir": f[0] == "d", "size": size, "mtime": mt * 1000})
+		mode, _ := strconv.ParseUint(m[1], 16, 32)
+		size, _ := strconv.ParseFloat(m[2], 64)
+		mt, _ := strconv.ParseFloat(m[3], 64)
+		entries = append(entries, browsed{Name: m[4], Dir: mode&0xf000 == 0x4000 || folders[m[4]], Size: size, MTime: mt * 1000})
 	}
 	sort.SliceStable(entries, func(i, j int) bool {
-		di, dj := entries[i]["dir"].(bool), entries[j]["dir"].(bool)
-		if di != dj {
-			return di
+		if entries[i].Dir != entries[j].Dir {
+			return entries[i].Dir
 		}
-		return dockerx.LocaleLess(entries[i]["name"].(string), entries[j]["name"].(string))
+		return dockerx.LocaleLess(entries[i].Name, entries[j].Name)
 	})
+	if len(entries) > volumes.FolderMax {
+		return map[string]any{"entries": entries[:volumes.FolderMax], "total": len(entries)}, nil
+	}
 	return map[string]any{"entries": entries}, nil
 }
 
@@ -261,27 +306,74 @@ func (a *Agent) readVolumeFile(ctx context.Context, name, path string) (any, err
 		return nil, errors.New("Paths may not leave the volume")
 	}
 	const max = 256 * 1024
-	out, err := a.inVolume(ctx, name, fmt.Sprintf(`if [ ! -e "/v/$1" ] && [ ! -L "/v/$1" ]; then echo none; exit 0; fi; [ -f "/v/$1" ] || { echo notfile; exit 0; }; echo ok; head -c %d "/v/$1"`, max+1), []string{rel})
+	out, err := a.inVolume(ctx, name, inside+fmt.Sprintf(`if [ -z "$p" ] || [ ! -e "$p" ]; then [ -L "/v/$1" ] && echo notfile || echo none; exit 0; fi; [ -f "$p" ] || { echo notfile; exit 0; }; echo ok; head -c %d "$p"`, max+1), []string{rel})
 	if err != nil {
 		return nil, err
 	}
-	nl := strings.IndexByte(out, '\n')
-	head := out
-	if nl >= 0 {
-		head = out[:nl]
-	}
-	switch head {
+	head, body, _ := bytes.Cut(out, []byte("\n"))
+	switch string(head) {
 	case "none":
 		return nil, &rpc.Error{Message: "There is no file " + path + " in " + name + ": it was moved or deleted", Code: "not_found"}
 	case "notfile":
 		return nil, fmt.Errorf("%s in %s is not a file", path, name)
 	}
-	body := out[nl+1:]
 	truncated := len(body) > max
 	if truncated {
 		body = body[:max]
+		for i := 0; i < 3 && len(body) > 0; i++ {
+			if r, size := utf8.DecodeLastRune(body); r != utf8.RuneError || size != 1 {
+				break
+			}
+			body = body[:len(body)-1]
+		}
 	}
-	return map[string]any{"contents": body, "truncated": truncated}, nil
+	// what is no UTF-8 is shown with U+FFFD in its place, and saving that would damage the file: said, so nobody edits it
+	return map[string]any{"contents": js.ValidUTF8(body), "truncated": truncated, "utf8": utf8.Valid(body)}, nil
+}
+
+// composeLogs is the last lines of each container of a compose project, read from the engine: the text of `compose logs`
+// cannot be read back exactly (a long line comes in pieces there, each with a time of its own).
+func (a *Agent) composeLogs(ctx context.Context, project string, services []string, tail int, stamps bool) ([]dockerx.LogLine, error) {
+	const label = "com.docker.compose."
+	cs, err := a.engine.List(ctx, true, map[string][]string{"label": {label + "project=" + project}})
+	if err != nil {
+		return nil, err
+	}
+	lines := []dockerx.LogLine{}
+	for _, c := range cs {
+		service := c.Labels[label+"service"]
+		if strings.EqualFold(c.Labels[label+"oneoff"], "true") || (len(services) > 0 && !slices.Contains(services, service)) {
+			continue
+		}
+		got, err := a.engine.ContainerLogs(ctx, c.ID, tail, true, 0)
+		if err != nil {
+			if dockerx.IsNotFound(err) {
+				continue
+			}
+			got = []dockerx.LogLine{{Stream: "stderr", Text: dockerx.Words(err)}}
+		}
+		source := c.Name()
+		if short := service + "-" + c.Labels[label+"container-number"]; source == project+"-"+short {
+			source = short
+		}
+		for _, l := range got {
+			l.Source = source
+			lines = append(lines, l)
+		}
+	}
+	at := func(l dockerx.LogLine) int64 {
+		if l.TS == nil {
+			return 0
+		}
+		return *l.TS
+	}
+	sort.SliceStable(lines, func(i, j int) bool { return at(lines[i]) < at(lines[j]) })
+	if !stamps {
+		for i := range lines {
+			lines[i].TS = nil
+		}
+	}
+	return lines, nil
 }
 
 var psArgs = []string{"-eo pid,user,pcpu,rss,etime,args", "-o pid,user,rss,etime,args", ""}

@@ -277,13 +277,13 @@ const heading = (page) => page.evaluate(() => document.querySelector('[data-page
 
   // the language switched live on a workflow's page: its tabs follow
   await go(page, `/workflows/${nightly.id}`);
-  await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+  await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
   await settle(page, 500);
   await page.getByRole('radio', { name: 'Deutsch' }).click();
   await page.waitForTimeout(1200);
   await page.keyboard.press('Escape');
   check(await page.getByRole('tab', { name: /^Schritte/ }).isVisible(), 'the page follows the language switched live');
-  await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+  await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
   await settle(page, 500);
   await page.getByRole('radio', { name: 'English' }).click();
   await page.waitForTimeout(800);

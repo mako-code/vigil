@@ -239,13 +239,28 @@ export function sweepInvitations(now = Date.now()) {
 }
 
 // ------------------------------------------------------------------ deactivation
-type Deactivated = (user: User, by: AuditInput['actor']) => void;
+/** how the person's access ended: the account was turned off, or deleted */
+type Ending = 'deactivated' | 'deleted';
+type Deactivated = (user: User, by: AuditInput['actor'], how: Ending) => void;
 const deactivatedHooks: Deactivated[] = [];
 /**
  * Called inside the deactivation, after the account is disabled: whatever else waits on the person is withdrawn here
- * (the approvals module withdraws the requests they made). A hook that throws stops the deactivation.
+ * (the approvals module withdraws the requests they made). A hook that throws stops the deactivation. Deleting an
+ * account runs the same ones (`withdrawAllOf`).
  */
 export const onDeactivated = (f: Deactivated) => void deactivatedHooks.push(f);
+
+/**
+ * Withdraws what the person left waiting on others: the invitations they sent (how many), and whatever registered with
+ * `onDeactivated`. Called in the transaction that turns the account off or deletes it, while it still has its row.
+ */
+export function withdrawAllOf(u: User, o: { by?: User | null; actor?: AuditInput['actor']; how: Ending }): number {
+  let invitations = 0;
+  for (const r of core.db.all<InvitationRow>('SELECT * FROM invitations WHERE created_by = ?', u.id))
+    if (revokeInvitation(r.id, o.by ?? null, `sender_${o.how}`)) invitations++;
+  for (const h of deactivatedHooks) h(u, o.actor ?? o.by ?? undefined, o.how);
+  return invitations;
+}
 
 export interface DeactivationResult {
   sessions: number;
@@ -285,10 +300,7 @@ export function deactivateUser(
     const sessions = revokeSessionsOf(u.id, { by: o.by ?? null, reason: 'disabled' });
     revokeGrantsOf(u.id);
     // an invitation they sent makes no account once they are out
-    let invitations = 0;
-    for (const r of core.db.all<InvitationRow>('SELECT * FROM invitations WHERE created_by = ?', u.id))
-      if (revokeInvitation(r.id, o.by ?? null, 'sender_deactivated')) invitations++;
-    for (const h of deactivatedHooks) h(u, actor);
+    const invitations = withdrawAllOf(u, { by: o.by, actor, how: 'deactivated' });
     return { sessions, keys, invitations };
   });
   // sockets opened with an API key (no session to revoke) close now too

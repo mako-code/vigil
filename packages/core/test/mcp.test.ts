@@ -69,6 +69,21 @@ after(async () => {
 });
 
 describe('MCP over Streamable HTTP', () => {
+  it('lists by a tag, by its name or its id, and shows tags by name', async () => {
+    const { c } = await connect(admin);
+    const tag = await v.write('CreateTag', { name: `${P}-prod` });
+    await v.write('CreateWorkflow', { name: `${P}-tagged`, tags: [tag.id], config: {} });
+    try {
+      for (const by of [tag.name, tag.id]) {
+        const r = json(await c.callTool({ name: 'vigil_list_resources', arguments: { type: 'Workflow', tag: by } }));
+        assert.deepEqual([r.total, r.items[0].name, r.items[0].tags], [1, `${P}-tagged`, [tag.name]]);
+      }
+      assert.equal(json(await c.callTool({ name: 'vigil_list_resources', arguments: { type: 'Workflow', tag: 'none' } })).total, 0);
+    } finally {
+      await c.close();
+    }
+  });
+
   it('lists every resource kind, including notification channels', async () => {
     const { c } = await connect(admin);
     const channel = await v.write('CreateNotificationChannel', {

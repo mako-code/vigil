@@ -28,8 +28,8 @@
  * can reach Core deploy. What an app or build runs on is its `deploy_on` (triggerFor: pushes to branches,
  * tags matching a pattern, published releases, or nothing); anything else is answered 200 and ignored. Each delivery is
  * taken once: a replay of one taken in the last 30 days (the same body for the same resource and action, whatever its
- * delivery id or provider path, or the same delivery id) is refused with 409, and a push or release made over a day
- * ago with 400. Accepted work runs as whoever last saved the resource and is answered 202 with the run's id; a
+ * delivery id or provider path, or the same delivery id) is refused with 409, and a push or release the host says it
+ * made over a day ago with 400 (GitHub says when it was pushed, the others do not: a commit's own time says nothing). Accepted work runs as whoever last saved the resource and is answered 202 with the run's id; a
  * delivery that lands while the same work runs is queued once.
  *
  *   POST /listener/github-app
@@ -65,6 +65,9 @@ import { allResources, findResource, getResource, onSave, runnerFor } from './re
 import { HttpError } from './users.ts';
 import { composeFiles, composeText, writtenHere } from './modules/apps.ts';
 import { log } from './log.ts';
+import { getUpdate } from './updates.ts';
+import { queueAfter, type CommitReport } from './work-queue.ts';
+export { resumeWebhookQueue } from './work-queue.ts';
 import { coded } from './said.ts';
 import type { Coded } from '@vigil/shared/i18n/core';
 
@@ -185,26 +188,6 @@ function verify(provider: Provider, c: Context, body: Buffer, secret: string): s
   return 'The signature does not match';
 }
 
-/** The branch a push went to; undefined for a tag or a body that names none. */
-function pushedBranch(provider: Provider, body: any): string | undefined {
-  const fromRef = (ref: unknown) => {
-    if (typeof ref !== 'string' || !ref) return undefined;
-    if (ref.startsWith('refs/heads/')) return ref.slice(11);
-    if (ref.startsWith('refs/')) return undefined;
-    return ref;
-  };
-  if (provider === 'bitbucket') {
-    const cloud = body?.push?.changes?.[0];
-    if (cloud) {
-      const n = cloud.new ?? cloud.old;
-      return n?.type === 'branch' ? n.name : undefined;
-    }
-    const server = body?.changes?.[0];
-    if (server) return fromRef(server.refId ?? server.ref?.id) ?? (server.ref?.type === 'BRANCH' ? server.ref.displayId : undefined);
-  }
-  return fromRef(body?.ref);
-}
-
 // ------------------------------------------------------------------ what happened on the git host, and what it starts
 /** One delivery from a git host, as Vigil reads it: a push to a branch, a tag pushed, or a release published. */
 export interface GitEvent {
@@ -218,6 +201,8 @@ export interface GitEvent {
   /** the branch (push) or the tag (tag, release) */
   ref?: string;
   commit?: string;
+  /** a tag's other name in the delivery: the tag object of an annotated tag, which some hosts give for its commit */
+  object?: string;
   /** a branch or tag that was deleted */
   deleted?: boolean;
   prerelease?: boolean;
@@ -240,6 +225,29 @@ const refName = (ref: unknown): { kind: 'push' | 'tag'; name: string } | undefin
   return { kind: 'push', name: ref };
 };
 
+/** What one change of a Bitbucket push (one of its branches or tags) did. */
+function bitbucketChange(event: string, x: any): GitEvent | undefined {
+  const n = x?.new ?? x?.old;
+  const kind = n?.type === 'tag' ? 'tag' : n?.type === 'branch' ? 'push' : undefined;
+  if (!kind || !n?.name) return undefined;
+  return { provider: 'bitbucket', kind, ref: n.name, commit: x.new?.target?.hash, deleted: !x.new, event: event || 'repo:push' };
+}
+/** at most this many changes of one delivery are read (Bitbucket sends far fewer) */
+const MAX_CHANGES = 100;
+/**
+ * Every event of a delivery: one, but for Bitbucket, which tells of everything one `git push` moved (several branches,
+ * a branch and its tag) in one delivery.
+ */
+function parseGitEvents(provider: Provider, header: (name: string) => string | undefined, body: any): GitEvent[] {
+  if (provider !== 'bitbucket') return [parseGitEvent(provider, header, body)];
+  const [cloud, server] = [body?.push?.changes, body?.changes];
+  const each = Array.isArray(cloud) && cloud.length ? cloud : Array.isArray(server) ? server : [];
+  if (each.length < 2) return [parseGitEvent(provider, header, body)];
+  return each
+    .slice(0, MAX_CHANGES)
+    .map((x) => parseGitEvent(provider, header, each === cloud ? { push: { changes: [x] } } : { changes: [x] }));
+}
+
 /**
  * A delivery's event, from the provider's event header and body: GitHub (X-GitHub-Event push, release), GitLab
  * (X-Gitlab-Event Push Hook, Tag Push Hook, Release Hook), Gitea and Forgejo (X-Gitea-Event / X-Forgejo-Event push,
@@ -249,20 +257,29 @@ const refName = (ref: unknown): { kind: 'push' | 'tag'; name: string } | undefin
 export function parseGitEvent(provider: Provider, header: (name: string) => string | undefined, body: any): GitEvent {
   const h = (n: string) => header(n)?.trim() ?? '';
   const other = (event: string): GitEvent => ({ provider, kind: 'other', event });
-  const fromRef = (event: string, ref: unknown, commit: unknown, deleted: boolean): GitEvent => {
+  const fromRef = (event: string, ref: unknown, commit: unknown, deleted: boolean, tagged?: unknown): GitEvent => {
     const r = refName(ref);
     if (!r) return other(event || 'unknown');
-    const c = typeof commit === 'string' && commit && !ZERO_SHA.test(commit) ? commit : undefined;
-    return { provider, kind: r.kind, ref: r.name, commit: c, deleted, event: event || (r.kind === 'tag' ? 'tag push' : 'push') };
+    const sha = (x: unknown) => (typeof x === 'string' && x && !ZERO_SHA.test(x) ? x : undefined);
+    // an annotated tag's push names the tag object; the commit it is on is beside it
+    const named = r.kind === 'tag' ? sha(tagged) : undefined;
+    const c = named ?? sha(commit);
+    const object = named && sha(commit) !== named ? sha(commit) : undefined;
+    return {
+      provider,
+      kind: r.kind,
+      ref: r.name,
+      commit: c,
+      ...(object ? { object } : {}),
+      deleted,
+      event: event || (r.kind === 'tag' ? 'tag push' : 'push'),
+    };
   };
   if (provider === 'bitbucket') {
     const event = h('x-event-key');
     const cloud = body?.push?.changes?.[0];
     if (cloud) {
-      const n = cloud.new ?? cloud.old;
-      const kind = n?.type === 'tag' ? 'tag' : n?.type === 'branch' ? 'push' : undefined;
-      if (!kind || !n?.name) return other(event || 'repo:push');
-      return { provider, kind, ref: n.name, commit: cloud.new?.target?.hash, deleted: !cloud.new, event: event || 'repo:push' };
+      return bitbucketChange(event, cloud) ?? other(event || 'repo:push');
     }
     const server = body?.changes?.[0];
     if (server) {
@@ -301,8 +318,9 @@ export function parseGitEvent(provider: Provider, header: (name: string) => stri
     return fromRef(
       event,
       body?.ref,
-      body?.checkout_sha ?? body?.after,
+      kind === 'tag_push' ? body?.after : (body?.checkout_sha ?? body?.after),
       ZERO_SHA.test(String(body?.after ?? '')) || (kind === 'tag_push' && !body?.checkout_sha),
+      body?.checkout_sha,
     );
   }
   // GitHub, Gitea, Forgejo
@@ -322,7 +340,13 @@ export function parseGitEvent(provider: Provider, header: (name: string) => stri
     };
   }
   if (event && event !== 'push') return other(event);
-  return fromRef(event, body?.ref, body?.after ?? body?.head_commit?.id, !!body?.deleted || ZERO_SHA.test(String(body?.after ?? '')));
+  return fromRef(
+    event,
+    body?.ref,
+    body?.after ?? body?.head_commit?.id,
+    !!body?.deleted || ZERO_SHA.test(String(body?.after ?? '')),
+    body?.head_commit?.id,
+  );
 }
 
 /**
@@ -478,12 +502,26 @@ function deliveryKeys(
   id: string,
   action: string,
   body: Buffer,
+  /** which change of a delivery that tells of several (Bitbucket) */
+  part = 0,
 ): string[] {
-  const keys = [`${slug}:${id}:${action}:body:${createHash('sha256').update(body).digest('hex')}`];
+  const of = part ? `:${part}` : '';
+  const keys = [`${slug}:${id}:${action}:body:${createHash('sha256').update(body).digest('hex')}${of}`];
   const given = DELIVERY_ID[provider].map((n) => header(n)?.trim()).find((x) => !!x);
-  if (given) keys.push(`${provider}:${slug}:${id}:${action}:id:${given.slice(0, 200)}`);
+  if (given) keys.push(`${provider}:${slug}:${id}:${action}:id:${given.slice(0, 200)}${of}`);
   return keys;
 }
+/**
+ * GitLab's body says no time, so a branch pushed to B, forced back to A and pushed to B again sends the same bytes
+ * twice. Its token signs no body (whoever holds it can write any), so the same body under another event id is a push
+ * of its own once another push to that branch or tag was taken since.
+ */
+function pushedAgain(provider: Provider, keys: string[], slug: string, id: string, ev: GitEvent): string[] {
+  if (provider !== 'gitlab' || keys.length < 2 || !ev.ref) return keys;
+  const last = core.db.kvGet<string>(lastBodyKey(slug, id, ev));
+  return last && last !== keys[0] ? keys.slice(1) : keys;
+}
+const lastBodyKey = (slug: string, id: string, ev: GitEvent) => `webhook_last:${slug}:${id}:${ev.kind}:${ev.ref}`;
 function ensureDeliveries() {
   if (deliveriesReady) return;
   core.db.sql.exec(
@@ -523,29 +561,22 @@ const timeOf = (x: unknown): number | undefined =>
       ? Date.parse(x)
       : undefined;
 /**
- * When the git host made a push or published a release, as the delivery says: a push's
- * `repository.pushed_at` (GitHub), else its head commit's time (`head_commit.timestamp`; GitLab's newest
- * `commits[].timestamp`; Bitbucket's new target's date); a release's `published_at` (GitLab: `released_at`).
- * Undefined when it says nothing (a tag push on GitLab carries no commits): then the dedupe alone holds.
+ * When the git host was pushed to or published a release, as the delivery says: a push's `repository.pushed_at`
+ * (GitHub), a release's `published_at` (GitLab: `created_at`; its `released_at` is a date its author may choose).
+ * Undefined when it says nothing (GitLab, Gitea, Forgejo and Bitbucket pushes): then the dedupe alone holds. Never a
+ * commit's time: one made on Friday and pushed on Monday is a new push.
  */
 function eventTime(ev: GitEvent, p: any): number | undefined {
-  if (ev.kind === 'release') return timeOf(p?.release?.published_at) ?? timeOf(p?.released_at);
+  if (ev.kind === 'release') return timeOf(p?.release?.published_at) ?? timeOf(p?.created_at);
   if (ev.kind !== 'push' && ev.kind !== 'tag') return undefined;
-  const pushed = timeOf(p?.repository?.pushed_at);
-  if (pushed !== undefined) return pushed;
-  const head = timeOf(p?.head_commit?.timestamp);
-  if (head !== undefined) return head;
-  const commits = (Array.isArray(p?.commits) ? p.commits : [])
-    .map((c: any) => timeOf(c?.timestamp))
-    .filter((t: number | undefined): t is number => t !== undefined);
-  if (commits.length) return Math.max(...commits);
-  return timeOf(p?.push?.changes?.[0]?.new?.target?.date);
+  return timeOf(p?.repository?.pushed_at);
 }
 
 /**
  * A tag pushed and its release published a moment later are one deploy, not two. kept in SQLite
  * (webhook_recent_refs, 10 minutes), so a restart between the two does not deploy the tag twice. A tag whose run was
- * refused before it started is forgotten again (forgetRecentRef): it did not start.
+ * refused before it started is forgotten again (forgetRecentRef): it did not start. A tag moved to another commit
+ * meanwhile is another deploy: only the same commit (or a delivery that names none, as a release does) is the same one.
  */
 const RECENT_REF_MS = 10 * 60_000;
 let recentRefsReady = false;
@@ -553,24 +584,42 @@ const recentRefKey = (target: { type: string; id: string }, name: string) => `${
 function forgetRecentRef(target: { type: string; id: string }, ref: { kind: string; name: string } | undefined) {
   if (ref?.kind === 'tag' && recentRefsReady) core.db.run('DELETE FROM webhook_recent_refs WHERE key = ?', recentRefKey(target, ref.name));
 }
-function refAlreadyStarted(target: { type: string; id: string }, ref: { kind: string; name: string } | undefined): boolean {
+function refAlreadyStarted(target: { type: string; id: string }, ref: { kind: string; name: string } | undefined, ev: GitEvent): boolean {
   if (!ref || ref.kind !== 'tag') return false;
   if (!recentRefsReady) {
     core.db.sql.exec('CREATE TABLE IF NOT EXISTS webhook_recent_refs (key TEXT PRIMARY KEY, ts INTEGER NOT NULL)');
+    shasColumn('webhook_recent_refs');
     recentRefsReady = true;
   }
   const k = recentRefKey(target, ref.name);
   const now = Date.now();
   core.db.run('DELETE FROM webhook_recent_refs WHERE ts < ?', now - RECENT_REF_MS);
-  if (core.db.get('SELECT 1 AS x FROM webhook_recent_refs WHERE key = ?', k)) return true;
-  core.db.run('INSERT OR REPLACE INTO webhook_recent_refs (key, ts) VALUES (?, ?)', k, now);
+  const prev = core.db.get<{ shas: string }>('SELECT shas FROM webhook_recent_refs WHERE key = ?', k);
+  if (prev && sameCommit(prev.shas, ev)) {
+    // the release came first and named no commit: its tag's push says which it was
+    if (!prev.shas) core.db.run('UPDATE webhook_recent_refs SET shas = ? WHERE key = ?', shasOf(ev), k);
+    return true;
+  }
+  core.db.run('INSERT OR REPLACE INTO webhook_recent_refs (key, ts, shas) VALUES (?, ?, ?)', k, now, shasOf(ev));
   return false;
+}
+/** The names an event gives what a ref points at: the commit, and an annotated tag's own object. */
+const shasOf = (ev: GitEvent) => [ev.commit, ev.object].filter(Boolean).join(' ').toLowerCase();
+/** Whether what was kept of a ref and an event name the same commit; one that names none is taken to. */
+function sameCommit(kept: string, ev: GitEvent): boolean {
+  const now = shasOf(ev);
+  return !kept || !now || now.split(' ').some((x) => kept.split(' ').includes(x));
+}
+/** A table made before the commits were kept gets the column (its rows name none). */
+function shasColumn(table: 'webhook_recent_refs' | 'webhook_refs') {
+  if (!core.db.all<{ name: string }>(`PRAGMA table_info(${table})`).some((c) => c.name === 'shas'))
+    core.db.sql.exec(`ALTER TABLE ${table} ADD COLUMN shas TEXT NOT NULL DEFAULT ''`);
 }
 
 /**
  * A push a poll found and the same push a webhook (or the GitHub App) delivered are one run, whichever came first:
- * each push, tag or release taken is kept for 30 days by resource, ref and commit (a tag or release by its name), with
- * whether a poll found it (webhook_refs). One that came the other way already is not run again. Two deliveries are
+ * each push, tag or release taken is kept for 30 days by resource, ref and commit (a tag or release by its name, with
+ * the commit it named), with whether a poll found it (webhook_refs). One that came the other way already is not run again. Two deliveries are
  * never folded here (each is taken once by its own keys, as before), nor two polls (a poll's own record moves on).
  *
  * `taken`: it came the other way already. Otherwise it is noted as taken now, and `undo` puts the record back as it
@@ -586,20 +635,29 @@ function takeRef(target: { type: string; id: string }, ev: GitEvent): { taken: b
     core.db.sql.exec(
       'CREATE TABLE IF NOT EXISTS webhook_refs (key TEXT PRIMARY KEY, polled INTEGER NOT NULL, ts INTEGER NOT NULL); CREATE INDEX IF NOT EXISTS webhook_refs_ts ON webhook_refs(ts);',
     );
+    shasColumn('webhook_refs');
     refsReady = true;
   }
   const key = ev.kind === 'push' ? `${target.type}:${target.id}:push:${ev.ref}:${ev.commit}` : `${target.type}:${target.id}:tag:${ev.ref}`;
   const polled = ev.provider === POLL_PROVIDER ? 1 : 0;
   const now = Date.now();
   core.db.run('DELETE FROM webhook_refs WHERE ts < ?', now - KEEP_DELIVERIES_MS);
-  const prev = core.db.get<{ polled: number; ts: number }>('SELECT polled, ts FROM webhook_refs WHERE key = ?', key);
-  if (prev && prev.polled !== polled) return { taken: true, undo: () => {} };
-  core.db.run('INSERT OR REPLACE INTO webhook_refs (key, polled, ts) VALUES (?, ?, ?)', key, polled, now);
+  const prev = core.db.get<{ polled: number; ts: number; shas: string }>('SELECT polled, ts, shas FROM webhook_refs WHERE key = ?', key);
+  if (prev && prev.polled !== polled && sameCommit(prev.shas, ev)) return { taken: true, undo: () => {} };
+  core.db.run('INSERT OR REPLACE INTO webhook_refs (key, polled, ts, shas) VALUES (?, ?, ?, ?)', key, polled, now, shasOf(ev));
   return {
     taken: false,
     undo: () => {
       // only this note is taken back: one the other way made meanwhile (a run that did start) stays
-      if (prev) core.db.run('UPDATE webhook_refs SET ts = ? WHERE key = ? AND polled = ?', prev.ts, key, polled);
+      if (prev)
+        core.db.run(
+          'UPDATE webhook_refs SET ts = ?, polled = ?, shas = ? WHERE key = ? AND polled = ?',
+          prev.ts,
+          prev.polled,
+          prev.shas,
+          key,
+          polled,
+        );
       else core.db.run('DELETE FROM webhook_refs WHERE key = ? AND polled = ?', key, polled);
     },
   };
@@ -616,93 +674,6 @@ function expectedBranch(_slug: Slug, r: Hookable): string {
 export function ciOffError(slug: Slug, r: Hookable): string {
   const section = slug === 'app' && (r.config as { source?: string }).source === 'git' ? 'When to deploy' : 'Webhooks';
   return `${r.name} does not take signed requests from CI: turn on "A signed request from CI" in its Settings, under ${section}`;
-}
-
-// ------------------------------------------------------------------ queueing a push that lands mid-run
-/**
- * Work a delivery queued while the same work ran: started once the resource is free, as whoever it runs as then.
- * Kept in SQLite (webhook_queue) until it starts, and queued again when Core starts (resumeWebhookQueue),
- * so a delivery taken and queued before a restart is not lost (its redelivery would be refused as a replay).
- */
-type QueuedJob = { name: string; params: Record<string, unknown>; parent: string };
-const pending = new Set<string>();
-let queueReady = false;
-function ensureQueue() {
-  if (queueReady) return;
-  core.db.sql.exec(
-    'CREATE TABLE IF NOT EXISTS webhook_queue (key TEXT PRIMARY KEY, target_type TEXT NOT NULL, target_id TEXT NOT NULL, job TEXT NOT NULL, ts INTEGER NOT NULL)',
-  );
-  queueReady = true;
-}
-function schedule(k: string, target: { type: ResourceType; id: string }, job: QueuedJob, delay: number) {
-  pending.add(k);
-  const t0 = Date.now();
-  const tick = () => {
-    if (runningFor(target).length && Date.now() - t0 < 60 * 60_000) return void setTimeout(tick, 500).unref();
-    pending.delete(k);
-    // the job as it is now (a newer CI body may have taken the place of the one first queued)
-    const row = core.db.get<{ job: string }>('SELECT job FROM webhook_queue WHERE key = ?', k);
-    if (row) {
-      try {
-        job = JSON.parse(row.job) as QueuedJob;
-      } catch {
-        // a queued job that no longer reads is dropped below
-      }
-    }
-    core.db.run('DELETE FROM webhook_queue WHERE key = ?', k);
-    // as whoever the resource runs as now: a saver gone since runs nothing
-    const r = findResource(target.type, target.id);
-    const runner = r ? runnerFor(r) : null;
-    if (!runner)
-      return void log.error(
-        `queued webhook ${job.name} on ${r?.name ?? target.id} not started: whoever last saved it can no longer run it`,
-      );
-    try {
-      startExecution(job.name, job.params, { user: runner, parent: job.parent });
-    } catch (e) {
-      log.error(`queued webhook ${job.name} failed to start`, e);
-    }
-  };
-  setTimeout(tick, delay).unref();
-}
-/**
- * Queue work to start once the resource is free. False when the same work waits already: it is folded into that one,
- * or with `replace` (a CI body), takes its place.
- */
-function queueAfter(target: { type: ResourceType; id: string }, name: string, job: QueuedJob, o: { replace?: boolean } = {}) {
-  ensureQueue();
-  const k = `${target.type}:${target.id}:${name}`;
-  if (pending.has(k)) {
-    if (o.replace) core.db.run('UPDATE webhook_queue SET job = ?, ts = ? WHERE key = ?', JSON.stringify(job), Date.now(), k);
-    return false;
-  }
-  core.db.run(
-    'INSERT OR REPLACE INTO webhook_queue (key, target_type, target_id, job, ts) VALUES (?, ?, ?, ?, ?)',
-    k,
-    target.type,
-    target.id,
-    JSON.stringify(job),
-    Date.now(),
-  );
-  schedule(k, target, job, 500);
-  return true;
-}
-/** On start, the work queued before the restart is queued again (once agents have had a moment to connect). */
-export function resumeWebhookQueue(delay = 5000) {
-  ensureQueue();
-  for (const row of core.db.all<{ key: string; target_type: ResourceType; target_id: string; job: string }>(
-    'SELECT key, target_type, target_id, job FROM webhook_queue',
-  )) {
-    if (pending.has(row.key)) continue;
-    let job: QueuedJob;
-    try {
-      job = JSON.parse(row.job) as QueuedJob;
-    } catch {
-      core.db.run('DELETE FROM webhook_queue WHERE key = ?', row.key);
-      continue;
-    }
-    schedule(row.key, { type: row.target_type, id: row.target_id }, job, delay);
-  }
 }
 
 // ------------------------------------------------------------------ failure rate limit per address
@@ -880,7 +851,8 @@ async function handle(c: Context) {
       );
   }
   const header = (n: string) => c.req.header(n);
-  const ev = parseGitEvent(provider, header, payload);
+  const events = parseGitEvents(provider, header, payload);
+  const ev = events[0]!;
   // a push or release the git host made over a day ago is a kept body sent again, whatever its id
   const made = eventTime(ev, payload);
   if (made !== undefined && Date.now() - made > STALE_PUSH_MS)
@@ -891,8 +863,15 @@ async function handle(c: Context) {
       400,
     );
   // the shared path, which takes this delivery (keyed per resource and action) once it would run
-  const out = runHook(slug, r, action, ev, payload, { delivery: deliveryKeys(provider, header, slug, r.id, action, raw) });
-  return c.json(out.body, out.status);
+  const outs = events.map((e, i) => {
+    const keys = deliveryKeys(provider, header, slug, r.id, action, raw, i);
+    const out = runHook(slug, r, action, e, payload, { delivery: pushedAgain(provider, keys, slug, r.id, e) });
+    if (provider === 'gitlab' && out.status === 202 && e.ref) core.db.kvSet(lastBodyKey(slug, r.id, e), keys[0]!);
+    return out;
+  });
+  // several branches and tags in one push: answered as what ran, then what was refused, with every one of them listed
+  const told = outs.find((o) => o.status === 202) ?? outs.find((o) => o.status !== 200) ?? outs[0]!;
+  return c.json(outs.length > 1 ? { ...told.body, changes: outs.map((o) => o.body) } : told.body, told.status);
 }
 
 /** Whether an app takes a signed CI body (`deploy_on.ci`, off by default; never when manual). */
@@ -994,6 +973,8 @@ export interface HookOutcome {
   };
   /** the execution, when one started now */
   started?: StartedExecution;
+  /** it waits for the resource to be free */
+  waits?: boolean;
   /** why nothing ran, by its code (Core's catalog), for the UI; never sent to the host, which reads `reason` */
   say?: Coded;
 }
@@ -1006,6 +987,8 @@ export interface HookOptions {
    * delivery already, for every resource it reaches, and passes none (see "each delivery once" above).
    */
   delivery?: string[];
+  /** the commit to mark with how the run went, for work that has to wait (work-queue.ts) */
+  report?: CommitReport;
 }
 
 /**
@@ -1027,14 +1010,7 @@ export function runHook(slug: Slug, r: Hookable, action: string, ev: GitEvent, p
     return ignored(`Webhooks are turned off for ${r.name}`, undefined, coded('hook.webhooksOff', { name: r.name }));
   const type = TYPE_OF[slug];
   const allowed = ACTIONS[slug];
-  const branch =
-    ev.provider === CI_PROVIDER
-      ? undefined
-      : ev.provider === POLL_PROVIDER
-        ? ev.kind === 'push'
-          ? ev.ref
-          : undefined
-        : pushedBranch(ev.provider, payload);
+  const branch = ev.kind === 'push' ? ev.ref : undefined;
   let ref: TriggerDecision['ref'];
   if (ev.kind === 'ci') {
     // a CI's body: an app deploys, unless it deploys only by hand
@@ -1089,7 +1065,8 @@ export function runHook(slug: Slug, r: Hookable, action: string, ev: GitEvent, p
       .catch((e) => log.error(`webhook ${writeName} for ${r.name} failed: ${(e as Error).message}`));
     return { status: 202, body: { ok: true, operation: writeName, ...said } };
   }
-  if (refAlreadyStarted(target, ref)) return ignored(`${ref!.name} started a moment ago (its tag and its release are one run)`, ev.event);
+  if (refAlreadyStarted(target, ref, ev))
+    return ignored(`${ref!.name} started a moment ago (its tag and its release are one run)`, ev.event);
   const noted = takeRef(target, ev);
   if (noted.taken)
     return ignored(
@@ -1120,8 +1097,9 @@ export function runHook(slug: Slug, r: Hookable, action: string, ev: GitEvent, p
     case 'build':
       name = 'RunBuild';
       params = { build: r.id, ...(ref ? { ref } : {}) };
-      // a new push cancels the build in progress and builds again
-      cancelRunning(target, ['RunBuild']);
+      // a new push to a branch cancels its build in progress and builds again; another ref's build goes on, and this
+      // one waits for it (a tag pushed with its branch is an image of its own)
+      for (const id of buildsOf(target, ref)) cancelRunning(target, ['RunBuild'], id);
       break;
     case 'blueprint':
       name = 'ApplyBlueprint';
@@ -1166,9 +1144,15 @@ export function runHook(slug: Slug, r: Hookable, action: string, ev: GitEvent, p
           },
         };
       }
-      const queued = queueAfter(target, `${name}${ref ? `:${ref.kind}:${ref.name}` : ''}`, { name, params, parent: ctx.parent });
+      const queued = queueAfter(target, `${name}${ref ? `:${ref.kind}:${ref.name}` : ''}`, {
+        name,
+        params,
+        parent: ctx.parent,
+        ...(o.report ? { reports: [o.report] } : {}),
+      });
       return {
         status: 202,
+        waits: true,
         body: {
           ok: true,
           operation: name,
@@ -1189,6 +1173,21 @@ export function runHook(slug: Slug, r: Hookable, action: string, ev: GitEvent, p
     if (e instanceof HttpError) return { status: e.status as 400, body: { error: e.message } };
     log.error('webhook failed', e);
     return { status: 500, body: { error: (e as Error).message } };
+  }
+}
+
+/** The running builds of one ref (none: the configured branch's head), as each noted it when it started (builds.ts). */
+function buildsOf(target: { type: ResourceType; id: string }, ref: TriggerDecision['ref']): string[] {
+  const key = (x: { kind: string; name: string } | undefined) => (x ? `${x.kind}:${x.name}` : '');
+  return runningFor(target)
+    .filter((x) => x.operation === 'RunBuild' && key(runRef(x.run_id)) === key(ref))
+    .map((x) => x.run_id);
+}
+function runRef(run_id: string): { kind: string; name: string } | undefined {
+  try {
+    return (JSON.parse(getUpdate(run_id)?.other_data ?? '{}') as { ref?: { kind: string; name: string } }).ref;
+  } catch {
+    return undefined;
   }
 }
 
@@ -1393,17 +1392,27 @@ export function registerWebhookReads() {
       const type = p.type ?? 'App';
       if (!['App', 'Build', 'Blueprint'].includes(type)) throw new HttpError(400, { code: 'err.webhooks.typeIsAppBuildOrBlueprint' });
       const event = typeof p.event === 'string' ? p.event.slice(0, 60) : undefined;
-      const ev = parseGitEvent(provider, (n) => (/-event(-key)?$/i.test(n) ? event : undefined), p.payload ?? {});
+      const events = parseGitEvents(provider, (n) => (/-event(-key)?$/i.test(n) ? event : undefined), p.payload ?? {});
+      const ev = events[0]!;
       const repo = payloadRepo(p.payload);
       const targets = !repo
         ? []
         : (allResources(type) as Hookable[])
             .filter((r) => can(ctx.user, { type, id: r.id }, 'View') && resourceRepo(r) === repoPath(repo))
-            .map((r) => {
+            .flatMap((r) => {
               if (cfg(r).webhook_enabled === false)
-                return { type, id: r.id, name: r.name, run: false, reason: `Webhooks are turned off for ${r.name}` };
-              const d = triggerFor(r, ev);
-              return { type, id: r.id, name: r.name, run: d.run, ...(d.ref ? { ref: d.ref } : {}), reason: d.reason };
+                return [{ type, id: r.id, name: r.name, run: false, reason: `Webhooks are turned off for ${r.name}` }];
+              // a push of several branches and tags: one row for each that runs it, else why the first does not
+              const all = events.map((e) => triggerFor(r, e));
+              const runs = all.filter((d) => d.run);
+              return (runs.length ? runs : all.slice(0, 1)).map((d) => ({
+                type,
+                id: r.id,
+                name: r.name,
+                run: d.run,
+                ...(d.ref ? { ref: d.ref } : {}),
+                reason: d.reason,
+              }));
             });
       return { provider, event: ev.event, kind: ev.kind, ref: ev.ref, repo, targets };
     },

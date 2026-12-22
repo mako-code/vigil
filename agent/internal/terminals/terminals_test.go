@@ -3,6 +3,7 @@ package terminals
 import (
 	"context"
 	"encoding/json"
+	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -203,5 +204,36 @@ func TestRecreateRetiresOnlyThePreviousSession(t *testing.T) {
 	result, err := tt.Execute(call, spec.Name, "echo replacement-$((6*7))", nil)
 	if err != nil || result["exit_code"] != 0 || !strings.Contains(ev.text(false), "replacement-42") {
 		t.Fatalf("replacement failed: %v, %v, %q", err, result, ev.text(false))
+	}
+}
+
+// Whatever a command ends in, the call ends when the command does.
+func TestExecuteEndsWhateverTheCommandIs(t *testing.T) {
+	for _, shell := range []string{"sh", "bash", "zsh", "dash"} {
+		path, err := exec.LookPath(shell)
+		if err != nil {
+			continue
+		}
+		tt := New(Settings{})
+		if _, err := tt.Create(Spec{Name: "s", Kind: "server", Command: "PS1='> ' exec " + path}); err != nil {
+			t.Fatal(err)
+		}
+		for _, c := range []struct {
+			command, out string
+			code         int
+		}{
+			{"echo hi # a comment", "hi", 0}, {"sleep 0 &", "", 0}, {"echo a;", "a", 0}, {"echo it's", "", -1}, {"echo 'one\ntwo'", "one\r\ntwo", 0},
+			{"cd /; X=kept", "", 0}, {"echo $PWD-$X", "/-kept", 0}, {"(exit 7)", "", 7}, {"cat <<E\nin here\nE", "in here", 0},
+		} {
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			var ev events
+			r, err := tt.Execute(rpc.NewCall(ctx, "terminal.execute", nil, ev.sink), "s", c.command, nil)
+			hung := ctx.Err() != nil
+			cancel()
+			if err != nil || hung || (c.code >= 0 && r["exit_code"] != c.code) || (c.code < 0 && r["exit_code"] == 0) || !strings.Contains(ev.text(false), c.out) {
+				t.Errorf("%s: %q: hung %v, %v %v, %q", shell, c.command, hung, r, err, ev.text(false))
+			}
+		}
+		tt.DeleteAll()
 	}
 }

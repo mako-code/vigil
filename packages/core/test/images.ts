@@ -39,6 +39,7 @@ export const IMAGES: readonly string[] = [
  * IMAGES.
  */
 export const NAMED_ONLY: Readonly<Record<string, string>> = {
+  'a/b:1': 'image reference parsing (cicd-unit)',
   'nginx:1.30': "a release's image in a page's logic (web app-release), never run",
   'redis:8': "a release's image in a page's logic (web app-release), never run",
   'acme/api:main': "a release's image in a page's logic (web app-release), never run",

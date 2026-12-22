@@ -425,12 +425,16 @@ function flushHeld() {
   }
 }
 
-/** A resolution goes to the alerters that were sent (or tried) the alert; one that was never sent stays quiet. */
+/** A resolution goes to the alerters that were sent (or tried, or are being sent) the alert; one never sent stays quiet. */
 function deliverResolution(closed: Alert) {
   core.db.run('DELETE FROM alert_held WHERE alert_id = ?', closed.id);
   const tried = new Set(
     core.db
-      .all<{ alerter_id: string }>('SELECT DISTINCT alerter_id FROM alert_deliveries WHERE alert_id = ?', closed.id)
+      .all<{ alerter_id: string }>(
+        'SELECT alerter_id FROM alert_deliveries WHERE alert_id = ? UNION SELECT alerter_id FROM alert_sending WHERE alert_id = ?',
+        closed.id,
+        closed.id,
+      )
       .map((r) => r.alerter_id),
   );
   if (tried.size) void deliver({ ...closed, level: 'Ok' }, tried);
@@ -449,8 +453,71 @@ class DeliveryError extends PassedOn {
 /** the language a notification channel writes in: its own, else Core's default (Settings › Core) */
 const alerterLanguage = (a: NotificationChannel): Locale => (isLocale(a.config.language) ? a.config.language : coreLanguage());
 
-/** Send one alert to one alerter, and keep a record of how it went (on the notification channel's page). Throws on failure. */
+/** What is said of one alert on one channel, one after another: a slow opening is never overtaken by its resolution. */
+const lines = new Map<string, Promise<unknown>>();
+/**
+ * Send one alert to one alerter, after what is still being sent of the same alert there. Kept in the store until it is
+ * done, so a resolution knows of it and a Core that stops in the middle sends it when it starts (resumeSending).
+ * Throws on failure.
+ */
 async function sendRecorded(a: NotificationChannel, alert: Alert): Promise<{ status?: number; ms: number }> {
+  const key = `${a.id}:${alert.id}`;
+  const what = alert.resolved && !EVENT_ALERT_TYPES.has(alert.type) ? 'resolved' : alert.level;
+  // a test is for whoever waits for it now
+  const kept = alert.type !== 'Test';
+  const note = (sql: string, ...args: unknown[]) => {
+    try {
+      if (kept) core.db.run(sql, alert.id, a.id, what, ...args);
+    } catch (e) {
+      // the alert goes out whether or not the store can say so (a full disk is one of the things it tells of)
+      log.error('An alert being sent could not be noted', e);
+    }
+  };
+  note('INSERT OR IGNORE INTO alert_sending (alert_id, alerter_id, what, ts) VALUES (?, ?, ?, ?)', Date.now());
+  const before = lines.get(key);
+  // how the one before went is its own sender's to hear
+  const sent = (before ?? Promise.resolve()).catch(() => {}).then(() => sendNow(a, alert));
+  lines.set(key, sent);
+  try {
+    return await sent;
+  } finally {
+    if (lines.get(key) === sent) lines.delete(key);
+    note('DELETE FROM alert_sending WHERE alert_id = ? AND alerter_id = ? AND what = ?');
+  }
+}
+
+/** an event not sent within this long of its Core stopping is no news any more */
+const RESUME_EVENT_MS = 3_600_000;
+/**
+ * What a Core that stopped was still sending, sent now. Whether it arrived is not known, so the opening goes first even
+ * when the alert is over by now: a receiver tells a second one by its delivery id, and never hears an end before a start.
+ */
+function resumeSending() {
+  const rows = core.db.all<{ alert_id: string; alerter_id: string; what: string; ts: number }>(
+    "SELECT * FROM alert_sending ORDER BY ts, what = 'resolved'",
+  );
+  for (const r of rows) {
+    const row = core.db.get<AlertRow>('SELECT * FROM alerts WHERE id = ?', r.alert_id);
+    const a = findResource('NotificationChannel', r.alerter_id);
+    const alert = row && rowToAlert(row);
+    const event = alert && EVENT_ALERT_TYPES.has(alert.type);
+    core.db.run('DELETE FROM alert_sending WHERE alert_id = ? AND alerter_id = ? AND what = ?', r.alert_id, r.alerter_id, r.what);
+    if (!alert || !a?.config.enabled || (event && Date.now() - r.ts > RESUME_EVENT_MS)) continue;
+    // sendRecorded records each delivery, failed ones too
+    const send = (x: Alert) => void sendRecorded(a, x).catch(() => {});
+    if (event) send(alert);
+    else if (r.what === 'resolved') send({ ...alert, level: 'Ok' });
+    else {
+      send({ ...alert, level: r.what as SeverityLevel, resolved: false, resolved_ts: undefined });
+      const said = rows.some((x) => x.alert_id === r.alert_id && x.alerter_id === r.alerter_id && x.what === 'resolved');
+      // it ended with nobody left to say so (closed by a person it ends quietly, as ever)
+      if (alert.resolved && !said && !alert.data.closed_by && !alert.data.closed_note) send({ ...alert, level: 'Ok' });
+    }
+  }
+}
+
+/** Send one alert to one alerter now, and keep a record of how it went (on the notification channel's page). Throws on failure. */
+async function sendNow(a: NotificationChannel, alert: Alert): Promise<{ status?: number; ms: number }> {
   const t0 = Date.now();
   let status: number | undefined;
   let error: string | undefined;
@@ -1146,11 +1213,13 @@ interface Sending {
   level: Alert['level'];
   text: string;
   head: string;
+  /** still so: an alert that is open, or an event (recorded as over the moment it happens) */
+  open: boolean;
   json: (body: unknown) => { method: string; headers: Record<string, string>; body: string };
 }
 /** One sender per endpoint type: answers the status the endpoint gave (250 for mail), or throws a DeliveryError. */
 const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sending) => Promise<number | undefined>> = {
-  Browser: async ({ a, alert, w, head }) => {
+  Browser: async ({ a, alert, w, head, open }) => {
     // a path on Core, for the worker to open on the same origin: the alert's page (its target's, or Alerts)
     const path = (() => {
       try {
@@ -1160,7 +1229,6 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
         return alertPath(alert);
       }
     })();
-    const open = !alert.resolved || EVENT_ALERT_TYPES.has(alert.type);
     const urgency =
       alert.level === 'Critical' && open && alert.type !== 'Test' ? 'high' : alert.level === 'Warning' && open ? 'normal' : 'low';
     try {
@@ -1234,30 +1302,25 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
       secrets,
     );
   },
-  Ntfy: async ({ alert, w, p, secrets, level, text, head }) => {
+  Ntfy: async ({ w, p, secrets, level, text, head, open }) => {
     const headers: Record<string, string> = {
       'content-type': 'text/plain; charset=utf-8',
       'X-Title': headerText(head),
-      'X-Priority': level === 'Critical' && !alert.resolved ? '5' : level === 'Warning' && !alert.resolved ? '4' : '3',
-      'X-Tags':
-        level === 'Critical' && !alert.resolved
-          ? 'rotating_light'
-          : level === 'Warning' && !alert.resolved
-            ? 'warning'
-            : 'white_check_mark',
+      'X-Priority': level === 'Critical' && open ? '5' : level === 'Warning' && open ? '4' : '3',
+      'X-Tags': level === 'Critical' && open ? 'rotating_light' : level === 'Warning' && open ? 'warning' : 'white_check_mark',
       'X-Click': w.link,
     };
     if (p.email) headers['X-Email'] = p.email;
     if (p.token) headers.Authorization = `Bearer ${p.token}`;
     return http(p.url, { method: 'POST', headers, body: `${text}\n${w.link}` }, secrets);
   },
-  Pushover: async ({ alert, w, p, secrets, levelSaid, openIn, level, text }) => {
+  Pushover: async ({ w, p, secrets, levelSaid, openIn, level, text, open }) => {
     const form = new URLSearchParams({
       message: text,
       title: `${levelSaid}: ${core.config.title}`,
       url: w.link,
       url_title: openIn,
-      priority: level === 'Critical' && !alert.resolved ? '1' : level === 'Ok' || alert.resolved ? '-1' : '0',
+      priority: level === 'Ok' || !open ? '-1' : level === 'Critical' ? '1' : '0',
     });
     if (p.token) form.set('token', p.token);
     if (p.chat_id) form.set('user', p.chat_id);
@@ -1282,7 +1345,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
       secrets,
     );
   },
-  Gotify: async ({ alert, w, p, secrets, level, head }) => {
+  Gotify: async ({ w, p, secrets, level, head, open }) => {
     if (!p.token) throw new DeliveryError('Gotify needs an app token');
     const url = /\/message\/?$/.test(p.url) ? p.url : `${p.url.replace(/\/+$/, '')}/message`;
     return http(
@@ -1293,7 +1356,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
         body: JSON.stringify({
           title: head,
           message: `${w.body ? `${w.body}\n\n` : ''}${w.link}`,
-          priority: alert.resolved && !EVENT_ALERT_TYPES.has(alert.type) ? 2 : level === 'Critical' ? 8 : level === 'Warning' ? 5 : 2,
+          priority: !open ? 2 : level === 'Critical' ? 8 : level === 'Warning' ? 5 : 2,
           extras: { 'client::display': { contentType: 'text/plain' }, 'client::notification': { click: { url: w.link } } },
         }),
       },
@@ -1410,6 +1473,30 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
   },
 };
 
+/** A text cut at a word so that it takes at most `max` of what `size` counts (escapes, bytes). */
+function fit(text: string, max: number, size: (s: string) => number = (s) => s.length): string {
+  let out = clipWords(text, max);
+  for (let n = max; size(out) > max && n > 1; out = clipWords(text, n)) n = Math.min(n - 1, Math.floor((n * max) / size(out)));
+  return out;
+}
+const escaped = (s: string) => esc(s).length;
+/**
+ * The most of a title and a body each service takes, with room for what stands around them: past its limit Slack (3000
+ * characters a block), Telegram (4096), Pushover (1024), Google Chat and Teams (their messages' sizes) refuse the whole
+ * message, and ntfy (4096 bytes) turns it into a file. Not listed: no limit an alert comes near, or its sender cuts.
+ */
+const FITS: Partial<
+  Record<NotificationChannel['config']['endpoint']['type'], { title: number; body: number; size?: (s: string) => number }>
+> = {
+  Slack: { title: 600, body: 2300, size: escaped },
+  Telegram: { title: 600, body: 3200 },
+  Pushover: { title: 250, body: 770 },
+  Ntfy: { title: 250, body: 3000, size: (s) => Buffer.byteLength(s) },
+  GoogleChat: { title: 600, body: 3200 },
+  Teams: { title: 600, body: 8000, size: (s) => Buffer.byteLength(JSON.stringify(s)) },
+  Matrix: { title: 600, body: 8000, size: escaped },
+};
+
 async function sendToNotificationChannel(a: NotificationChannel, alert: Alert): Promise<number | undefined> {
   // Use is asked of whoever saved the alerter last (a name they may not use stays as written: the send then fails)
   // (an alerter tried before it is saved has nobody behind it yet: whoever tries it is the one asked, at its save)
@@ -1432,6 +1519,11 @@ async function sendToNotificationChannel(a: NotificationChannel, alert: Alert): 
   );
   const lang = alerterLanguage(a);
   const w = describe(alert, lang);
+  const fits = FITS[a.config.endpoint.type];
+  if (fits) {
+    w.title = fit(w.title, fits.title, fits.size);
+    w.body = fit(w.body, fits.body, fits.size);
+  }
   // the words people read: the level and the link's label in the alerter's language (w.level stays the code). i18n-dynamic: alert.level.
   const levelSaid = coreText(`alert.level.${w.level}`, {}, lang);
   const openIn = coreText('alert.openIn', { title: core.config.title }, lang);
@@ -1439,9 +1531,10 @@ async function sendToNotificationChannel(a: NotificationChannel, alert: Alert): 
   const text = [w.title, w.body].filter(Boolean).join('\n');
   const head = `${levelSaid}: ${w.title}`;
   const json = (body: unknown) => ({ method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  const open = !alert.resolved || EVENT_ALERT_TYPES.has(alert.type);
   const send = SENDERS[a.config.endpoint.type];
   if (!send) throw new DeliveryError(`Unknown endpoint type ${a.config.endpoint.type}`);
-  return send({ a, alert, w, p, raw, secrets, lang, levelSaid, openIn, level, text, head, json });
+  return send({ a, alert, w, p, raw, secrets, lang, levelSaid, openIn, level, text, head, open, json });
 }
 
 // ---------------------------------------------------------------- servers
@@ -1956,6 +2049,10 @@ export function registerAlerts() {
     CREATE INDEX IF NOT EXISTS alert_deliveries_alerter ON alert_deliveries(alerter_id, ts DESC);
     CREATE INDEX IF NOT EXISTS alert_deliveries_alert ON alert_deliveries(alert_id, ts DESC);
     CREATE TABLE IF NOT EXISTS alert_held (alert_id TEXT NOT NULL, alerter_id TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (alert_id, alerter_id));
+    -- what is being sent now (what: the level it opened at, or 'resolved'): a Core that stopped in the middle goes on
+    CREATE TABLE IF NOT EXISTS alert_sending (
+      alert_id TEXT NOT NULL, alerter_id TEXT NOT NULL, what TEXT NOT NULL, ts INTEGER NOT NULL, PRIMARY KEY (alert_id, alerter_id, what)
+    );
   `);
 
   // an endpoint gets alerts about everything it is set up for and has secrets filled in, so only admins
@@ -2207,6 +2304,7 @@ export function registerAlerts() {
 }
 
 export function startAlertMonitoring() {
+  resumeSending();
   // ---- sources
   onPoll((s, snap) => checkResources(s, snap));
   onContainersChanged(onContainers);

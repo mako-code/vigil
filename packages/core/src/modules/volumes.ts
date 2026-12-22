@@ -57,10 +57,11 @@ import {
 } from '@vigil/shared';
 import { s3Problem } from '../s3.ts';
 import { execute, read, startExecution, write } from '../api.ts';
-import { agent } from '../agents.ts';
+import { agent, isConnected } from '../agents.ts';
 import { core } from '../core.ts';
 import { require_ } from '../permissions.ts';
-import { findResource, getResource, runnerFor } from '../resources.ts';
+import { json } from '../db.ts';
+import { allResources, findResource, getResource, runnerFor } from '../resources.ts';
 import { mayHoldCoreTokens } from '../secrets.ts';
 import { recordWrite } from '../updates.ts';
 import { getUser, HttpError, SYSTEM_USER, userFromApiKey, userFromSession } from '../users.ts';
@@ -253,6 +254,7 @@ async function runRule(sid: string, ruleId: string) {
       return;
     }
     resolveAlert({ type: 'Server', id: sid }, 'VolumeBackupFailed', `rule:${rule.id}`);
+    volumesHere(sid, names);
     for (const volume of ruleVolumes(rule, names)) {
       try {
         await startExecution('BackupVolume', { server: sid, volume, rule: rule.id }, { user: runner, parent: 'schedule' }).done;
@@ -263,6 +265,37 @@ async function runRule(sid: string, ruleId: string) {
   } finally {
     if (j) j.running = false;
   }
+}
+
+// ------------------------------------------------------------------ alerts of what is gone
+/** What the open alerts of failed backups on a server are about: a volume, or `rule:<id>` (a rule that did not start). */
+const failedOn = (sid: string) =>
+  core.db
+    .all<{ data: string }>(
+      "SELECT data FROM alerts WHERE target_type = 'Server' AND target_id = ? AND type = 'VolumeBackupFailed' AND resolved = 0",
+      sid,
+    )
+    .map((r) => String(json<{ key?: string }>(r.data, {}).key ?? ''))
+    .filter(Boolean);
+
+/** The volumes a server has now: a failed backup of one that is gone waits for no good one any more. */
+export function volumesHere(sid: string, names: string[]) {
+  const here = new Set(names);
+  for (const key of failedOn(sid))
+    if (!key.startsWith('rule:') && !here.has(key)) resolveAlert({ type: 'Server', id: sid }, 'VolumeBackupFailed', key, { send: false });
+}
+/** Ask a server for its volumes, when there is an alert that may be about one that is gone. */
+export async function lookForGone(sid: string) {
+  if (!isConnected(sid) || !failedOn(sid).some((k) => !k.startsWith('rule:'))) return;
+  // a server that does not answer keeps its alerts
+  const vols = await agent(sid)
+    .call('docker.volumes', {}, { timeout: 60_000 })
+    .catch(() => undefined);
+  if (vols)
+    volumesHere(
+      sid,
+      vols.map((v) => v.name),
+    );
 }
 
 // ------------------------------------------------------------------ requests that are not JSON calls
@@ -538,6 +571,13 @@ function cleanRule(r: Partial<VolumeBackupRule>): VolumeBackupRule {
   return rule;
 }
 
+/** Alerts about volumes that went without Vigil doing it (`docker volume rm` on the host) close within ten minutes. */
+export function startVolumeAlertCleanup() {
+  setInterval(() => {
+    for (const s of allResources('Server')) void lookForGone(s.id);
+  }, 10 * 60_000).unref();
+}
+
 export function registerVolumes() {
   // every server's rules, scheduled again at start
   for (const r of core.db.all<{ key: string }>("SELECT key FROM kv WHERE key LIKE 'volume_backups:settings:%'")) {
@@ -611,6 +651,10 @@ export function registerVolumes() {
       if (st.rules.some((r) => r.destination === 's3') && !st.s3) throw new HttpError(400, { code: 'err.volumes.aRuleSendsItsBackupsTo' });
       core.db.kvSet(settingsKey(s.id), st);
       scheduleVolumeBackups(s.id);
+      // a rule that is gone or off will never run well again
+      const on = new Set(st.rules.filter((r) => r.enabled).map((r) => `rule:${r.id}`));
+      for (const key of failedOn(s.id))
+        if (key.startsWith('rule:') && !on.has(key)) resolveAlert({ type: 'Server', id: s.id }, 'VolumeBackupFailed', key, { send: false });
       recordWrite(
         'UpdateVolumeBackupSettings',
         { type: 'Server', id: s.id },
@@ -695,7 +739,10 @@ export function registerVolumes() {
         if (!r.backup) {
           // the agent's logs say what went wrong (the run fails with them)
           const why = redact(r.logs.find((l) => !l.success)?.stderr.trim() || 'The backup did not finish', secretsOf(s3));
+          // one a person ended is no failure
+          if (ctx.signal.aborted) return;
           raiseAlert(target, 'VolumeBackupFailed', 'Critical', { key: volume, volume, error: why.slice(0, 500), run_id: ctx.update.id });
+          await lookForGone(s.id);
           return;
         }
         const made = r.backup;
@@ -786,7 +833,14 @@ export function registerVolumes() {
         { server_id: s.id, id: b.id, s3, open: openOf(b), encrypted: !!b.encryption, path: dir },
         { timeout: 600_000 },
       );
-      return { path: dir, entries: r.entries as BackupFolderEntry[], total: r.total, from: r.from, encrypted: !!b.encryption };
+      return {
+        path: dir,
+        entries: r.entries as BackupFolderEntry[],
+        total: r.total,
+        from: r.from,
+        encrypted: !!b.encryption,
+        ...(r.here ? { here: r.here } : {}),
+      };
     } catch (e) {
       throw new HttpError(e instanceof HttpError ? e.status : 502, redact((e as Error).message, secretsOf(s3)));
     }
