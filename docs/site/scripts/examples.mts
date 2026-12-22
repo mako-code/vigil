@@ -2,7 +2,17 @@ import { renderAlertTemplate } from '../../../packages/shared/src/resources.ts';
 import { parseYamlDocs, problemText, readSyncFiles, type SyncFile } from '../../../packages/shared/src/sync-format.ts';
 import { readTemplateSource } from '../../../packages/shared/src/template-source.ts';
 
-const fence = /^(?:`([^`\n]+\.ya?ml)`\r?\n\r?\n)?```(ya?ml|json)\b([^\n]*)\n([\s\S]*?)^```[ \t]*\r?$/gm;
+// (a block inside a list is indented: its lines are read without that indent)
+const fence = /^(?:`([^`\n]+\.ya?ml)`\r?\n\r?\n)?([ \t]*)```(ya?ml|json)\b([^\n]*)\n([\s\S]*?)^\2```[ \t]*\r?$/gm;
+
+/** The keys under a compose file that hold a variable: compose fills one in a value, and leaves a key as it is typed. */
+function variableKeys(value: unknown): string[] {
+  if (!value || typeof value !== 'object') return [];
+  return Object.entries(value).flatMap(([k, v]) => [
+    ...(!Array.isArray(value) && /(?<!\$)\$\{(?!\{)/.test(k) ? [k] : []),
+    ...variableKeys(v),
+  ]);
+}
 
 function checkJson(contents: string, label: string) {
   if (label === '[alert-template]') {
@@ -48,7 +58,8 @@ export function checkExamples(pages: ReadonlyMap<string, string>) {
     }
 
     for (const match of text.matchAll(fence)) {
-      const [, path, language, label, contents] = match;
+      const [, path, indent, language, label, indented] = match;
+      const contents = indent ? indented.replaceAll(new RegExp(`^${indent}`, 'gm'), '') : indented;
       const line = text.slice(0, match.index).split('\n').length + (path ? 3 : 1);
       const issue = (message: string) => problems.push(`${page}:${line}  ${message}`);
       try {
@@ -65,6 +76,10 @@ export function checkExamples(pages: ReadonlyMap<string, string>) {
           problems.push(`${page}:${line + at.line - 1}:${at.col}  ${invalid.message}`);
           continue;
         }
+        for (const doc of docs)
+          if (doc.has('services'))
+            for (const key of variableKeys(doc.toJS()))
+              issue(`compose fills no variable in a key: write ${key} as a list entry ("key=value")`);
         if (path) named.push({ path, contents, line });
         else if (docs.some((d) => d.has('kind'))) checkFiles([{ path: 'example.yaml', contents, line }]);
       } catch (e) {

@@ -34,6 +34,21 @@ test('docs: clean addresses find their .html, and nothing outside the docs folde
   }
 });
 
+test('docs: a compose example with a variable in a key is refused, one in a value is not, also inside a list', () => {
+  const labels = (l: string) => `services:\n  web:\n    image: nginx\n    labels:\n      ${l}`;
+  const key = labels('traefik.http.routers.${NAME:-shop}.rule: Host(`shop`)');
+  const value = labels('- "traefik.http.routers.${NAME:-shop}.rule=Host(`${HOST}`)"');
+  const indented = (text: string) => block('yaml', text).replaceAll(/^(?=.)/gm, '  ');
+  for (const source of [block('yaml', key), `- **A template app**:\n\n${indented(key)}`]) {
+    const { problems } = examples(source);
+    assert.equal(problems.length, 1, problems.join('\n'));
+    assert.match(problems[0]!, /compose fills no variable in a key: write traefik\.http\.routers\.\$\{NAME:-shop\}\.rule/);
+  }
+  assert.deepEqual(examples(block('yaml', value) + indented(value)).problems, []);
+  // a workflow file's own expressions are not compose's variables
+  assert.deepEqual(examples(block('yaml', 'jobs:\n  ${{ matrix.name }}: 1')).problems, []);
+});
+
 const examples = (source: string) => checkExamples(new Map([['guide.md', source]]));
 const block = (language: string, text: string) => `\`\`\`${language}\n${text}\n\`\`\`\n`;
 

@@ -16,7 +16,8 @@ A preview app runs a pull request's code on a server of its own, at an address o
     web:
       image: ghcr.io/acme/web:${WEB_TAG:-main}
       labels:
-        traefik.http.routers.${PREVIEW_NAME:-shop}.rule: Host(`${PREVIEW_HOST:-shop.preview.example.com}`)
+        # a list, not a map: compose fills a variable in a value, never in a key
+        - "traefik.http.routers.${PREVIEW_NAME:-shop}.rule=Host(`${PREVIEW_HOST:-shop.preview.example.com}`)"
   ```
 
   Turn on **Template** in its settings so it stays out of your lists.
