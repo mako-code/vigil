@@ -20,7 +20,12 @@ const held = new Map<string, () => void>();
 const need = (ok: unknown, what: string) => {
   if (!ok) throw new Error(what);
 };
-const plain = (html: string) => html.replace(/<[^>]+>/g, '').replace(/&(amp|lt|gt|quot);/g, 'x');
+/** how long Telegram counts a text: its tags not at all, an entity as one character */
+const shownLength = (html: string) => {
+  let n = html.length;
+  for (const [m] of html.matchAll(/<[^>]+>|&(?:amp|lt|gt|quot);/g)) n -= m.startsWith('&') ? m.length - 1 : m.length;
+  return n;
+};
 const CHECKS: Record<string, (r: Got) => void> = {
   // https://docs.slack.dev/reference/block-kit/blocks
   slack: (r) => {
@@ -58,7 +63,7 @@ const CHECKS: Record<string, (r: Got) => void> = {
   telegram: (r) => {
     const b = JSON.parse(r.body);
     need(/^\/telegram\/bot[^/]+\/sendMessage$/.test(r.path) && b.chat_id && b.parse_mode === 'HTML', 'call');
-    need(plain(b.text).length <= 4096, 'message is too long');
+    need(shownLength(b.text) <= 4096, 'message is too long');
     need(!/<(?!\/?(?:b|a)\b)/.test(b.text), 'an unsupported tag');
   },
   // https://gotify.net/api-docs#/message/createMessage
