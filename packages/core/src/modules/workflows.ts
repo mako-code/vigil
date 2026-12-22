@@ -1142,6 +1142,7 @@ export async function seedWorkflows() {
       schedule: 'Every day at 06:00',
     },
   ] as const;
+  let missed = false;
   for (const { name, description, step, call, schedule } of defaults) {
     if (call === 'RotateAllServerKeys' && core.db.kvGet<boolean>('servers.rotation_seeded')) continue;
     if (findResource('Workflow', name)) continue;
@@ -1150,7 +1151,7 @@ export async function seedWorkflows() {
       tag = newId();
       core.db.run("INSERT INTO tags (id, name, owner, color) VALUES (?, 'system', 'System', 'Slate')", tag);
     }
-    await createResource(
+    const made = await createResource(
       'Workflow',
       {
         name,
@@ -1162,8 +1163,10 @@ export async function seedWorkflows() {
         },
       },
       SYSTEM_USER,
-    ).catch((e) => log.error(`Could not create the ${name} workflow`, e));
+    ).catch((e) => log.error(`Could not create the ${name} workflow; Core tries again at its next start`, e));
+    if (!made) missed = true;
   }
+  if (missed) return;
   core.db.kvSet('servers.rotation_seeded', true);
   core.db.kvSet('automate.seeded', true);
 }
