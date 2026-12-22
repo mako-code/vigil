@@ -444,9 +444,9 @@ func (w *Swarm) settle(ctx context.Context, service string) (string, error) {
 	}
 }
 
-// anchor updates a service with the spec it has: nothing of it restarts, and what `docker service rollback` goes back to
+// Anchor updates a service with the spec it has: nothing of it restarts, and what `docker service rollback` goes back to
 // is that spec, not one that names a copy about to be removed.
-func (w *Swarm) anchor(ctx context.Context, service string) error {
+func (w *Swarm) Anchor(ctx context.Context, service string) error {
 	for try := 0; ; try++ {
 		var sv M
 		if err := w.D.JSON(ctx, dockerx.Req{Path: "/services/" + dockerx.Esc(service), Kind: "service"}, &sv); err != nil {
@@ -579,7 +579,7 @@ func (w *Swarm) RotateSteps(ctx context.Context, kind, name, data string, emit p
 			if _, err := w.repoint(bg, kind, id, copied, toID, toName); err != nil {
 				return fmt.Errorf("%s still uses %s: %w", called[id], tmpName, err)
 			}
-			if err := w.anchor(bg, id); err != nil {
+			if err := w.Anchor(bg, id); err != nil {
 				return fmt.Errorf("%s still uses %s: %w", called[id], tmpName, err)
 			}
 		}

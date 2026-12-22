@@ -154,6 +154,10 @@ func (v *Volumes) scaleBack(ctx context.Context, x scaledService) (string, error
 	case !changed:
 		return x.Name + " was scaled by somebody else meanwhile: left as it is", nil
 	}
+	// Docker keeps one spec to roll back to, the one before the last update: with 0 replicas until it is sent once more
+	if err := (&swarm.Swarm{D: v.D}).Anchor(ctx, x.ID); err != nil {
+		return fmt.Sprintf("Scaled %s back to %d; a `docker service rollback` of it now would scale it to 0: %s", x.Name, x.Replicas, dockerx.Words(err)), nil
+	}
 	return fmt.Sprintf("Scaled %s back to %d", x.Name, x.Replicas), nil
 }
 

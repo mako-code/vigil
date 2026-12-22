@@ -306,6 +306,7 @@ test(
     assert.ok(u.success, v.logsOf(u));
     assert.match(v.logsOf(u), /Scaled \S+ from 2 to 0[\s\S]*Back up[\s\S]*Scaled \S+ back to 2/);
     assert.equal(replicas(), '2');
+    assert.equal(dind('service', 'inspect', '-f', '{{.PreviousSpec.Mode.Replicated.Replicas}}', svc).trim(), '2', 'a rollback keeps it up');
     await until('two tasks again', () => up() === 2);
     await sleep(4000);
     assert.equal(up(), 2, 'nothing but its two tasks runs');
