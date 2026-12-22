@@ -96,6 +96,12 @@ Core stops at start, saying why, rather than run with a setting it cannot honour
 
 | Message | Do |
 |---|---|
+| VIGIL_SESSION_IDLE_S: "half an hour" is not a time in seconds of at least 0 (as 43200, or with a unit: 90s, 30m, 12h, 7d) | write the time as the message shows. Every number and time says it this way, with the smallest and largest it takes |
+| VIGIL_PUBLIC_URL: "vigil.example.com" is not an http or https address (as https://vigil.example.com) | write the whole address, with `https://` |
+| VIGIL_TIMEZONE: "Berlin" is not a timezone (as Europe/Berlin or UTC) | use the zone's name from the [tz database](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) |
+| VIGIL_TRUSTED_PROXIES: "localhost" is not an address, a range or loopback | name the proxy's address: see [Behind a reverse proxy](/start/installation#behind-a-reverse-proxy) |
+| VIGIL_SIGN_UPS is "on": it is off or approval | choose one of the two |
+| it cannot listen on VIGIL_BIND 0.0.0.0, VIGIL_PORT 8460: listen EADDRINUSE … | another program has the port: stop it, or set another `VIGIL_PORT` |
 | VIGIL_METRICS_TOKEN is 12 characters: give one of at least 24 | make a longer token: `openssl rand -hex 32` |
 | VIGIL_FRAME_ANCESTORS: "*" is not an origin | name each origin (`https://dash.example.com`) |
 | VIGIL_VAULT_KEY must be 32 bytes, as base64 or 64 hex digits | make one: `openssl rand -base64 32` |

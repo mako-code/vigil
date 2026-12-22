@@ -31,6 +31,7 @@ import { checkSignature, keyHint } from '@vigil/shared/node/cosign';
 import { execute, read, startExecution, write, type ExecuteContext } from '../api.ts';
 import { agent, connectionSummary, coreHostServer, localServerId, redial } from '../agents.ts';
 import { core } from '../core.ts';
+import { upgradeTimeoutS } from '../config.ts';
 import { can, require_, requireAdmin } from '../permissions.ts';
 import { allResources, findResource } from '../resources.ts';
 import { recordWrite, UpdateLog } from '../updates.ts';
@@ -59,7 +60,7 @@ export function channelConfig() {
     agent_image,
     pullName,
     auto_check: !/^(0|false|no|off)$/i.test(env('UPDATE_CHECK') ?? ''),
-    timeout_s: Math.min(Math.max(Number(env('UPGRADE_TIMEOUT_S')) || 120, 10), 900),
+    timeout_s: upgradeTimeoutS(),
   };
 }
 

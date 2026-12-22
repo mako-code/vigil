@@ -13,7 +13,7 @@ import { join } from 'node:path';
 import { RESOURCE_TYPES, VERSION } from '@vigil/shared';
 import { parseYamlDocs } from '@vigil/shared/sync-format';
 import { runHostCommand, startCore, testDataDir, testPort, type Vigil, agentBin } from './helpers.ts';
-import { parseFrameAncestors, passwordMinLength } from '../src/config.ts';
+import { ldapCheckS, mcpIdleS, parseFrameAncestors, passwordMinLength, readCoreConfig, timezone } from '../src/config.ts';
 import { escapeLabel, metricsAllowed } from '../src/metrics.ts';
 import { core, initCore } from '../src/core.ts';
 import { createUserWithPassword, verifyPassword, getUserRow } from '../src/users.ts';
@@ -82,7 +82,96 @@ test('password minimum: default 8, never under 8 nor over 128', () => {
   assert.equal(passwordMinLength('12'), 12);
   assert.equal(passwordMinLength('12.9'), 12);
   assert.equal(passwordMinLength('1000'), 128);
-  assert.equal(passwordMinLength('many'), 8);
+  assert.throws(() => passwordMinLength('many'), /VIGIL_PASSWORD_MIN_LENGTH: "many" is not a number \(as 8\)/);
+});
+
+/** What `read` gives with these variables set; the environment is as it was afterwards. */
+function under<T>(vars: Record<string, string | undefined>, read: () => T): T {
+  const was = Object.fromEntries(Object.keys(vars).map((k) => [k, process.env[k]]));
+  const set = (all: Record<string, string | undefined>) => {
+    for (const [k, v] of Object.entries(all)) {
+      if (v === undefined) delete process.env[k];
+      else process.env[k] = v;
+    }
+  };
+  set(vars);
+  try {
+    return read();
+  } finally {
+    set(was);
+  }
+}
+
+test('settings: a value Core cannot honour stops it, with the variable, the value and an example', () => {
+  for (const [name, value, takes] of [
+    ['VIGIL_PORT', 'abc', 'a number from 0 to 65535 (as 8460)'],
+    ['VIGIL_PORT', '84600', 'a number from 0 to 65535 (as 8460)'],
+    ['VIGIL_PASSWORD_MIN_LENGTH', '12chars', 'a number (as 8)'],
+    ['VIGIL_SESSION_IDLE_S', '30 minutes', 'a time in seconds of at least 0 (as 43200, or with a unit: 90s, 30m, 12h, 7d)'],
+    ['VIGIL_SESSION_IDLE_S', '-1', 'a time in seconds'],
+    ['VIGIL_JWT_TTL_S', '0', 'a time in seconds from 60 to 34560000 (as 604800'],
+    ['VIGIL_JWT_TTL_S', '401d', 'a time in seconds from 60'],
+    // a timer set longer than this fires at once, again and again
+    ['VIGIL_RESOURCE_POLL_INTERVAL_S', '2592000', 'a time in seconds of at most 2147483 (as 300'],
+    ['VIGIL_MONITORING_INTERVAL_S', '5sec', 'a time in seconds'],
+    ['VIGIL_KEEP_STATS_FOR_DAYS', '14d', 'a number of at least 0 (as 14)'],
+    ['VIGIL_KEEP_AUDIT_FOR_DAYS', 'forever', 'a number of at least 0 (as 365)'],
+    ['VIGIL_PING_SECONDS', '15s', 'a number'],
+    ['VIGIL_MCP_IDLE_S', 'long', 'a time in seconds'],
+    ['VIGIL_LDAP_CHECK_INTERVAL_S', '1', 'a time in seconds from 5'],
+    ['VIGIL_SCAN_HOLD_S', 'a day', 'a time in seconds'],
+    ['VIGIL_UPGRADE_TIMEOUT_S', 'x', 'a time in seconds'],
+    ['VIGIL_PUBLIC_URL', 'vigil.example.com', 'an http or https address (as https://vigil.example.com)'],
+    ['VIGIL_PUBLIC_URL', 'vigil.example.com:8460', 'an http or https address'],
+    ['VIGIL_PUBLIC_URL', 'https://', 'an http or https address'],
+    ['VIGIL_BACKUP_S3_ENDPOINT', 'minio:9000', 'an http or https address (as https://minio.internal:9000)'],
+    ['VIGIL_TIMEZONE', 'Mars/Base', 'a timezone (as Europe/Berlin or UTC)'],
+    ['VIGIL_TRUSTED_PROXIES', 'localhost', 'an address, a range or loopback'],
+    ['VIGIL_ALLOWED_ORIGINS', 'vigil.example.com', 'an origin'],
+  ] as const)
+    assert.throws(
+      () => under({ [name]: value }, () => readCoreConfig()),
+      (e: Error) => e.message.startsWith(`${name}: ${JSON.stringify(value)} is not ${takes}`) && !e.message.includes('\n'),
+      `${name}=${value}`,
+    );
+});
+
+test('settings: a time takes seconds or a unit; what was valid before still is, and an empty value is one not set', () => {
+  const idle = (v: string) => under({ VIGIL_SESSION_IDLE_S: v }, () => readCoreConfig().session_idle_s);
+  assert.deepEqual(
+    ['1800', '90s', '30m', '12h', '7d', '1.5h', ' 60 ', '0', ''].map(idle),
+    [1800, 90, 1800, 43_200, 604_800, 5400, 60, 0, 43_200],
+  );
+  const c = under(
+    {
+      VIGIL_PORT: '',
+      VIGIL_PUBLIC_URL: ' https://vigil.example.com:8443/ ',
+      VIGIL_TRUSTED_PROXIES: 'loopback, 10.0.0.7,172.16.0.0/12, 2001:db8::/32',
+      VIGIL_ALLOWED_ORIGINS: 'https://other.example.com, http://10.0.0.7:8460',
+      VIGIL_MONITORING_INTERVAL_S: '0.5',
+      VIGIL_RESOURCE_POLL_INTERVAL_S: '1d',
+    },
+    () => readCoreConfig(),
+  );
+  assert.deepEqual(
+    [c.port, c.public_url, c.monitoring_interval_s, c.resource_poll_interval_s],
+    [8460, 'https://vigil.example.com:8443/', 0.5, 86_400],
+  );
+  assert.deepEqual([mcpIdleS(), ldapCheckS()], [1800, 300]);
+});
+
+test('settings: the timezone is a name Vigil can read, also from a TZ only the C library reads', () => {
+  const zone = (TZ: string | undefined, VIGIL_TIMEZONE?: string) => under({ TZ, VIGIL_TIMEZONE }, timezone);
+  assert.equal(zone('Europe/Berlin'), 'Europe/Berlin');
+  assert.equal(zone('Asia/Tokyo', 'Europe/Berlin'), 'Europe/Berlin');
+  assert.equal(zone('Asia/Tokyo', ''), 'Asia/Tokyo');
+  assert.equal(zone(':Asia/Tokyo'), 'Asia/Tokyo');
+  assert.equal(zone('/usr/share/zoneinfo/Asia/Tokyo'), 'Asia/Tokyo');
+  assert.equal(zone('Nope/Nope'), 'UTC');
+  for (const tz of [undefined, '', ':/etc/localtime', 'CET-1CEST']) {
+    const z = zone(tz);
+    assert.doesNotThrow(() => new Intl.DateTimeFormat('en', { timeZone: z }), `${tz} gave ${z}`);
+  }
 });
 
 test('metrics token: a bearer of exactly the token, compared as digests in constant time', () => {
@@ -148,12 +237,18 @@ test('start-up: a *_FILE that cannot be read, a setting given both ways, or a fr
     [{ VIGIL_SECRET_DB_FILE: join(files, 'gone') }, /VIGIL_SECRET_DB_FILE names .*gone/],
     [{ VIGIL_VAULT_KEY_FILE: files }, /VIGIL_VAULT_KEY_FILE names .*not a plain file/],
     [{ VIGIL_FRAME_ANCESTORS: 'https://dash.example.com; script-src *' }, /VIGIL_FRAME_ANCESTORS: .* is not an origin/],
+    [{ VIGIL_SESSION_IDLE_S: 'half an hour' }, /VIGIL_SESSION_IDLE_S: .* is not a time in seconds/],
+    [{ VIGIL_PUBLIC_URL: 'vigil.example.com' }, /VIGIL_PUBLIC_URL: .* is not an http or https address/],
+    [{ VIGIL_SIGN_UPS: 'on' }, /VIGIL_SIGN_UPS is .*on.*: it is off or approval/],
+    [{ VIGIL_SECURITY_POLICY: '{"two_step":{"required":"nobody"}}' }, /VIGIL_SECURITY_POLICY: .*two_step.required/],
+    [{ VIGIL_BIND: 'no-such-host.invalid', VIGIL_LOCAL_AGENT: 'false' }, /cannot listen on VIGIL_BIND no-such-host.invalid, VIGIL_PORT/],
   ];
   for (const [env, want] of cases) {
     const r = await runMain(MAIN, env);
     assert.equal(r.status, 1, `${JSON.stringify(env)}: ${r.stdout}${r.stderr}`);
-    assert.match(r.stderr, /Core did not start/);
+    assert.match(r.stderr, /level=ERROR msg="Core did not start: /);
     assert.match(r.stderr, want);
+    assert.doesNotMatch(r.stderr, /^\s+at /m, 'one line, no stack');
     assert.ok(
       !`${r.stdout}${r.stderr}`.includes(METRICS_TOKEN) && !`${r.stdout}${r.stderr}`.includes('plain-token-value'),
       'no value is printed',

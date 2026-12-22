@@ -740,6 +740,8 @@ export function genConfig() {
     '',
     'Switches read `1`, `true`, `yes` or `on` as on, anything else as off.',
     '',
+    "Core's times in seconds (the names that end in `_S`) take a number, `1800`, or one with its unit: `90s`, `30m`, `12h`, `7d`. A number, address or timezone Core cannot use stops it at start, with the variable, the value and what it takes: see [Core will not start](/operations/troubleshooting#core-will-not-start).",
+    '',
   ];
   for (const g of ENV_GROUPS) {
     lines.push(`## ${g.title} {#${g.id}}`, '', g.intro, '');

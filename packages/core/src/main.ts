@@ -16,6 +16,7 @@ import { resumeWebhookQueue } from './webhooks.ts';
 import { checkCoreDowngrade, finishCoreUpgrade, pendingCoreUpgrade, startUpgradeChecks } from './modules/upgrades.ts';
 import { alertRestored } from './modules/core-backup.ts';
 import { replaceLostKeys, sayUnopened } from './lost-keys.ts';
+import { securityPolicy } from './policy.ts';
 import { log } from './log.ts';
 
 // `main.ts reset-password <username>`: a command on Core's host against its data dir, then out (reset-password.ts)
@@ -39,8 +40,10 @@ if (process.argv[2] === 'enable-password-sign-in') {
 let c: ReturnType<typeof initCore>;
 try {
   c = initCore();
+  // the environment's security policy (VIGIL_SIGN_UPS, VIGIL_SECURITY_POLICY) is read with the other settings
+  securityPolicy();
 } catch (e) {
-  // a setting that cannot be read (a *_FILE that is not there, both forms set, a frame origin that is not one)
+  // a setting that cannot be read (a *_FILE that is not there, both forms set, a number that is not one)
   log.error(`Core did not start: ${(e as Error).message}`);
   process.exit(1);
 }

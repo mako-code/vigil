@@ -582,7 +582,13 @@ export function startServer() {
     socket.destroy();
   };
 
+  const failed = (e: Error) => {
+    log.error(`Core did not start: it cannot listen on VIGIL_BIND ${core.config.bind}, VIGIL_PORT ${core.config.port}: ${e.message}`);
+    process.exit(1);
+  };
+  server.once('error', failed);
   server.listen(core.config.port, core.config.bind, () => {
+    server.off('error', failed);
     log.info(`Vigil Core ${core.config.version} on http://${core.config.bind}:${core.config.port}`);
   });
   return server;

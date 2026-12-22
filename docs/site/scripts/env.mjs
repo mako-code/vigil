@@ -44,7 +44,11 @@ export const GROUPS = [
             'none',
             "The logo on sign-in and in the sidebar. Use an HTTPS URL, a `data:image/` URL or a path on Core. If the image cannot load, Vigil shows its own mark. An HTTPS URL's host is added to the page's [Content-Security-Policy](/security/hardening#content-security-policy) as a host images may come from.",
           ],
-          ['VIGIL_TIMEZONE', "TZ, else the host's", 'The timezone schedules and maintenance windows use when they name none.'],
+          [
+            'VIGIL_TIMEZONE',
+            "TZ, else the host's",
+            'The timezone schedules and maintenance windows use when they name none, by name (`Europe/Berlin`).',
+          ],
           [
             'VIGIL_DEFAULT_LANGUAGE',
             'en',
@@ -93,7 +97,11 @@ export const GROUPS = [
             '8',
             'The shortest password Core takes, in characters (8 to 128): sign-up, a password change, one an admin sets, a reset, the secrets password.',
           ],
-          ['VIGIL_JWT_TTL_S', '604800 (7 days)', 'How long a session lasts at most, in seconds, however much it is used.'],
+          [
+            'VIGIL_JWT_TTL_S',
+            '604800 (7 days)',
+            'How long a session lasts at most, in seconds, however much it is used: from a minute to 400 days, the longest a browser keeps a cookie.',
+          ],
           [
             'VIGIL_SESSION_IDLE_S',
             '43200 (12 hours)',
