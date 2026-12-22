@@ -14,6 +14,9 @@
  * With password sign-in turned off (Settings › Sign-in) the column holds the providers alone, the first as its filled
  * button; with exactly one it goes there by itself after a moment, with a way to stay.
  *
+ * Over an open page whose session ended (`over`, components/SignInOver) a provider opens in a window of its own and the
+ * page stays; nothing goes there by itself, and a browser that blocks the window is told before the page is left.
+ *
  * An invitation's link (`/invite/<token>`) opens the same column as its own step: who invited you and the account's
  * name, a password to choose (or the provider to come in with), and one button that creates the account and signs it
  * in. A link that was used, withdrawn or ran out says so and leaves the plain sign-in.
@@ -47,6 +50,7 @@ import { useSeal, useSleight, type Sleight } from '@/etro/hooks/use-sleight';
 import { cn } from '@/etro/lib/utils';
 import { auth, ApiError } from '../lib/api';
 import { location as address } from '../lib/router';
+import { openSignIn } from '../lib/sign-in-window';
 import { type AuthInfo, passwordHint, PASSWORD_WORDS } from '../lib/sign-in-info';
 import { locale, Msg, t, tk } from '../i18n';
 import { ProviderIcon, ProviderLink, SignInFrame, useBrandTitle } from './sign-in-frame';
@@ -112,13 +116,14 @@ const firstPasswordCommand = (file?: string) =>
  * Where the page starts, read once from the address: a provider's refusal or second step, an account that waits, an
  * invitation's link, or the one provider it goes to by itself (unless the person just signed out, or asked to stay).
  */
-function readStart(info: AuthInfo) {
-  const q = new URLSearchParams(window.location.search);
+function readStart(info: AuthInfo, over: boolean) {
+  // over a page the address is that page's own
+  const q = new URLSearchParams(over ? '' : window.location.search);
   const err = q.get('login_error');
   const second = q.get('second_factor');
   const waiting = q.get('waiting');
   const first = !!info?.first_run;
-  const token = invitationToken();
+  const token = over ? '' : invitationToken();
   const providers = (first ? [] : info?.providers) ?? [];
   let note: Note = null;
   if (err) {
@@ -130,7 +135,7 @@ function readStart(info: AuthInfo) {
     const code = q.get('login_code');
     note = refusal(code ? tk(code, params, err) : err);
   }
-  let stayed = q.has('stay');
+  let stayed = over || q.has('stay');
   try {
     stayed ||= sessionStorage.getItem(STAY_KEY) === '1';
   } catch {}
@@ -225,7 +230,7 @@ function firstEmpty(m: Mode, x: Record<Asked, string>): Asked | null {
 }
 
 /** the column's state: the step, the fields, the note, the attempts, and what each step submits */
-function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
+function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>, over: boolean) {
   const first = !!info?.first_run;
   /** a fresh install's admin, created by Core: where its password is (until a new one is chosen) */
   const initial = info?.initial_admin;
@@ -234,7 +239,7 @@ function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
   const ssoProviders = (first ? [] : info?.providers) ?? [];
   // a passkey alone is Vigil's own sign-in: it goes with the password (as a second step it stays)
   const [passkeys] = useState(() => browserSupportsWebAuthn() && local);
-  const [start] = useState(() => readStart(info));
+  const [start] = useState(() => readStart(info, over));
   const [mode, setMode] = useState<Mode>(start.mode);
   const [invite, setInvite] = useState<InviteInfo | null>(null);
   // a fresh install's admin is the one account there is: its name is filled in, the password is what is asked for
@@ -247,6 +252,8 @@ function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
   const [note, setNote] = useState<Note>(start.note);
   /** the field the last submit found empty: said under it until it is typed in */
   const [missing, setMissing] = useState<Asked | null>(null);
+  /** the provider whose window the browser blocked */
+  const [blocked, setBlocked] = useState<PublicSignInProvider | null>(null);
   const [workingLabel, setWorkingLabel] = useState('');
   /** the filled button's attempt, and the passkey's own (one at a time) */
   const go = useSleight({ pace: 900, failure: 'unwind' }, { name: 'sign-in' });
@@ -335,6 +342,7 @@ function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
   const attempt = async (s: Sleight, working: string, work: () => Promise<User | null>) => {
     if (busy.current) return;
     busy.current = true;
+    setBlocked(null);
     setNote(null);
     setWorkingLabel(working);
     try {
@@ -411,6 +419,13 @@ function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
     if (go.status === 'failed') go.reset();
   };
 
+  /** over a page: the provider beside it, in a window of its own */
+  const openProvider = (p: PublicSignInProvider) => {
+    const open = openSignIn(startUrl(p.id));
+    setBlocked(open ? null : p);
+    setNote(open ? { text: t('login.providerWindow', { name: p.name }), kind: 'info' } : refusal(t('login.providerBlocked')));
+  };
+
   const second = mode === 'otp' || mode === 'recovery' || mode === 'passkey' || mode === 'new';
   return {
     info,
@@ -444,6 +459,8 @@ function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
     stay: () => to('in'),
     submit,
     passkeySignIn,
+    blocked,
+    openProvider: over ? openProvider : undefined,
     startOver: () => {
       to('in');
       setTicket('');
@@ -474,8 +491,8 @@ function useSignIn(info: AuthInfo, onIn: (user: User) => void | Promise<void>) {
 }
 type SignIn = ReturnType<typeof useSignIn>;
 
-export function Login({ info, onIn }: { info: AuthInfo; onIn: (user: User) => void | Promise<void> }) {
-  const s = useSignIn(info, onIn);
+export function Login({ info, onIn, over = false }: { info: AuthInfo; onIn: (user: User) => void | Promise<void>; over?: boolean }) {
+  const s = useSignIn(info, onIn, over);
   // the tab says which Vigil this is before anyone signs in
   useBrandTitle(info?.title, s.first ? t('login.setUp') : t('login.signIn'));
   return (
@@ -496,6 +513,16 @@ export function Login({ info, onIn }: { info: AuthInfo; onIn: (user: User) => vo
             ) : null}
             <Fields s={s} />
             <NoteLine note={s.note} />
+            {s.blocked && s.note?.kind === 'refusal' ? (
+              <Button
+                variant="outline"
+                className="h-auto min-h-9 w-full py-1.5 whitespace-normal"
+                nativeButton={false}
+                render={<a href={startUrl(s.blocked.id)} data-leave-to-provider="" />}
+              >
+                {t('login.leaveToProvider', { name: s.blocked.name })}
+              </Button>
+            ) : null}
             <Actions s={s} />
             <SecondWays s={s} />
           </div>
@@ -646,10 +673,19 @@ function Fields({ s }: { s: SignIn }) {
   const check = { value: s.go.value, status: s.go.status };
   const hint = passwordHint(s.info?.password_min_length);
   const otpRef = useRef<HTMLDivElement>(null);
+  const firstCell = () => otpRef.current?.querySelector<HTMLInputElement>('[data-slot=input-otp-slot]')?.focus();
   // the code's first cell takes the keys as the step opens
   useEffect(() => {
-    if (s.mode === 'otp') otpRef.current?.querySelector<HTMLInputElement>('[data-slot=input-otp-slot]')?.focus();
+    if (s.mode === 'otp') firstCell();
   }, [s.mode]);
+  // and again once a code was refused: it goes, so the next one is typed at once
+  const refused = s.mode === 'otp' && s.go.status === 'failed';
+  useEffect(() => {
+    if (!refused) return;
+    s.setCode('');
+    firstCell();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refused]);
 
   switch (s.mode) {
     case 'waiting':
@@ -741,7 +777,13 @@ function Fields({ s }: { s: SignIn }) {
     return (
       <div className="grid gap-2" role="group" aria-label={t('login.signIn')}>
         {s.ssoProviders.map((sp, i) => (
-          <ProviderLink key={sp.id} provider={sp} href={startUrl(sp.id)} primary={i === 0} />
+          <ProviderLink
+            key={sp.id}
+            provider={sp}
+            href={startUrl(sp.id)}
+            primary={i === 0}
+            onOpen={s.openProvider && (() => s.openProvider!(sp))}
+          />
         ))}
       </div>
     );
@@ -1011,7 +1053,7 @@ function OtherWays({ s }: { s: SignIn }) {
           </Button>
         ) : null}
         {s.ssoProviders.map((sp) => (
-          <ProviderLink key={sp.id} provider={sp} href={startUrl(sp.id)} />
+          <ProviderLink key={sp.id} provider={sp} href={startUrl(sp.id)} onOpen={s.openProvider && (() => s.openProvider!(sp))} />
         ))}
       </div>
     </div>

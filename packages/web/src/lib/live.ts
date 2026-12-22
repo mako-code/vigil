@@ -103,10 +103,13 @@ function connect() {
   };
 }
 
-/** Connect now rather than after the wait: signed in again, when every try before was refused. */
+/**
+ * Connect now rather than after the wait: signed in again, when every try before was refused. A socket that is there
+ * belongs to an earlier session (someone else's, maybe) and goes.
+ */
 export function reconnectNow() {
-  if (!started || ws) return;
-  clearTimeout(retry);
+  if (!started) return;
+  hangUp();
   delay = 500;
   connect();
 }
@@ -114,6 +117,7 @@ export function reconnectNow() {
 /** The person signs out here themselves: the socket Core is about to close has nothing to tell them. */
 export function hangUp() {
   clearTimeout(retry);
+  retry = undefined;
   if (!ws) return;
   ws.onclose = null;
   ws.close();
@@ -121,7 +125,8 @@ export function hangUp() {
 }
 
 export function startLive() {
-  if (started) return;
+  // signed in again after hanging up
+  if (started) return void (!ws && !retry && connect());
   started = true;
   connect();
   setTimeout(() => starting.set(false), STARTING_MS);
