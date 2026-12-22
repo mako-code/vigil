@@ -132,6 +132,24 @@ test('the only group that approves for something is not deleted; one of two is, 
     'Release',
   );
   await v.write('DeleteUserGroup', { user_group: 'Other' });
+  // nothing waits where a secret environment is not protected, nor where it is gone
+  await v.write('CreateSecretEnvironment', { name: 'Open', slug: 'open' });
+  const open = { type: 'SecretEnvironment', id: 'open' };
+  await group('Idle');
+  await v.write('SetApprovalPolicy', { target: open, approver_groups: ['Idle'], required: 1 });
+  await v.write('DeleteUserGroup', { user_group: 'Idle' });
+  await group('Short');
+  await v.write('SetApprovalPolicy', { target: open, approver_groups: ['Short'], required: 1 });
+  await v.write('DeleteSecretEnvironment', { env: 'open', confirm: 'open' });
+  await v.write('DeleteUserGroup', { user_group: 'Short' });
+  // where it is, the last one stays
+  await group('Guard');
+  await v.write('CreateSecretEnvironment', { name: 'Shut', slug: 'shut' });
+  await v.write('SetApprovalPolicy', { target: { type: 'SecretEnvironment', id: 'shut' }, approver_groups: ['Guard'], required: 1 });
+  await v.write('UpdateSecretEnvironment', { env: 'shut', protected: true });
+  const shut = await post('DeleteUserGroup', { user_group: 'Guard' });
+  assert.equal(shut.status, 409);
+  assert.match(shut.json.error, /Shut/);
 });
 
 test("a group the environment's policy names by name keeps its two-step rule under a new name", async () => {
@@ -150,7 +168,6 @@ test("a group the environment's policy names by name keeps its two-step rule und
   // a group made under the old name is meant too: the policy says that name
   const again = await v.write<{ id: string }>('CreateUserGroup', { name: 'Finance' });
   assert.equal((await post('DeleteUserGroup', { user_group: again.id })).status, 409);
-});
   // and once that one is renamed too, the policy goes on asking both
   await v.write('RenameUserGroup', { user_group: again.id, name: 'Finance 2' });
   assert.equal(await asked(), 403);
@@ -208,3 +225,4 @@ test('a request sealed with a vault key that is gone is closed in its own words,
     await c.stop();
     rmSync(own, { recursive: true, force: true });
   }
+});
