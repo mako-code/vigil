@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -62,6 +63,46 @@ func TestAnActionOnEveryContainerLeavesVigilAlone(t *testing.T) {
 		}
 		if took := time.Since(t0); took > time.Second {
 			t.Errorf("%s: one after the other (%s)", action, took)
+		}
+	}
+}
+
+// "Every container" is one between two starts of a restart loop too, and a paused one when they are stopped.
+func TestStoppingEveryContainerStopsRestartLoops(t *testing.T) {
+	var mu sync.Mutex
+	var asked []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/containers/json" {
+			var list []map[string]any
+			for _, state := range []string{"running", "restarting", "paused", "exited", "created"} {
+				list = append(list, map[string]any{"Id": state, "Names": []string{"/" + state}, "State": state})
+			}
+			_ = json.NewEncoder(w).Encode(list)
+			return
+		}
+		mu.Lock()
+		asked = append(asked, r.URL.Path)
+		mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer srv.Close()
+	t.Setenv("DOCKER_HOST", "tcp://"+strings.TrimPrefix(srv.URL, "http://"))
+	a, err := New(&config.Config{Docker: true, RootDir: t.TempDir(), KeysDir: t.TempDir()}, slog.New(slog.DiscardHandler))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for action, want := range map[string]string{"stop": "paused restarting running", "restart": "restarting running", "pause": "running", "unpause": "paused"} {
+		asked = nil
+		if _, err := a.containersAction(context.Background(), namesParams{Action: action}); err != nil {
+			t.Fatal(err)
+		}
+		slices.Sort(asked)
+		var got []string
+		for _, p := range asked {
+			got = append(got, strings.Split(p, "/")[2])
+		}
+		if strings.Join(got, " ") != want {
+			t.Errorf("%s: %v", action, got)
 		}
 	}
 }

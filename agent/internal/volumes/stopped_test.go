@@ -20,6 +20,8 @@ type box struct {
 	running   bool
 	startedAt string
 	timeout   int
+	// autoRemove is --rm
+	autoRemove bool
 }
 
 // engine is a Docker with some containers, by id; a stop takes stopTakes and goes on when its caller goes away.
@@ -46,7 +48,7 @@ func (e *engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	switch parts[3] {
 	case "json":
-		_ = json.NewEncoder(w).Encode(map[string]any{"State": map[string]any{"Running": b.running, "StartedAt": b.startedAt}, "Config": map[string]any{"StopTimeout": b.timeout}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"State": map[string]any{"Running": b.running, "StartedAt": b.startedAt}, "Config": map[string]any{"StopTimeout": b.timeout}, "HostConfig": map[string]any{"AutoRemove": b.autoRemove}})
 	case "stop":
 		e.mu.Unlock()
 		time.Sleep(e.stopTakes)
@@ -179,6 +181,16 @@ func TestVigilsOwnContainerIsNotStopped(t *testing.T) {
 	v := on(t, e)
 	stopped, err := v.stopAll(context.Background(), NewSteps(func(any) {}), []user{{ID: "a", Name: "a", Running: true}, {ID: "v", Name: "vigil", Running: true, self: true}})
 	if err == nil || !strings.Contains(err.Error(), "vigil is Vigil's own container") || len(stopped) != 0 || !e.runs("a") {
+		t.Fatalf("%v %v", stopped, err)
+	}
+}
+
+// What Docker removes as it stops cannot be started again: nothing is stopped then.
+func TestAContainerWithRmIsNotStopped(t *testing.T) {
+	e := &engine{boxes: map[string]*box{"a": {running: true}, "once": {running: true, autoRemove: true}}}
+	v := on(t, e)
+	stopped, err := v.stopAll(context.Background(), NewSteps(func(any) {}), []user{{ID: "a", Name: "a", Running: true}, {ID: "once", Name: "once", Running: true}})
+	if err == nil || !strings.Contains(err.Error(), "once was started with --rm") || len(stopped) != 0 || !e.runs("a") || !e.runs("once") {
 		t.Fatalf("%v %v", stopped, err)
 	}
 }

@@ -237,6 +237,7 @@ export interface VolumeAgentMethods {
         public: string;
         /** the file key Core chose (base64), which Core checks the header wraps */ file_key?: string;
       };
+      /** the id Core asks `volume.outcome` for */ run?: string;
     };
     r: { backup?: VolumeBackup; logs: Log[] };
   };
@@ -251,8 +252,24 @@ export interface VolumeAgentMethods {
       labels?: Record<string, string>;
       stop?: boolean;
       /** bytes of the .tar.gz, as recorded (an S3 download is held to it) */ archive_size?: number;
+      run?: string;
     };
-    r: { logs: Log[] };
+    /** incomplete: the volume was cleared and holds only part of the backup; what uses it was left stopped */
+    r: { logs: Log[]; incomplete?: boolean };
+  };
+  /**
+   * How a backup or restore ended whose answer Core could not hear (its connection was lost, or Core or the agent was
+   * started again): one still at work is waited for. The agent keeps the last 50 answers.
+   */
+  'volume.outcome': {
+    p: { run: string };
+    r: {
+      found: boolean;
+      backup?: VolumeBackup;
+      logs?: Log[];
+      incomplete?: boolean;
+      /** the agent was killed meanwhile: the logs say so, and come after those Core heard */ after?: boolean;
+    };
   };
   /** the stored file as it is (encrypted ones stay encrypted); streamed */
   'volume.backup.read': { p: BackupRef; r: { size: number } };
@@ -277,7 +294,15 @@ export interface VolumeAgentMethods {
   };
   /** chosen files and folders of a backup into a volume (at their place, or under `into`); streamed */
   'volume.backup.extract': {
-    p: BackupRef & { sha256: string; archive_size?: number; paths: string[]; into: string; target: string; overwrite: boolean };
+    p: BackupRef & {
+      sha256: string;
+      archive_size?: number;
+      paths: string[];
+      into: string;
+      target: string;
+      overwrite: boolean;
+      run?: string;
+    };
     r: { logs: Log[] };
   };
   /** one file of a backup, streamed as `volume.backup.read` is */

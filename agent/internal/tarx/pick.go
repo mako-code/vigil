@@ -123,6 +123,111 @@ type Pick struct {
 	written map[string]bool
 	links   []PickEntry
 	folders []PickEntry
+	// lent are entries that were not chosen, by path, and the chosen hard link to each that gets its contents
+	lent map[string]string
+	// above are the folders to make before what is put into them, by the path they have in the new archive
+	above map[string]PickEntry
+}
+
+// Look is what a first reading of an archive finds for a pick: the entries it writes, and what the pick has to know
+// before it comes to them.
+type Look struct {
+	// Entries are what is written, each with the path it had; a hard link that gets its contents is a file
+	Entries []PickEntry
+	Bytes   int64
+	// Left is why one of the chosen was left out ("" when none was)
+	Left string
+
+	pick    *Pick
+	written map[string]bool
+	// of is the entry each hard link is a name of
+	of map[string]string
+	// sizes are of what a hard link can name; -1 is a pipe
+	sizes map[string]int64
+	// above are the folders above the chosen ones, once the archive named them
+	above map[string]PickEntry
+	lent  map[string]string
+}
+
+// NewLook looks for what a pick of these paths would write.
+func NewLook(picks []string, into string) *Look {
+	l := &Look{pick: NewPick(io.Discard, picks, into), written: map[string]bool{}, of: map[string]string{}, sizes: map[string]int64{}, above: map[string]PickEntry{}, lent: map[string]string{}}
+	for _, p := range picks {
+		for i := range p {
+			if p[i] == '/' {
+				l.above[p[:i]] = PickEntry{}
+			}
+		}
+	}
+	return l
+}
+
+// Entry takes the next entry of the archive (a check's onEntry).
+func (l *Look) Entry(e PickEntry, why string) {
+	wanted := l.pick.Wants(e)
+	if why == "" {
+		switch e.Type {
+		case "dir":
+			if _, ok := l.above[Shown(e.Path)]; ok {
+				l.above[Shown(e.Path)] = e
+			}
+		case "hardlink":
+			l.of[e.Path] = firstOf(l.of, e.Link)
+		case "file":
+			l.sizes[e.Path] = e.Size
+		case "fifo":
+			l.sizes[e.Path] = -1
+		}
+	}
+	if !wanted {
+		return
+	}
+	if why == "" {
+		why = l.pick.Refuses(e)
+	}
+	if why != "" {
+		l.Left = why
+		return
+	}
+	if e.Type == "hardlink" && !l.written[e.Link] {
+		root := l.of[e.Path]
+		if l.lent[root] == "" && !l.written[root] {
+			l.lent[root] = e.Path
+			if e.Type, e.Size = "file", l.sizes[root]; e.Size < 0 {
+				e.Type, e.Size = "fifo", 0
+			}
+		}
+	}
+	l.written[e.Path] = true
+	l.Bytes += e.Size
+	l.Entries = append(l.Entries, e)
+}
+
+// firstOf is what the archive has the contents under, of the names a hard link can give.
+func firstOf(of map[string]string, link string) string {
+	if first, ok := of[link]; ok {
+		return first
+	}
+	return link
+}
+
+// Pick is the pick that writes what was found into w. missing are the folders above it that the volume lacks (as the
+// new archive names them): they come back with the owner and mode the archive has for them.
+func (l *Look) Pick(w io.Writer, missing []string) *Pick {
+	p := NewPick(w, l.pick.picks, l.pick.into)
+	p.lent = l.lent
+	p.above = map[string]PickEntry{}
+	for _, m := range missing {
+		from := m
+		if p.into != "" {
+			from = strings.TrimPrefix(m, p.into+"/")
+		}
+		if e := l.above[from]; e.Type == "dir" && (p.into == "" || from != m) {
+			e.Path = m
+			p.above[m] = e
+		}
+	}
+	return p
 }
 
 // NewRestore is a pick of everything, links that point outside the volume as the links they were.
@@ -136,24 +241,48 @@ func NewRestore(w io.Writer) *Pick {
 func NewPick(w io.Writer, picks []string, into string) *Pick {
 	p := &Pick{w: w, picks: picks, into: into, written: map[string]bool{}}
 	rules := &Rules{}
+	// the entry each hard link is a name of
+	of := map[string]string{}
 	p.r = &Reader{
 		OnEntry: func(e PickEntry) (bool, error) {
 			e, why := rules.Judge(e)
-			if !p.all && !p.Wants(e) {
-				return false, nil
+			if e.Type == "hardlink" && why == "" {
+				of[e.Path] = firstOf(of, e.Link)
 			}
-			if why == "" {
+			wanted := p.all || p.Wants(e)
+			if wanted && why == "" {
 				why = p.Refuses(e)
 			}
-			if why == "" && e.Type == "hardlink" && !p.written[e.Link] {
-				why = "a hard link to " + e.Link + ", which was not chosen"
+			if wanted && why == "" && e.Type == "hardlink" && !p.written[e.Link] {
+				first := of[e.Path]
+				switch to := p.lent[first]; {
+				case to == e.Path:
+					// it was written where the archive has its contents
+					return false, nil
+				case to != "":
+					e.Link = to
+				case p.written[first]:
+					e.Link = first
+				default:
+					why = "a hard link to " + e.Link + ", which was not chosen"
+				}
 			}
-			if why != "" {
+			if wanted && why != "" {
 				p.LeftOut = append(p.LeftOut, leftOut(e, why))
-				return false, nil
+			}
+			if !wanted || why != "" {
+				// not one that is restored, but a hard link to it may be
+				to := p.lent[e.Path]
+				if to == "" || (e.Type != "file" && e.Type != "fifo") {
+					return false, nil
+				}
+				e.Path = to
 			}
 			p.written[e.Path] = true
 			e.Path = p.at(e.Path)
+			if err := p.foldersAbove(e.Path); err != nil {
+				return false, err
+			}
 			switch e.Type {
 			case "symlink":
 				p.Links++
@@ -164,6 +293,7 @@ func NewPick(w io.Writer, picks []string, into string) *Pick {
 				e.Link = p.at(e.Link)
 			case "dir":
 				p.Dirs++
+				delete(p.above, e.Path)
 				if p.all {
 					p.folders = append(p.folders, e)
 				}
@@ -207,6 +337,23 @@ func (p *Pick) at(x string) string {
 		return p.into + "/" + x
 	}
 	return x
+}
+
+// foldersAbove writes the missing folders above a path, the outermost first.
+func (p *Pick) foldersAbove(path string) error {
+	for i := 0; i < len(path) && len(p.above) > 0; i++ {
+		if path[i] != '/' {
+			continue
+		}
+		if e, ok := p.above[path[:i]]; ok {
+			delete(p.above, path[:i])
+			p.Dirs++
+			if err := p.put(e); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 func (p *Pick) put(e PickEntry) error {

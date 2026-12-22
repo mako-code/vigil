@@ -377,16 +377,54 @@ func (w *Swarm) repoint(ctx context.Context, kind, service string, of func(id, n
 // settleQuiet is how long a service whose update says nothing (no tasks to replace) is watched before it counts as settled.
 const settleQuiet = 10 * time.Second
 
+// settleNowhere is how long a task the swarm finds no node for is waited for once the one before it had its time to stop:
+// an update waits for it for ever. settleMax
+// is how long an update is waited for at all. Core waits longer than both moves of a rotation (modules/swarm.ts).
+var settleNowhere, settleMax = 30 * time.Second, 10 * time.Minute
+
+// nowhere is why the swarm has no node for a task of a service it wants to run ("" when it has one for each).
+func (w *Swarm) nowhere(ctx context.Context, service string) string {
+	tasks, err := w.list(ctx, "/tasks", map[string][]string{"service": {service}, "desired-state": {"running"}})
+	if err != nil {
+		return ""
+	}
+	for _, t := range tasks {
+		if s(at(t, "Status", "State")) == "pending" {
+			if why := s(at(t, "Status", "Err")); why != "" {
+				return why
+			}
+		}
+	}
+	return ""
+}
+
 // settle waits until the swarm is done with a service's last update, and says why it did not take it ("" when it did).
 func (w *Swarm) settle(ctx context.Context, service string) (string, error) {
-	quiet := time.Now().Add(settleQuiet)
+	quiet, end := time.Now().Add(settleQuiet), time.Now().Add(settleMax)
+	var stuck time.Time
+	grace := 10 * time.Second
 	for {
+		why := w.nowhere(ctx, service)
+		switch now := time.Now(); {
+		case why == "":
+			stuck = time.Time{}
+		case stuck.IsZero():
+			stuck = now
+		case now.Sub(stuck) > settleNowhere+grace:
+			return "a task of it has no node to run on: " + why, nil
+		}
+		if time.Now().After(end) {
+			return fmt.Sprintf("its update was not through after %.0f minutes", settleMax.Minutes()), nil
+		}
 		var sv M
 		if err := w.D.JSON(ctx, dockerx.Req{Path: "/services/" + dockerx.Esc(service), Kind: "service"}, &sv); err != nil {
 			if dockerx.IsNotFound(err) {
 				return "", nil
 			}
 			return "", err
+		}
+		if g := at(sv, "Spec", "TaskTemplate", "ContainerSpec", "StopGracePeriod"); g != nil {
+			grace = time.Duration(n(g))
 		}
 		switch st := s(at(sv, "UpdateStatus", "State")); st {
 		case "completed":
@@ -406,9 +444,9 @@ func (w *Swarm) settle(ctx context.Context, service string) (string, error) {
 	}
 }
 
-// anchor updates a service with the spec it has: nothing of it restarts, and what `docker service rollback` goes back to
+// Anchor updates a service with the spec it has: nothing of it restarts, and what `docker service rollback` goes back to
 // is that spec, not one that names a copy about to be removed.
-func (w *Swarm) anchor(ctx context.Context, service string) error {
+func (w *Swarm) Anchor(ctx context.Context, service string) error {
 	for try := 0; ; try++ {
 		var sv M
 		if err := w.D.JSON(ctx, dockerx.Req{Path: "/services/" + dockerx.Esc(service), Kind: "service"}, &sv); err != nil {
@@ -541,7 +579,7 @@ func (w *Swarm) RotateSteps(ctx context.Context, kind, name, data string, emit p
 			if _, err := w.repoint(bg, kind, id, copied, toID, toName); err != nil {
 				return fmt.Errorf("%s still uses %s: %w", called[id], tmpName, err)
 			}
-			if err := w.anchor(bg, id); err != nil {
+			if err := w.Anchor(bg, id); err != nil {
 				return fmt.Errorf("%s still uses %s: %w", called[id], tmpName, err)
 			}
 		}
@@ -617,9 +655,7 @@ func (w *Swarm) RotateSteps(ctx context.Context, kind, name, data string, emit p
 		return logs
 	}
 	step("Move services back", fmt.Sprintf("docker service update --%s-rm %s --%s-add %s", kind, tmpName, kind, name), func() error {
-		mctx, cancel := context.WithTimeout(bg, 10*time.Minute)
-		defer cancel()
-		refused, err := move(mctx, copied, newID, name)
+		refused, err := move(bg, copied, newID, name)
 		if err != nil {
 			return fmt.Errorf("%w. %s is kept: a service may still use it", err, tmpName)
 		}

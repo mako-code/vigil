@@ -208,11 +208,14 @@ var Scripts = map[string]string{
 	"delete": parent + `; if [ ! -e "$p" ] && [ ! -L "$p" ]; then exit 9; fi; rm -rf -- "$p"`,
 	"move":   `f="$1"; r1=$(readlink -f -- "/v/$(dirname -- "$f")") || exit 9; case "$r1" in /v|/v/*) ;; *) exit 3;; esac; s="$r1/$(basename -- "$f")"; if [ ! -e "$s" ] && [ ! -L "$s" ]; then exit 9; fi; g="$2"; r2=$(readlink -f -- "/v/$(dirname -- "$g")") || exit 4; case "$r2" in /v|/v/*) ;; *) exit 3;; esac; [ -d "$r2" ] || exit 4; t="$r2/$(basename -- "$g")"; if [ -e "$t" ] || [ -L "$t" ]; then exit 5; fi; mv -n -T -- "$s" "$t" && [ ! -e "$s" ] && [ ! -L "$s" ] || exit 5`,
 	// find empties it: with very many files at the top, their names are more than one command line holds
-	"restore": `set -e; find /v -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; exec tar -x -f - -C /v --numeric-owner`,
+	// it says a line first: from then on the volume is not what it was
+	"restore": `set -e; echo; find /v -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; exec tar -x -f - -C /v --numeric-owner`,
 	// the room for a restore, in KB: what is free and, when that is not enough, what the volume holds now. A file system
 	// that packs what it holds has more room than it says: it is not asked
-	"room":    `set -- "$1" $(stat -f -c '%a %S %T' /v); case "$4" in zfs|btrfs) exit 0;; esac; f=$(($2*$3/1024)); [ "$f" -ge "$1" ] || echo "$f $(du -sk /v | cut -f1)"`,
-	"look":    `cd /v || exit 4; while IFS= read -r line; do k=${line%% *}; p=${line#* }; case "$k" in a|d) if [ -L "$p" ]; then echo "L $p"; elif [ -e "$p" ] && [ ! -d "$p" ]; then if [ "$k" = a ]; then echo "N $p"; else echo "E $p"; fi; fi;; f) if [ -L "$p" ] || [ -e "$p" ]; then if [ -d "$p" ] && [ ! -L "$p" ]; then echo "D $p"; else echo "E $p"; fi; fi;; esac; done`,
+	"room": `set -- "$1" $(stat -f -c '%a %S %T' /v); case "$4" in zfs|btrfs) exit 0;; esac; f=$(($2*$3/1024)); [ "$f" -ge "$1" ] || echo "$f $(du -sk /v | cut -f1)"`,
+	// what goes when these files do, in KB: one with another name stays
+	"held":    `cd /v || exit 4; n=0; while IFS= read -r p; do set -- $(stat -c '%h %b %B' "./$p" 2>/dev/null); [ "$1" = 1 ] && n=$((n+$2*$3)); done; echo $((n/1024))`,
+	"look":    `cd /v || exit 4; while IFS= read -r line; do k=${line%% *}; p=${line#* }; case "$k" in a|d) if [ -L "$p" ]; then echo "L $p"; elif [ -e "$p" ] && [ ! -d "$p" ]; then if [ "$k" = a ]; then echo "N $p"; else echo "E $p"; fi; elif [ "$k" = a ] && [ ! -e "$p" ]; then echo "M $p"; fi;; f) if [ -L "$p" ] || [ -e "$p" ]; then if [ -d "$p" ] && [ ! -L "$p" ]; then echo "D $p"; else echo "E $p"; fi; fi;; esac; done`,
 	"clear":   `cd /v || exit 4; while IFS= read -r p; do if [ -d "$p" ] && [ ! -L "$p" ]; then continue; fi; rm -f -- "$p" || exit 5; done`,
 	"extract": `cd /v || exit 4; exec tar -x -k -f - -C /v --numeric-owner`,
 }
@@ -253,8 +256,8 @@ type helper struct {
 	mu     sync.Mutex
 	stderr bytes.Buffer
 	stop   func() bool
-	// removed is closed when a cancelled helper's container is gone
-	removed chan struct{}
+	// exited is closed when the docker client is through, removed when a cancelled helper's container is gone
+	exited, removed chan struct{}
 	// vanished are the files tar found gone when it came to them, wrong what else it said
 	line            []byte
 	vanished, wrong int
@@ -320,7 +323,7 @@ func spawn(ctx context.Context, args []string, stdin bool) (*helper, error) {
 	name := args[3]
 	cmd := exec.Command("docker", args...)
 	cmd.Env = proc.CleanEnv()
-	h := &helper{cmd: cmd, name: name, removed: make(chan struct{})}
+	h := &helper{cmd: cmd, name: name, exited: make(chan struct{}), removed: make(chan struct{})}
 	cmd.Stderr = h
 	var err error
 	if stdin {
@@ -337,7 +340,18 @@ func spawn(ctx context.Context, args []string, stdin bool) (*helper, error) {
 	if ctx != nil {
 		h.stop = context.AfterFunc(ctx, func() {
 			defer close(h.removed)
+			// the container may not be made yet, and would be there after its client: the client is left to see it
+			// removed, and ends with it
+			for end := time.Now().Add(10 * time.Second); time.Now().Before(end); {
+				rmContainer(name)
+				select {
+				case <-h.exited:
+					return
+				case <-time.After(50 * time.Millisecond):
+				}
+			}
 			_ = cmd.Process.Signal(syscall.SIGTERM)
+			<-h.exited
 			rmContainer(name)
 		})
 	}
@@ -346,6 +360,7 @@ func spawn(ctx context.Context, args []string, stdin bool) (*helper, error) {
 
 func (h *helper) wait() int {
 	err := h.cmd.Wait()
+	close(h.exited)
 	if h.stop != nil && !h.stop() {
 		// the docker client can end before its container: nothing starts on a volume a helper still writes to
 		<-h.removed
@@ -566,17 +581,22 @@ type Volumes struct {
 
 	stopped journal[stoppedContainer]
 	scaled  journal[scaledService]
+	halves  journal[half]
+	answers journal[answer]
 	// startingLeft is closed when StartLeft is through (nil: it had nothing to do)
 	startingLeft chan struct{}
 
 	mu    sync.Mutex
 	busy  map[string]*turn
+	calls map[string]chan struct{}
 	lists []listEntry
 }
 
 // New is an agent's volume calls: backups are kept in dir, what must outlive the agent in data.
 func New(d *dockerx.Client, helper, dir, data string) *Volumes {
-	return &Volumes{D: d, Helper: helper, Dir: dir, stopped: journal[stoppedContainer]{path: filepath.Join(data, StoppedFile)}, scaled: journal[scaledService]{path: filepath.Join(data, ScaledFile)}}
+	return &Volumes{D: d, Helper: helper, Dir: dir,
+		stopped: journal[stoppedContainer]{path: filepath.Join(data, StoppedFile)}, scaled: journal[scaledService]{path: filepath.Join(data, ScaledFile)},
+		halves: journal[half]{path: filepath.Join(data, HalvesFile)}, answers: journal[answer]{path: filepath.Join(data, AnswersFile), most: answersKept}}
 }
 
 type listEntry struct {
@@ -605,6 +625,8 @@ type user struct {
 	// scaled is a service scaled to 0 (its replicas before), in place of a container
 	scaled *scaledService
 	self   bool
+	// startedAt is when a container this stopped had last started
+	startedAt string
 }
 
 // uses says whether a container in a state holds on to its volumes. One that is restarting is between two starts: it
@@ -971,7 +993,9 @@ func (v *Volumes) lines(ctx context.Context, volume, script string, input []stri
 	return res, nil
 }
 
-type looked struct{ links, notDirs, existing []string }
+// looked is what is in the way: links, what is no folder where one goes (or the reverse), files; and missing, the folders
+// above that are not there.
+type looked struct{ links, notDirs, existing, missing []string }
 
 func (v *Volumes) lookIn(ctx context.Context, volume string, writes []struct {
 	path string
@@ -1020,7 +1044,7 @@ func (v *Volumes) lookIn(ctx context.Context, volume string, writes []struct {
 		}
 		return out
 	}
-	return looked{links: of("L"), notDirs: append(of("N"), of("D")...), existing: of("E")}, nil
+	return looked{links: of("L"), notDirs: append(of("N"), of("D")...), existing: of("E"), missing: of("M")}, nil
 }
 
 // turn is who works on a volume now.
@@ -1441,7 +1465,9 @@ type BackupSpec struct {
 	Stop        bool              `json:"stop,omitempty"`
 	Rule        string            `json:"rule,omitempty"`
 	By          string            `json:"by,omitempty"`
-	Encrypt     *struct {
+	// Run is what Core calls this backup: what it asks after when it could not hear the answer
+	Run     string `json:"run,omitempty"`
+	Encrypt *struct {
 		KeyID   string `json:"key_id"`
 		Public  string `json:"public"`
 		FileKey string `json:"file_key,omitempty"`
@@ -1494,6 +1520,10 @@ func (v *Volumes) BackupVolume(ctx context.Context, p BackupSpec, emit proc.Emit
 	if p.Destination == "s3" && p.S3 == nil {
 		return nil, errors.New("No S3 settings were sent")
 	}
+	return v.tracked(p.Run, func() (map[string]any, error) { return v.backUp(ctx, p, name, emit) })
+}
+
+func (v *Volumes) backUp(ctx context.Context, p BackupSpec, name string, emit proc.Emit) (map[string]any, error) {
 	L := NewSteps(emit, s3Secrets(p.S3)...)
 	unlock, err := v.lock(ctx, L, name, "backed up")
 	if err != nil {
@@ -1541,6 +1571,17 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 	using, err := v.usersOf(ctx, name)
 	if err != nil {
 		return nil, err
+	}
+	var running []string
+	for _, c := range using {
+		if c.Running {
+			running = append(running, c.Name)
+		}
+	}
+	// half a volume in place of a good backup is worse than none: a rule would let the good ones go for it. One that runs
+	// again was taken into use as it is
+	if h := v.half(info); h != nil && len(running) == 0 {
+		return nil, errors.New(h.words() + " Nothing was backed up.")
 	}
 	if p.Stop {
 		s, err := v.stopAll(ctx, L, using)
@@ -1601,36 +1642,17 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 		enc = " | encrypt (backup key " + rcpt.ID + ")"
 	}
 	L.Stage("Back up", "tar -c "+name+" | gzip"+enc+" > "+where)
-	var running []string
-	for _, c := range using {
-		if c.Running {
-			running = append(running, c.Name)
-		}
-	}
-	if !p.Stop && len(running) > 0 {
+	live := !p.Stop && len(running) > 0
+	if live {
 		verb := "run"
 		if len(running) == 1 {
 			verb = "runs"
 		}
 		L.Out("Copied while " + strings.Join(running, ", ") + " " + verb + ": a database in it may be caught mid-write.")
 	}
-	args, err := HelperArgs(v.Helper, name, helperName(), false, false, nil, []string{"tar", "-c", "-f", "-", "-C", "/v", "."})
-	if err != nil {
-		return nil, err
+	open := func() (io.WriteCloser, error) {
+		return s3.NewUpload(ctx, p.S3, remote.archive, "application/gzip"), nil
 	}
-	var rows []FileRow
-	truncated := false
-	check := tarx.NewCheck(func(e tarx.PickEntry, why string) {
-		if e.Path == "" || why != "" {
-			return
-		}
-		if len(rows) < ManifestFilesMax {
-			rows = append(rows, FileRow{tarx.Shown(e.Path), kindChar[e.Type], e.Size})
-		} else {
-			truncated = true
-		}
-	})
-	var sink io.WriteCloser
 	if p.Destination == "local" {
 		if err := mkPrivateDir(v.Dir); err != nil {
 			return nil, err
@@ -1638,70 +1660,23 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 		if err := mkPrivateDir(local.folder); err != nil {
 			return nil, err
 		}
-		*partFile = local.archive + ".part"
-		f, err := os.OpenFile(*partFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			return nil, err
+		open = func() (io.WriteCloser, error) {
+			*partFile = local.archive + ".part"
+			return os.OpenFile(*partFile, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 		}
-		sink = f
-	} else {
-		sink = s3.NewUpload(ctx, p.S3, remote.archive, "application/gzip")
 	}
-	out := &hashing{w: sink, h: sha256.New()}
-	var sealer *crypt.Encrypter
-	var gzTarget io.Writer = out
-	if rcpt != nil {
-		if sealer, err = crypt.NewEncrypter(out, *rcpt, fileKey, "volume-archive"); err != nil {
-			sink.Close()
-			return nil, err
-		}
-		gzTarget = sealer
+	c, err := v.copyOut(ctx, name, live, rcpt, fileKey, open, L)
+	if errors.Is(err, errCut) {
+		L.Out("A file was cut short while it was copied: copied once more from the start")
+		c, err = v.copyOut(ctx, name, live, rcpt, fileKey, open, L)
 	}
-	gz, _ := gzip.NewWriterLevel(gzTarget, 6)
-	h, err := spawn(ctx, args, false)
+	if errors.Is(err, errCut) {
+		return nil, errors.New("A file was cut short while it was copied, twice (a log that is emptied, for example), and tar cannot go on from there. Stop the containers during the backup, or try again")
+	}
 	if err != nil {
-		sink.Close()
 		return nil, err
 	}
-	_, cerr := copyCtx(ctx, io.MultiWriter(check, gz), h.stdout)
-	if cerr != nil {
-		safe.Go(func() { _, _ = io.Copy(io.Discard, h.stdout) })
-		h.abort()
-	}
-	code := h.wait()
-	// a volume in use changes while it is read: a file that was gone when tar came to it is not in the backup, and no
-	// reason to have none
-	if cerr == nil && code == 1 && h.vanished > 0 && h.wrong == 0 && len(running) > 0 && !p.Stop {
-		L.Out(fmt.Sprintf("%s went away while the volume was copied (tar named %s)", plural(h.gone(), "file"), h.firstLine()))
-		code = 0
-	}
-	if cerr == nil && code != 0 {
-		e := h.errText()
-		if e == "" {
-			e = "no reason given"
-		}
-		cerr = fmt.Errorf("tar stopped (%d): %s", code, e)
-	}
-	if cerr == nil {
-		cerr = check.Close()
-	}
-	if cerr == nil {
-		cerr = gz.Close()
-	}
-	if cerr == nil && sealer != nil {
-		cerr = sealer.Close()
-	}
-	if cerr != nil {
-		if u, ok := sink.(*s3.Upload); ok {
-			u.Abort()
-		} else {
-			sink.Close()
-		}
-		return nil, cerr
-	}
-	if err := sink.Close(); err != nil {
-		return nil, err
-	}
+	out, check, rows, truncated, sealer := c.out, c.check, c.rows, c.truncated, c.sealer
 	if p.Destination == "local" {
 		if err := os.Rename(*partFile, local.archive); err != nil {
 			return nil, err
@@ -1806,6 +1781,96 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 		b.Encryption = &Encryption{KeyID: rcpt.ID, Header: sealer.HeaderB64()}
 	}
 	return b, nil
+}
+
+// errCut is a copy tar gave up because a file became shorter than it was when tar came to it.
+var errCut = errors.New("a file was cut short while it was copied")
+
+// copied is a volume's archive, written.
+type copied struct {
+	out       *hashing
+	check     *tarx.Check
+	rows      []FileRow
+	truncated bool
+	sealer    *crypt.Encrypter
+}
+
+// copyOut writes a volume's archive to what open gives. live: containers write to the volume meanwhile.
+func (v *Volumes) copyOut(ctx context.Context, name string, live bool, rcpt *crypt.Recipient, fileKey []byte, open func() (io.WriteCloser, error), L *Steps) (*copied, error) {
+	args, err := HelperArgs(v.Helper, name, helperName(), false, false, nil, []string{"tar", "-c", "-f", "-", "-C", "/v", "."})
+	if err != nil {
+		return nil, err
+	}
+	c := &copied{}
+	c.check = tarx.NewCheck(func(e tarx.PickEntry, why string) {
+		if e.Path == "" || why != "" {
+			return
+		}
+		if len(c.rows) < ManifestFilesMax {
+			c.rows = append(c.rows, FileRow{tarx.Shown(e.Path), kindChar[e.Type], e.Size})
+		} else {
+			c.truncated = true
+		}
+	})
+	sink, err := open()
+	if err != nil {
+		return nil, err
+	}
+	c.out = &hashing{w: sink, h: sha256.New()}
+	var gzTarget io.Writer = c.out
+	if rcpt != nil {
+		if c.sealer, err = crypt.NewEncrypter(c.out, *rcpt, fileKey, "volume-archive"); err != nil {
+			sink.Close()
+			return nil, err
+		}
+		gzTarget = c.sealer
+	}
+	gz, _ := gzip.NewWriterLevel(gzTarget, 6)
+	h, err := spawn(ctx, args, false)
+	if err != nil {
+		sink.Close()
+		return nil, err
+	}
+	_, cerr := copyCtx(ctx, io.MultiWriter(c.check, gz), h.stdout)
+	if cerr != nil {
+		safe.Go(func() { _, _ = io.Copy(io.Discard, h.stdout) })
+		h.abort()
+	}
+	code := h.wait()
+	// a volume in use changes while it is read: a file that was gone when tar came to it is not in the backup, and no
+	// reason to have none
+	if cerr == nil && code == 1 && h.vanished > 0 && h.wrong == 0 && live {
+		L.Out(fmt.Sprintf("%s went away while the volume was copied (tar named %s)", plural(h.gone(), "file"), h.firstLine()))
+		code = 0
+	}
+	if cerr == nil && code != 0 {
+		e := h.errText()
+		if e == "" {
+			e = "no reason given"
+		}
+		cerr = fmt.Errorf("tar stopped (%d): %s", code, e)
+		if live && strings.HasSuffix(e, "tar: short read") {
+			cerr = errCut
+		}
+	}
+	if cerr == nil {
+		cerr = c.check.Close()
+	}
+	if cerr == nil {
+		cerr = gz.Close()
+	}
+	if cerr == nil && c.sealer != nil {
+		cerr = c.sealer.Close()
+	}
+	if cerr != nil {
+		if u, ok := sink.(*s3.Upload); ok {
+			u.Abort()
+		} else {
+			sink.Close()
+		}
+		return nil, cerr
+	}
+	return c, sink.Close()
 }
 
 func obj(v any) map[string]any { m, _ := v.(map[string]any); return m }

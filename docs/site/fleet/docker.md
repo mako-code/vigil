@@ -28,7 +28,7 @@ Logs hide secrets too, on every way to read them (the page, the API, the CLI, an
 | `StartContainer`, `StopContainer`, `RestartContainer` | |
 | `PauseContainer`, `UnpauseContainer` | |
 | `DestroyContainer` | removes it; asks first |
-| `StartAllContainers`, `RestartAllContainers`, `StopAllContainers`, … | every container on the server but the one Vigil runs in; the run says it was left alone |
+| `StartAllContainers`, `RestartAllContainers`, `StopAllContainers`, … | every container on the server but the one Vigil runs in; the run says it was left alone. Stop and restart take one that is restarting again and again too, and stop takes a paused one |
 | `PruneContainers` | removes stopped containers |
 | `CommitContainer` | **Save as an image**: the container as a new image (needs Manage on the server) |
 | `CreateContainer` | **New container**: a container from a form, on a server you may change |

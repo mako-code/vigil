@@ -2,8 +2,6 @@
 import type en from '../en/alerts';
 
 export default {
-  'alerts.noPeriod': "Der Bericht für die letzten 14 Tage ist nicht verfügbar.",
-  'alerts.allInPeriod': "Alle Alerts der letzten 14 Tage, unabhängig von Filtern",
   'alerts.aBarADayToday': "Ein Balken pro Tag, rechts heute. Höchstwert:",
   'alerts.accountWaitingForApproval': "Konto wartet auf Freischaltung",
   'alerts.addAnNotificationChannel': "Benachrichtigungskanal hinzufügen",
@@ -12,6 +10,7 @@ export default {
   'alerts.alertRecord': "Alert-Details",
   'alerts.alerts': "Alerts",
   'alerts.allAlertTypes': "Alle Alert-Typen",
+  'alerts.allInPeriod': "Alle Alerts der letzten 14 Tage, unabhängig von Filtern",
   'alerts.allMatching': "Alle passenden Kanäle",
   'alerts.allNotificationChannels': "Alle Benachrichtigungskanäle",
   'alerts.allResources': "Alle Ressourcen",
@@ -73,6 +72,7 @@ export default {
   'alerts.noneYetResolvedAlertsAnd': "Noch keine: Hier erscheinen behobene Alerts und einmalige Events",
   'alerts.noNotificationChannelTakesCustomAlerts': "Für diese Stufe steht dir kein Kanal zur Verfügung. Wähle eine andere Stufe oder prüfe die Kanalfilter.",
   'alerts.nOpen': "{n, plural, one {# offener Alert} other {# offene Alerts}}",
+  'alerts.noPeriod': "Der Bericht für die letzten 14 Tage ist nicht verfügbar.",
   'alerts.notice': "Hinweis",
   'alerts.notices': "Hinweise",
   'alerts.nowhereYet': "Noch nirgends",
@@ -105,6 +105,7 @@ export default {
   'alerts.resolution': "Entwarnung",
   'alerts.resolved': "Behoben",
   'alerts.resource': "Ressource",
+  'alerts.restoreTheVolumeAgain': "Öffne die Backups des Volumes und stell eins darüber wieder her. Was das Volume nutzt, bleibt bis dahin gestoppt und startet mit der Wiederherstellung. Der Alert schließt sich dann automatisch.",
   'alerts.reviewAccounts': "Konten prüfen",
   'alerts.reviewRequest': "Anfrage prüfen",
   'alerts.runs': "Runs",
@@ -143,6 +144,7 @@ export default {
   'alerts.updateTheAgentOnThat': "Aktualisiere den Agent auf diesem Server auf die Version von Core.",
   'alerts.useMatching': "Alle passenden nutzen",
   'alerts.volumeBackupFailed': "Volume-Backup fehlgeschlagen",
+  'alerts.volumeRestoreIncomplete': "Volume nur teilweise wiederhergestellt",
   'alerts.volumeSBackups': "Backups von {volume}",
   'alerts.warning': "Warnung",
   'alerts.what': "Typ",

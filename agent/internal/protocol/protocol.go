@@ -47,7 +47,7 @@ var largeAnswers = []struct {
 	re *regexp.Regexp
 	n  int
 }{
-	{regexp.MustCompile(`^(compose\.(deploy|run|run_service)|build\.run|docker\.container\.run|git\.(ensure|commit)|command\.run|image\.scan|volume\.(backup|restore)|volume\.backup\.extract|msb\.)`), 32 * MiB},
+	{regexp.MustCompile(`^(compose\.(deploy|run|run_service)|build\.run|docker\.container\.run|git\.(ensure|commit)|command\.run|image\.scan|volume\.(backup|restore|outcome)|volume\.backup\.extract|msb\.)`), 32 * MiB},
 	{regexp.MustCompile(`^(docker\.container\.logs|compose\.logs|swarm\.service\.logs)$`), 32 * MiB},
 	{regexp.MustCompile(`^(files\.read|files\.compose_folders|compose\.files|compose\.config)$`), 16 * MiB},
 }

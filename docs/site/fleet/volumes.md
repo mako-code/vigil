@@ -34,15 +34,17 @@ Each change is recorded in Activity that names the path, never the contents. Ope
 vigil run BackupVolume local volume=pgdata destination=s3 stop=true
 ```
 
-With `stop` (**Stop 1 running container while it is copied** in the dialog), the containers that use the volume are stopped while it is copied and started again after, so a database's files are consistent. Without it, the dialog says which running containers the copy is taken from live; a file that goes away during such a copy is left out, and the run says how many did. Backing up needs **Manage** on the server: a backup reads all of a volume.
+With `stop` (**Stop 1 running container while it is copied** in the dialog), the containers that use the volume are stopped while it is copied and started again after, so a database's files are consistent. Without it, the dialog says which running containers the copy is taken from live; a file that goes away during such a copy is left out, and the run says how many did. When a file is cut short during it (a log that is emptied), Vigil copies the volume once more from the start, and the run says so. Backing up needs **Manage** on the server: a backup reads all of a volume.
 
 What uses a volume is stopped like this:
 
-- A **container** is stopped and started again. One that is restarting again and again, or is paused, counts as using the volume too; a paused one is paused again after.
-- A **swarm service** is scaled to 0 and back to the replicas it had, since the swarm would start another task at once. The server has to be a manager of the swarm. A global service or a job cannot be scaled to 0: the backup stops with the reason, before anything is stopped.
+- A **container** is stopped and started again. One that is restarting again and again, or is paused, counts as using the volume too; a paused one is paused again after. Docker removes a container started with `--rm` as it stops, so while one uses the volume nothing is stopped and the run says which: stop it yourself first.
+- A **swarm service** is scaled to 0 and back to the replicas it had, since the swarm would start another task at once. The server has to be a manager of the swarm. A global service or a job cannot be scaled to 0: the backup stops with the reason, before anything is stopped. After a backup, `docker service rollback` goes back to the service as it is: Docker keeps one earlier version, and the two scalings use it up.
 - **Vigil's own container** is never stopped. Vigil's own data has [backups of its own](/operations/backups).
 
-If the agent itself ends in between, it starts the containers and scales the services back when it is up again.
+If the agent itself ends in between, it starts the containers and scales the services back when it is up again. A restore that had already cleared the volume is the exception: see [When a restore is cut off](#when-a-restore-is-cut-off).
+
+A backup that ends while Core and the server have lost each other, or while Core restarts, still counts: Vigil asks the agent how it ended once both are back, lists the backup and lets the rule's older ones go. Its run stays in progress until then, for ten minutes at most while the server is away; after that it fails, and is put right when the server returns. A backup whose end nobody knows, because the agent was killed, is removed.
 
 One backup or restore of a volume runs at a time. Another one waits for it, so two rules due at the same minute make two backups.
 
@@ -72,6 +74,18 @@ Each backup's row says whether it is encrypted (`525 B · encrypted · This serv
 
 **Restore…** on a backup's row (`RestoreVolume`) puts it back into **This volume**, or into **A new volume** you name (`pgdata-restored` by default). Over this volume, the dialog says what goes: everything in it now, with its size. While a container that uses the volume runs, **Replace pgdata** waits until you switch on **Stop 1 running container during the restore**; those containers start again after. Before anything is cleared or written, Vigil checks the archive against the checksum it recorded, that the volume has room for it, and every entry. A link comes back as the link it was, also one that points outside the volume: links are made last, so nothing is written through one. An entry with an absolute path or a `..` in it, one that would be written through a link, and a device file are left out, and the run names them. Core opens an encrypted backup's key and sends it to the server for this one restore; nothing decrypted is written anywhere but into the volume.
 
+### When a restore is cut off
+
+A restore clears the volume and fills it again. Until it clears anything you can cancel it, and nothing has changed. From then on it goes on to its end on the server, whatever happens to its caller: a lost connection, a restart of Core and a cancelled workflow do not stop it, and its run says how it ended.
+
+What does stop it is the end of the agent (its container is restarted, or the server goes down; Core's own server has its agent inside Core, so a restart of Core is one there) or a failure of the server, such as a full disk. The volume then holds only part of the backup, so Vigil starts nothing on it:
+
+- The containers and services the restore had stopped stay stopped. The run names them.
+- A **VolumeRestoreIncomplete** alert (Critical) opens, naming the volume and the backup.
+- A backup of the volume is refused while nothing runs on it, so half a volume never takes the place of a good backup.
+
+To put it right, run the restore again: it clears what is there, fills the volume, starts what the first one had stopped, and the alert closes. Restoring single files works the same way: once it has begun to replace files it goes on to its end.
+
 **Download** streams a backup through Core to your browser, as it is stored: an encrypted one stays encrypted (open it with [`vigil decrypt-backup`](/operations/backups#opening-a-backup-without-core)). The bin at the row's end (`DeleteVolumeBackup`) deletes one; it asks first, saying when the backup was made, its size and where it is.
 
 ### Single files
@@ -84,7 +98,10 @@ A backup's row opens the backup's own page (Restore…, Download and Delete, and
 A restore puts each one back at **Where they were**, or under **A folder in the volume** that you name (`restored-20261123T030000Z-ab12` by default), keeping its path below it, so nothing else in the volume is touched. Before anything is written, Vigil checks what is in the way (`PlanVolumeBackupFiles`):
 
 - A file already there is replaced only when you say so: a dialog names it, **Replace them**. Without that, the restore stops and writes nothing.
+- The files must fit in what is free on the volume and what the files they replace give back. Otherwise the restore stops and writes nothing.
 - A link where a folder is gone through, or a file where a folder goes, is refused whatever you choose. Restore into a new folder instead.
+- A folder above a chosen file that is gone from the volume comes back with the owner and mode the backup has for it.
+- A chosen hard link comes back with its contents, also when you did not choose the file it was linked to. It is then a file of its own.
 - A chosen link that points outside the volume is left out, and the restore's log names it. Everything else you chose is restored.
 - Paths with `..`, and folders outside the volume, are refused.
 - A file or folder whose name holds a line break is left out, and the restore's log names it.

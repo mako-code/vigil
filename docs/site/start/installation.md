@@ -63,7 +63,7 @@ Open `http://localhost:8460`. The sign-in page says where that file is; sign in 
 `/var/lib/vigil` is mounted at the **same path** inside and outside the container. Apps live in folders under it, and when a compose file says `./data:/data`, the host's Docker resolves that path on the host. Mounted anywhere else, bind mounts land in the wrong place.
 :::
 
-`VIGIL_PROC_DIR` and the `/proc` mount let Vigil read the host's CPU, memory and disks instead of the container's.
+`VIGIL_PROC_DIR` and the `/proc` mount let Vigil read the host's CPU, memory and network instead of the container's, and which disks it has. The disk Docker keeps its data on is measured as it is; a partition of its own, such as `/home`, needs [a mount of its own](/fleet/connecting#every-disk).
 
 `VIGIL_PUBLIC_URL` is the address people and git hosts reach Vigil at; webhook addresses and sign-in redirects are built from it. Leave it out for a first look, and set it when Vigil has its own address (see [Behind a reverse proxy](#behind-a-reverse-proxy)). An `https://` address makes the session cookie https-only: from then on, open Vigil at that address. A browser keeps no sign-in made over plain http on another machine, and the sign-in page says so.
 

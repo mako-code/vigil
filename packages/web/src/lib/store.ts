@@ -28,7 +28,7 @@ type ListRow<T extends ResourceType> = Reads['ListAllResources']['result'][T][nu
 type Lists = { [T in ResourceType]: ListRow<T>[] };
 export type UpdateItem = Reads['ListActivity']['result'][number];
 
-type Reading = Reads['GetServerStatsHistory']['result'][number] & { uptime?: number };
+type Reading = Reads['GetServerStatsHistory']['result'][number] & { uptime?: number; disks_unseen?: string[] };
 export interface StatsPoint {
   ts: number;
   cpu: number;

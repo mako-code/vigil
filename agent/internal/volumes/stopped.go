@@ -37,6 +37,8 @@ func (c stoppedContainer) key() string { return c.ID }
 type journal[T interface{ key() string }] struct {
 	mu   sync.Mutex
 	path string
+	// most is how many it keeps, the newest (0: all)
+	most int
 }
 
 func (j *journal[T]) read() ([]T, error) {
@@ -105,6 +107,9 @@ func (j *journal[T]) change(id string, add *T) error {
 	if add != nil {
 		list = append(list, *add)
 	}
+	if j.most > 0 && len(list) > j.most {
+		list = list[len(list)-j.most:]
+	}
 	return j.write(list)
 }
 
@@ -116,6 +121,9 @@ type containerNow struct {
 	Config struct {
 		StopTimeout *int `json:"StopTimeout"`
 	} `json:"Config"`
+	HostConfig struct {
+		AutoRemove bool `json:"AutoRemove"`
+	} `json:"HostConfig"`
 }
 
 func (v *Volumes) look(ctx context.Context, id string) (containerNow, error) {
@@ -124,7 +132,8 @@ func (v *Volumes) look(ctx context.Context, id string) (containerNow, error) {
 	return now, err
 }
 
-// StartLeft starts, in the background, the containers an agent that was killed left stopped, once Docker answers.
+// StartLeft starts, in the background, the containers an agent that was killed left stopped, once Docker answers; those
+// of a volume a restore has left half filled stay stopped.
 // Backups and restores wait for it: it must not start a container one of them has just stopped. Call it before the
 // first call is served.
 func (v *Volumes) StartLeft(ctx context.Context, log *slog.Logger) {
@@ -136,19 +145,39 @@ func (v *Volumes) StartLeft(ctx context.Context, log *slog.Logger) {
 	if err != nil {
 		log.Warn("The note of the services a backup or a restore had scaled to 0 cannot be read, so none is scaled back: " + err.Error())
 	}
-	if len(left)+len(scaled) == 0 {
+	halves, err := v.halves.read()
+	if err != nil {
+		log.Warn("The note of the volumes a restore has not filled cannot be read: " + err.Error())
+	}
+	if len(left)+len(scaled)+len(halves) == 0 {
 		return
+	}
+	held := map[string]bool{}
+	for _, h := range halves {
+		for _, c := range h.Containers {
+			held[c.ID] = true
+		}
+		for _, x := range h.Services {
+			held[x.ID] = true
+		}
 	}
 	done := make(chan struct{})
 	v.startingLeft = done
 	safe.Go(func() {
 		defer close(done)
 		var wg sync.WaitGroup
+		for _, h := range halves {
+			wg.Go(func() { _ = safe.Do(func() { v.seeToHalf(ctx, log, h) }) })
+		}
 		for _, c := range left {
-			wg.Go(func() { _ = safe.Do(func() { v.startOneLeft(ctx, log, c) }) })
+			if !held[c.ID] {
+				wg.Go(func() { _ = safe.Do(func() { v.startOneLeft(ctx, log, c) }) })
+			}
 		}
 		for _, x := range scaled {
-			wg.Go(func() { _ = safe.Do(func() { v.scaleOneLeft(ctx, log, x) }) })
+			if !held[x.ID] {
+				wg.Go(func() { _ = safe.Do(func() { v.scaleOneLeft(ctx, log, x) }) })
+			}
 		}
 		wg.Wait()
 	})
@@ -273,6 +302,11 @@ func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, e
 			running = append(running, c)
 		}
 	}
+	for _, c := range running {
+		if now, err := v.look(ctx, c.ID); err == nil && now.HostConfig.AutoRemove {
+			return nil, fmt.Errorf("%s was started with --rm: Docker removes it as it stops, so it could not be started again. Nothing was stopped. Stop it yourself first", c.Name)
+		}
+	}
 	var scale []*scaledService
 	for _, id := range ids {
 		x, err := v.scalable(ctx, id)
@@ -311,6 +345,7 @@ func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, e
 		if err := v.stopped.change(c.ID, note); err != nil {
 			return stopped, fmt.Errorf("%s was not stopped: the agent could not note that it has to be started again: %w", c.Name, err)
 		}
+		c.startedAt = note.StartedAt
 		stopped = append(stopped, c)
 		// Docker goes on with a stop whose caller went away, and a start asked before it is through does nothing: a
 		// cancelled call sees the stop end, then starts the container again
@@ -320,6 +355,7 @@ func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, e
 		// one that restarts by itself can have started once more before the stop came
 		if now, err := v.look(context.WithoutCancel(ctx), c.ID); err == nil && now.State.StartedAt != note.StartedAt {
 			note.StartedAt = now.State.StartedAt
+			stopped[len(stopped)-1].startedAt = note.StartedAt
 			_ = v.stopped.change(c.ID, note)
 		}
 		L.Out("Stopped " + c.Name)

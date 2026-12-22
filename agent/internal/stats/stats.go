@@ -55,6 +55,7 @@ type Stats struct {
 	SwapTotalGB      float64   `json:"swap_total_gb"`
 	SwapUsedGB       float64   `json:"swap_used_gb"`
 	Disks            []Disk    `json:"disks"`
+	DisksUnseen      []string  `json:"disks_unseen,omitempty"`
 	DiskReadBps      float64   `json:"disk_read_bps"`
 	DiskWriteBps     float64   `json:"disk_write_bps"`
 	Network          []Net     `json:"network"`
@@ -159,66 +160,52 @@ func statfs(p string) (blocks, bfree, bsize float64, ok bool) {
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
-func hostDisks(s Settings) []Disk {
-	out := []Disk{}
-	seen := map[string]bool{}
-	mounts := filepath.Join(s.ProcDir, "1/mounts")
-	source := ""
-	switch {
-	case exists(mounts):
-		source = mounts
-	case exists("/proc/mounts"):
-		source = "/proc/mounts"
-	}
-	if source == "" {
-		if b, f, bs, ok := statfs("/"); ok {
-			return []Disk{{Mount: "/", FileSystem: "apfs", UsedGB: (b - f) * bs / gb, TotalGB: b * bs / gb}}
-		}
-		return out
-	}
-	hostRoot := ""
-	if s.ProcDir != "/proc" {
-		hostRoot = "/host"
-	}
-	b, err := os.ReadFile(source)
+// hostDisks are the host's file systems, each at the first place it is mounted at, and the places of those that cannot be
+// told. In a container the host's mount points are paths of the container, on other disks: a file system is asked only
+// where the container has it too. Docker gives every container /etc/hosts from the disk it keeps its data on.
+func hostDisks(s Settings, self string) (out []Disk, unseen []string) {
+	host, err := mountinfo(filepath.Join(s.ProcDir, "1/mountinfo"))
+	own, oerr := mountinfo(self)
 	if err != nil {
-		return out
+		host, err = own, oerr
 	}
-	for _, l := range strings.Split(string(b), "\n") {
-		f := strings.Split(l, " ")
-		if len(f) < 3 {
-			continue
+	if err != nil {
+		if b, f, bs, ok := statfs("/"); ok {
+			out = append(out, Disk{Mount: "/", FileSystem: "apfs", UsedGB: (b - f) * bs / gb, TotalGB: b * bs / gb})
 		}
-		dev, mount, fs := f[0], f[1], f[2]
-		if mount == "" || skipFS.MatchString(fs) || !strings.HasPrefix(dev, "/") || seen[dev] {
+		return out, nil
+	}
+	seen := map[string]bool{}
+	for _, m := range host {
+		if skipFS.MatchString(m.fs) || !strings.HasPrefix(m.source, "/") || seen[m.dev] {
 			continue
 		}
 		ignored := false
-		for _, m := range s.IgnoreMounts {
-			if mount == m || strings.HasPrefix(mount, m+"/") {
-				ignored = true
-			}
+		for _, i := range s.IgnoreMounts {
+			ignored = ignored || inside(m.at, i)
 		}
-		if ignored || skipSys.MatchString(mount) || skipFiles.MatchString(mount) {
+		if ignored || skipSys.MatchString(m.at) || skipFiles.MatchString(m.at) {
 			continue
 		}
-		p := mount
-		if hostRoot != "" && exists(hostRoot+mount) {
-			p = hostRoot + mount
+		seen[m.dev] = true
+		p := pathOn(own, m.dev, m.at)
+		if p == "" {
+			unseen = append(unseen, shown(m.at))
+			continue
 		}
 		blocks, bfree, bsize, ok := statfs(p)
 		if !ok || blocks*bsize <= 0 {
 			continue
 		}
-		seen[dev] = true
-		out = append(out, Disk{Mount: mount, FileSystem: fs, UsedGB: (blocks - bfree) * bsize / gb, TotalGB: blocks * bsize / gb})
+		out = append(out, Disk{Mount: shown(m.at), FileSystem: m.fs, UsedGB: (blocks - bfree) * bsize / gb, TotalGB: blocks * bsize / gb})
 	}
-	return out
+	return out, unseen
 }
 
-func disks(s Settings) []Disk {
-	if found := hostDisks(s); len(found) > 0 {
-		return found
+func disks(s Settings) ([]Disk, []string) {
+	found, unseen := hostDisks(s, "/proc/self/mountinfo")
+	if len(found) > 0 {
+		return found, unseen
 	}
 	// in a container without the host's root mounted: what this container can see of the host's disks
 	own := []Disk{}
@@ -249,7 +236,7 @@ func disks(s Settings) []Disk {
 			add(f[1], f[2])
 		}
 	}
-	return own
+	return own, unseen
 }
 
 var blockDev = regexp.MustCompile(`^(sd[a-z]+|vd[a-z]+|xvd[a-z]+|nvme\d+n\d+|mmcblk\d+)$`)
@@ -268,7 +255,12 @@ func ioCounters(proc string) (read, write float64, net map[string][2]float64, or
 			write += w * 512
 		}
 	}
-	if b, err := os.ReadFile(filepath.Join(proc, "net/dev")); err == nil {
+	// <proc>/net is a link to the reader's own network: a container's agent finds the host's under the host's first process
+	dev, err := os.ReadFile(filepath.Join(proc, "1/net/dev"))
+	if err != nil || proc == "/proc" {
+		dev, err = os.ReadFile(filepath.Join(proc, "net/dev"))
+	}
+	if b := dev; err == nil {
 		lines := strings.Split(string(b), "\n")
 		if len(lines) > 2 {
 			lines = lines[2:]
@@ -409,13 +401,14 @@ func (s *Sampler) Sample(set Settings) Stats {
 			load[i], _ = strconv.ParseFloat(f[i], 64)
 		}
 	}
+	found, unseen := disks(set)
 	return Stats{
 		TS: now.UnixMilli(), CPUPerc: finite(all), CPUCores: cores,
 		LoadAverage: Load{finite(load[0]), finite(load[1]), finite(load[2])},
 		MemTotalGB:  finite(total / gb), MemUsedGB: finite(used / gb), MemFreeGB: finite(free / gb),
 		MemBuffCacheGB: finite(math.Max(0, cache) / gb), MemZfsArcGB: finite(arc / gb),
 		SwapTotalGB: finite(mi["SwapTotal"] / gb), SwapUsedGB: finite((mi["SwapTotal"] - mi["SwapFree"]) / gb),
-		Disks: disks(set), DiskReadBps: dr, DiskWriteBps: dw, Network: network,
+		Disks: found, DisksUnseen: unseen, DiskReadBps: dr, DiskWriteBps: dw, Network: network,
 		NetworkIngressBp: in, NetworkEgressBps: out, Uptime: finite(uptime),
 	}
 }

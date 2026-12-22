@@ -49,7 +49,7 @@ const MiB = 1024 * 1024;
 const LARGE_ANSWERS: [RegExp, number][] = [
   // runs: an array of Logs
   [
-    /^(compose\.(deploy|run|run_service)|build\.run|docker\.container\.run|git\.(ensure|commit)|command\.run|image\.scan|volume\.(backup|restore)|volume\.backup\.extract|msb\.)/,
+    /^(compose\.(deploy|run|run_service)|build\.run|docker\.container\.run|git\.(ensure|commit)|command\.run|image\.scan|volume\.(backup|restore|outcome)|volume\.backup\.extract|msb\.)/,
     32 * MiB,
   ],
   // log tails (a search is made in Core, after secrets are hidden)

@@ -114,7 +114,9 @@ export function ServerOverview({ server, sys, can }: { server: ServerRecord; sys
           />
           {up && !noDocker ? <Busiest server={server} list={ctrList} /> : null}
           <Unplaced server={server} up={up} docker={!noDocker} />
-          {up ? <ServerLoad server={server} lead={<Usage server={server} sys={sys} disks={disks} />} /> : null}
+          {up ? (
+            <ServerLoad server={server} lead={<Usage server={server} sys={sys} disks={disks} unseen={latest?.disks_unseen} />} />
+          ) : null}
           {up && can.processes ? <ServerProcesses server={server} folded /> : null}
         </>
       }
@@ -190,16 +192,20 @@ function Usage({
   server,
   sys,
   disks,
+  unseen = [],
 }: {
   server: ServerRecord;
   sys?: SystemInformation;
   disks: ReadResult<'GetServerStatsHistory'>[number]['disks'];
+  unseen?: string[];
 }) {
   const info = useList('Server').find((x) => x.id === server.id)?.info;
   const latest = useValue(store.stats)[server.id]?.latest;
   const memPct = latest?.mem_total_gb ? (latest.mem_used_gb / latest.mem_total_gb) * 100 : undefined;
   const la = latest?.load_average;
   const two = (n: number) => num(n, { min: 2, max: 2 });
+  // disks the host has that its agent's container cannot read
+  const dark = unseen.filter((m) => !server.config.skip_mounts.includes(m));
   return (
     <div className="grid min-w-0 gap-4 sm:grid-cols-[repeat(auto-fit,minmax(12rem,1fr))]">
       <Meter
@@ -238,6 +244,11 @@ function Usage({
           />
         );
       })}
+      {dark.length ? (
+        <p className="col-span-full text-meta text-muted-foreground [overflow-wrap:anywhere]">
+          {t('server.disksUnseen', { mounts: dark.join(', '), n: dark.length })}
+        </p>
+      ) : null}
     </div>
   );
 }
