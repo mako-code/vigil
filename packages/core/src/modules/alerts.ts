@@ -1335,7 +1335,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
   Telegram: async ({ w, p, secrets, levelSaid, openIn, json }) => {
     if (!p.token) throw new DeliveryError('Telegram needs a bot token');
     if (!p.chat_id) throw new DeliveryError('Telegram needs a chat id');
-    const base = (p.url || 'https://api.telegram.org').replace(/\/+$/, '');
+    const base = (p.url || 'https://api.telegram.org').replace(/(?<!\/)\/+$/, '');
     return http(
       `${base}/bot${p.token}/sendMessage`,
       json({
@@ -1349,7 +1349,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
   },
   Gotify: async ({ w, p, secrets, level, head, open }) => {
     if (!p.token) throw new DeliveryError('Gotify needs an app token');
-    const url = /\/message\/?$/.test(p.url) ? p.url : `${p.url.replace(/\/+$/, '')}/message`;
+    const url = /\/message\/?$/.test(p.url) ? p.url : `${p.url.replace(/(?<!\/)\/+$/, '')}/message`;
     return http(
       url,
       {
@@ -1410,7 +1410,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
   Matrix: async ({ alert, w, p, secrets, levelSaid, openIn, head }) => {
     if (!p.token) throw new DeliveryError('Matrix needs an access token');
     if (!p.chat_id) throw new DeliveryError('Matrix needs a room id');
-    const base = (p.url || 'https://matrix.org').replace(/\/+$/, '');
+    const base = (p.url || 'https://matrix.org').replace(/(?<!\/)\/+$/, '');
     const txn = `vigil-${alert.id}-${Date.now()}`;
     return http(
       `${base}/_matrix/client/v3/rooms/${encodeURIComponent(p.chat_id)}/send/m.room.message/${encodeURIComponent(txn)}`,

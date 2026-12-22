@@ -302,7 +302,7 @@ export const hostOf = (address: unknown) => {
   } catch {
     return String(address ?? '')
       .replace(/^[a-z]+:\/\//i, '')
-      .replace(/[:/].*$/, '')
+      .replace(/[:/][^]*$/, '')
       .toLowerCase();
   }
 };
@@ -874,7 +874,7 @@ const machineName = (n: string) =>
   slugify(n)
     .replace(/[^a-z0-9-]/g, '-')
     .replace(/-+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-+|(?<!-)-+$/g, '')
     .slice(0, 63) || 'builder';
 
 /**

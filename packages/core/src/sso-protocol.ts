@@ -80,7 +80,7 @@ interface Endpoints {
   /** RFC 9207: the provider says it sends `iss` with the answer, so an answer without it is not its */
   iss_in_response: boolean;
 }
-const noSlash = (s: string) => s.replace(/\/+$/, '');
+const noSlash = (s: string) => s.replace(/(?<!\/)\/+$/, '');
 const discovered = new Map<string, { at: number; issuer: string; value: Endpoints }>();
 
 const str = (v: unknown) => (typeof v === 'string' ? v : '');

@@ -134,7 +134,7 @@ export interface ReadOptions {
 /** The files a blueprint reads when it walks a folder. */
 export const isSyncFile = (name: string) => /\.(ya?ml|json)$/i.test(name);
 /** The line that tells an editor (the YAML extension, yaml-language-server) which schema a file follows. */
-const schemaLine = (url: string) => `# yaml-language-server: $schema=${url.replace(/\/+$/, '')}/schema/vigil.json`;
+const schemaLine = (url: string) => `# yaml-language-server: $schema=${url.replace(/(?<!\/)\/+$/, '')}/schema/vigil.json`;
 /** Where export and commit-back put a resource: `apps/shop.yaml`, `secrets.yaml`, `groups/developers.yaml`, `roles/deployers.yaml`. */
 export function fileFor(kind: DocKind, name: string): string {
   const safe = name.replace(/[^\w.@-]+/g, '-').replace(/^\.+/, '') || 'unnamed';
@@ -941,10 +941,10 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
         .trim();
       const lineText = textLines[(at?.line ?? 1) - 1] ?? '';
       // `params: { url: ${{ secrets.HOOK }} }`: braces inside braces or brackets end the value; quoted, it is one
-      const ref = /(?<!["'])\$\{\{[^}\n]*\}\}/.exec(lineText)?.[0];
+      const ref = /(?<!["'])\$\{\{[^{}\n]*\}\}/.exec(lineText)?.[0];
       if (
         ref &&
-        /[{[][^{[]*\$\{\{/.test(lineText.replace(/\$\{\{[^}\n]*\}\}/g, (m, i: number) => (i === lineText.indexOf(ref) ? m : '')))
+        /[{[][^{[]*\$\{\{/.test(lineText.replace(/\$\{\{[^{}\n]*\}\}/g, (m, i: number) => (i === lineText.indexOf(ref) ? m : '')))
       ) {
         if (!refLines.has(at?.line ?? 0))
           local.push({
@@ -958,7 +958,7 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
         refLines.add(at?.line ?? 0);
       } else if (e.code === 'BAD_ALIAS' || (e.code === 'MISSING_CHAR' && word.startsWith('*')) || word.startsWith('*')) {
         // `pattern: *` reads as an alias in YAML
-        const km = /^\s*-?\s*([\w.-]+)\s*:/.exec(lineText);
+        const km = /^\s*(?:-\s*)?([\w.-]+)\s*:/.exec(lineText);
         local.push({
           level: 'error',
           file: f.path,
@@ -968,7 +968,7 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
           params: { key: km?.[1] ?? 'value', text: word || '*' },
         });
       } else if (e.code === 'DUPLICATE_KEY') {
-        const km = /^\s*-?\s*([\w.$-]+)\s*:/.exec(lineText);
+        const km = /^\s*(?:-\s*)?([\w.$-]+)\s*:/.exec(lineText);
         local.push({
           level: 'error',
           file: f.path,

@@ -285,7 +285,13 @@ export function scanLeaks(text: string, field: string, o: LeakScanOptions = {}):
         name = `${upperSnake(kv.key).replace(/_(?:URL|URI|DSN|ADDRESS|ADDR|CONNECTION|CONN|STRING)$/, '') || 'DATABASE'}_PASSWORD`;
       else if (whole && r.kind !== 'dsn_password' && value.length === kv.value.length) name = kv.key;
       else if (r.kind === 'dsn_password')
-        name = `${upperSnake(line.slice(0, a).match(/([A-Za-z][A-Za-z0-9+.-]{1,30}):\/\/[^\s]*$/)?.[1] ?? 'DATABASE')}_PASSWORD`;
+        name = `${upperSnake(
+          line
+            .slice(0, a)
+            .split(/\s/)
+            .at(-1)!
+            .match(/([A-Za-z][A-Za-z0-9+.-]{1,30}):\/\//)?.[1] ?? 'DATABASE',
+        )}_PASSWORD`;
       out.push({
         field,
         line: n,

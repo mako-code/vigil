@@ -93,7 +93,7 @@ const imageSafe = (s: string) =>
   s
     .toLowerCase()
     .replace(/[^a-z0-9._/-]+/g, '-')
-    .replace(/^[-.]+|[-.]+$/g, '') || 'image';
+    .replace(/^[-.]+|(?<![-.])[-.]+$/g, '') || 'image';
 
 /** registry/org/name for one registry entry; a short name when it names no account (local only). */
 function fullImageName(reg: { domain: string; organization: string; account: string }, short: string) {
@@ -473,7 +473,7 @@ const buildCacheDir = (b: Build, git: GitSource) => `.cache/builds/${b.id}-${sou
 
 const joinPath = (...parts: string[]) =>
   parts
-    .map((p, i) => (i === 0 ? p.replace(/\/+$/, '') : p.replace(/^\.?\/+|\/+$/g, '')))
+    .map((p, i) => (i === 0 ? p.replace(/(?<!\/)\/+$/, '') : p.replace(/^\.?\/+|(?<!\/)\/+$/g, '')))
     .filter((p) => p && p !== '.')
     .join('/') || '.';
 

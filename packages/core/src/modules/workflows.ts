@@ -807,7 +807,7 @@ async function runWorkflow(
         ? new HttpError(500, { code: 'err.workflow.cancelledAt', params: { n: i + 1, step: view.label } })
         : new HttpError(500, {
             code: 'err.workflow.stepFailed',
-            params: { n: i + 1, step: view.label, error: (view.error ?? 'it failed').replace(/[.\s]+$/, '') },
+            params: { n: i + 1, step: view.label, error: (view.error ?? 'it failed').replace(/(?<![.\s])[.\s]+$/, '') },
           });
     }
     const went = run.steps.filter((v) => v.continued).length;

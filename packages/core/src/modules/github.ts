@@ -69,7 +69,7 @@ function normalizeRepo(input: string): { provider: string; repo: string; https?:
   const s = input
     .trim()
     .replace(/\.git$/, '')
-    .replace(/\/+$/, '');
+    .replace(/(?<!\/)\/+$/, '');
   // for browsing too: an address is read the way git and the agent read it (WHATWG URL), and one with a
   // login, query, fragment, backslash or space (anything that could read as a second host) is refused, not guessed
   if (/[\\\s]/.test(s) || ((/^[a-z][a-z0-9+.-]*:/i.test(s) || s.startsWith('git@')) && /[?#]/.test(s)))

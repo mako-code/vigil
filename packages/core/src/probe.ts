@@ -49,7 +49,7 @@ const V6_BLOCKED = rules(V6_RULES, 'ipv6');
 
 /** An IPv6 address as its 16 bytes (a zone id dropped, a dotted IPv4 tail read too), or null. Pure. */
 function ipv6Bytes(ip: string): Uint8Array | null {
-  const t = ip.replace(/%.*$/, '').toLowerCase();
+  const t = ip.replace(/^([^%]*)%.*$/, '$1').toLowerCase();
   if (!net.isIPv6(t)) return null;
   let head = t;
   const tail: number[] = [];

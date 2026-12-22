@@ -121,7 +121,7 @@ function mcpOriginAllowed(origin: string | undefined): boolean {
     const o = new URL(origin).origin;
     const allowed = (process.env.VIGIL_ALLOWED_ORIGINS ?? '')
       .split(',')
-      .map((x) => x.trim().replace(/\/+$/, ''))
+      .map((x) => x.trim().replace(/(?<!\/)\/+$/, ''))
       .filter(Boolean);
     return o === new URL(core.config.public_url).origin || allowed.includes(o);
   } catch {

@@ -1328,7 +1328,7 @@ const repoPath = (repo: string) =>
     .replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*\//i, '')
     .replace(/^git@[^:]+:/, '')
     .replace(/\.git$/, '')
-    .replace(/^\/+|\/+$/g, '')
+    .replace(/^\/+|(?<!\/)\/+$/g, '')
     .toLowerCase();
 /** owner/name of what a resource deploys from, lowercased; '' when none */
 function resourceRepo(r: Hookable): string {

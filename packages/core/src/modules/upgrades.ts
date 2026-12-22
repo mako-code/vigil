@@ -48,8 +48,8 @@ const UPGRADING_PAGE = '/docs/operations/upgrading';
 
 // ------------------------------------------------------------------ the channel's configuration
 export function channelConfig() {
-  const registry = (env('UPDATE_REGISTRY') ?? 'ghcr.io/mako-code').replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  const pullRegistry = (env('UPDATE_PULL_REGISTRY') ?? registry).replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const registry = (env('UPDATE_REGISTRY') ?? 'ghcr.io/mako-code').replace(/^https?:\/\//, '').replace(/(?<!\/)\/+$/, '');
+  const pullRegistry = (env('UPDATE_PULL_REGISTRY') ?? registry).replace(/^https?:\/\//, '').replace(/(?<!\/)\/+$/, '');
   const core_image = env('UPDATE_CORE_IMAGE') ?? `${registry}/vigil-core`;
   const agent_image = env('UPDATE_AGENT_IMAGE') ?? `${registry}/vigil-agent`;
   // the hosts pull the same repositories, by another name when VIGIL_UPDATE_PULL_REGISTRY gives one (a mirror)

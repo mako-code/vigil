@@ -579,7 +579,7 @@ function repoOnHost(a: StoredApp, provider: string, repo: string): string | unde
   } else if (/[\\?#@\s:]/.test(path)) {
     return undefined;
   }
-  path = path.replace(/\.git$/, '').replace(/^\/+|\/+$/g, '');
+  path = path.replace(/\.git$/, '').replace(/^\/+|(?<!\/)\/+$/g, '');
   return OWNER_NAME.test(path) ? path : undefined;
 }
 

@@ -610,7 +610,7 @@ export function registerVolumes() {
         const prev = st.s3;
         const endpoint = String(p.s3.endpoint ?? '')
           .trim()
-          .replace(/\/+$/, '');
+          .replace(/(?<!\/)\/+$/, '');
         const bucket = String(p.s3.bucket ?? '').trim();
         // stored keys stay with the endpoint and bucket they were entered for: a new one needs them again
         const moved = !!prev && (endpoint !== prev.endpoint || bucket !== prev.bucket);

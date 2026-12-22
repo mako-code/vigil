@@ -100,7 +100,7 @@ function syncInfoFor(info: Record<string, unknown>, user: User): Record<string, 
     const target = findResource(type, scope.slice(i + 1));
     return !!target && can(user, { type, id: target.id }, 'View');
   };
-  const mask = (t?: string) => t?.replace(/^([-+ ]?\s*(?:-\s+)?value: ).*$/gm, '$1"********"');
+  const mask = (t?: string) => t?.replace(/^([-+ ]?[^\S\r\n]*(?:-[^\S\r\n]+)?value: ).*$/gm, '$1"********"');
   return {
     ...info,
     secret_changes: ups.map((u) =>
@@ -216,7 +216,9 @@ function saveWarnings(r: { type: ResourceType; config: unknown }): string[] {
   const c = r.config as { compose?: string; source?: string };
   if (!c.compose?.trim() || (c.source ?? 'vigil') !== 'vigil') return [];
   const e = readCompose(c.compose).error;
-  return e ? [`The compose file does not read: ${e.replace(/[.:\s]+$/, '')}. It was saved; a deploy fails until it is fixed.`] : [];
+  return e
+    ? [`The compose file does not read: ${e.replace(/(?<![.:\s])[.:\s]+$/, '')}. It was saved; a deploy fails until it is fixed.`]
+    : [];
 }
 /** `leaks` for an app (an empty list when its text holds none); nothing for any other type. */
 /** `leaks_fixable`: whether this person may make a finding a secret (Manage on a new name in the resource's environment and folder). */

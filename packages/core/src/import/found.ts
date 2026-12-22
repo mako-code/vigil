@@ -176,7 +176,7 @@ export function gitOf(url: string): { provider: string; https: boolean; repo: st
   if (scp) return { provider: scp[1]!.toLowerCase(), https: true, repo: scp[2]! };
   try {
     const u = new URL(text);
-    const repo = u.pathname.replace(/^\/+|\/+$/g, '').replace(/\.git$/, '');
+    const repo = u.pathname.replace(/^\/+|(?<!\/)\/+$/g, '').replace(/\.git$/, '');
     if (!repo || !/^(https?|ssh|git):$/.test(u.protocol)) return undefined;
     return { provider: u.host.toLowerCase(), https: u.protocol !== 'http:', repo };
   } catch {
@@ -192,7 +192,7 @@ export function durationSeconds(text: string): number {
   if (!/^(\d+(\.\d+)?(h|m|s|ms|us|µs|ns))+$/.test(t)) return 0;
   const per: Record<string, number> = { h: 3600, m: 60, s: 1, ms: 1e-3, us: 1e-6, µs: 1e-6, ns: 1e-9 };
   let n = 0;
-  for (const m of t.matchAll(/(\d+(?:\.\d+)?)(h|ms|m|s|us|µs|ns)/g)) n += Number(m[1]) * per[m[2]!]!;
+  for (const m of t.matchAll(/(?<![\d.])(\d+(?:\.\d+)?)(h|ms|m|s|us|µs|ns)/g)) n += Number(m[1]) * per[m[2]!]!;
   return Math.round(n);
 }
 /** How often Vigil checks a repository the source polled: the source's interval, a minute at the least, a day at most. */

@@ -29,14 +29,19 @@ const LAYERS = ['.env.git', 'stack.env', '.env', 'project.env'];
 export const projectName = (s: string) => s.toLowerCase().replace(/[^a-z0-9_-]/g, '') || 'app';
 
 /** the last `n` parts of a path ('/data/compose/12' → 'compose/12') */
-const tail = (p: string, n: number) => p.replace(/\/+$/, '').split('/').slice(-n).join('/');
+const tail = (p: string, n: number) =>
+  p
+    .replace(/(?<!\/)\/+$/, '')
+    .split('/')
+    .slice(-n)
+    .join('/');
 
 /**
  * What a folder holds, as a Found. `projects`: the compose projects on the server, to tell which folder each runs from
  * (exactly, or by the folder's last two parts: Portainer's labels say its container's path). Pure.
  */
 export function foundOfFolders(server: { id: string; name: string }, read: ComposeFolders, projects: ComposeProjectDetail[]): Found {
-  const dir = read.dir.replace(/\/+$/, '') || '/';
+  const dir = read.dir.replace(/(?<!\/)\/+$/, '') || '/';
   const notes: ImportWarning[] = [];
   if (read.truncated) notes.push({ code: 'truncated', params: { kind: 'folders', n: read.folders.length } });
   for (const e of read.errors) notes.push({ code: 'fileUnread', params: { file: `${dir}/${e.path}`, why: e.contents.slice(0, 200) } });
@@ -54,7 +59,7 @@ export function foundOfFolders(server: { id: string; name: string }, read: Compo
   }
   const apps: FoundApp[] = [];
   const used = new Set<string>();
-  const clean = (p: string) => p.replace(/\/+$/, '');
+  const clean = (p: string) => p.replace(/(?<!\/)\/+$/, '');
   /** the projects that say where they run from themselves (a label an image carries says nothing) */
   const real = projects.filter((p) => p.working_dir && !p.labels_from_image);
   const directories = new Set(read.folders.map((f) => (f.name === '.' ? dir : `${dir}/${f.name}`)));

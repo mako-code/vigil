@@ -336,7 +336,7 @@ async function dialAgent(
   address: string,
   o: { insecure_tls: boolean; public_key: string; signal?: AbortSignal; onKey?: (pub: string) => void },
 ): Promise<{ peer: RpcPeer; close: () => void }> {
-  const a = address.replace(/\/+$/, '');
+  const a = address.replace(/(?<!\/)\/+$/, '');
   const url = /^wss?:\/\//.test(a) ? a : /^https?:\/\//.test(a) ? a.replace(/^http/, 'ws') : `ws://${a}`;
   // checked as a server's address is, and dialled at the address that was checked (agents.ts agentSocket)
   const ws = await agentSocket(url, { insecure_tls: o.insecure_tls }).catch((e: Error) => {

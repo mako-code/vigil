@@ -221,7 +221,7 @@ const appBase = (s: AppLocation) => s.config.checkout_dir || s.info?.deployed_di
 function appSlots(s: AppLocation) {
   const where = s.config.server_id ? `server:${s.config.server_id}` : s.config.swarm_id ? `swarm:${s.config.swarm_id}` : '';
   const project = s.info?.deployed_project_name || s.config.project_name || slugify(s.name);
-  const folder = s.config.source === 'host' ? undefined : appBase(s).replace(/\/+$/, '');
+  const folder = s.config.source === 'host' ? undefined : appBase(s).replace(/(?<!\/)\/+$/, '');
   return { where, project, folder };
 }
 function slotClash(a: ReturnType<typeof appSlots>, b: ReturnType<typeof appSlots>): string | undefined {
@@ -252,7 +252,7 @@ function appDirs(s: App) {
   }
   const base = appBase(s);
   const isGit = s.config.source === 'git';
-  const dir = isGit && s.config.directory ? `${base.replace(/\/+$/, '')}/${s.config.directory.replace(/^\.?\/+/, '')}` : base;
+  const dir = isGit && s.config.directory ? `${base.replace(/(?<!\/)\/+$/, '')}/${s.config.directory.replace(/^\.?\/+/, '')}` : base;
   return { checkout: isGit ? base : undefined, dir };
 }
 
@@ -2747,7 +2747,7 @@ export function registerApps() {
     } else {
       const held: string[] = [];
       const git = gitOf(s, held)!;
-      const prefix = s.config.directory ? `${s.config.directory.replace(/^\.?\/+|\/+$/g, '')}/` : '';
+      const prefix = s.config.directory ? `${s.config.directory.replace(/^\.?\/+|(?<!\/)\/+$/g, '')}/` : '';
       const r = await agent(server.id).call(
         'git.commit',
         {
