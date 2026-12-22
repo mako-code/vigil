@@ -43,3 +43,4 @@ export default {
   'schedules.whatRuns': "What runs",
   'schedules.when': "When",
 };
+  'schedules.wordsInZone': "{words} ({zone})",

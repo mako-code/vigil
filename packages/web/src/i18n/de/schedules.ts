@@ -45,3 +45,4 @@ export default {
   'schedules.whatRuns': "Workflow",
   'schedules.when': "Zeitpunkt",
 } satisfies Partial<Record<keyof typeof en, string>>;
+  'schedules.wordsInZone': "{words} ({zone})",

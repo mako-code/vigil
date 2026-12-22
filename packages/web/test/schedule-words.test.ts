@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { describeCron, toCron } from '@vigil/shared';
-import { readCron, readSchedule, type Reading } from '../src/lib/schedule-read.ts';
+import { readCron, readSchedule, zoneToSay, type Reading } from '../src/lib/schedule-read.ts';
 
 const DAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 /** a reading in describeCron's English, to hold the two to the same readings */
@@ -86,4 +86,14 @@ test('an interval longer than its hour or day is the next unit where it can be, 
     assert.equal(toCron('English', said!), cron, said);
   for (const said of ['every 90 minutes', 'every 36 hours', 'every 90 seconds', 'every 0 minutes'])
     assert.throws(() => toCron('English', said), /cannot be counted/, said);
+});
+
+test('a schedule of another zone than the reader’s names it, where its words hold a time of the day', () => {
+  const at = Date.UTC(2026, 11, 23, 2);
+  const daily = readCron('0 0 3 * * *');
+  assert.equal(zoneToSay(daily, 'Europe/Berlin', at, 'America/New_York'), 'Europe/Berlin');
+  assert.equal(zoneToSay(daily, 'Europe/Berlin', at, 'Europe/Berlin'), undefined);
+  assert.equal(zoneToSay(daily, 'Europe/Berlin', at, 'Europe/Paris'), undefined);
+  assert.equal(zoneToSay(readCron('0 */15 * * * *'), 'Europe/Berlin', at, 'America/New_York'), undefined);
+  assert.equal(zoneToSay(undefined, 'Europe/Berlin', at, 'America/New_York'), undefined);
 });

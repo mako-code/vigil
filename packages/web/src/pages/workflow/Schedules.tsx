@@ -24,7 +24,8 @@ import { mayCreate, store, type UpdateItem } from '../../lib/store';
 import { useValue } from '../../lib/signal';
 import { useRead } from '../../lib/reads';
 import { kindName } from '../../lib/kinds';
-import { cronWords } from '../../lib/schedule-words';
+import { cronWords, withZone } from '../../lib/schedule-words';
+import { readCron } from '../../lib/schedule-read';
 import { countRuns } from '../../lib/schedule-count';
 import { Section } from '../../components/page';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/Table';
@@ -41,8 +42,8 @@ const hrefOf = (s: Schedule) => `/workflows/${s.target.id}?tab=triggers`;
 const keyOf = (s: Schedule) => `${s.target.id}:${s.index}`;
 const DAY = 86_400_000;
 const isOn = (s: Schedule) => s.enabled && !s.schedule_error;
-const when = (s: Schedule) => (s.cron ? cronWords(s.cron) : s.schedule);
 const zone = (s: Schedule) => s.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+const when = (s: Schedule) => (s.cron ? withZone(cronWords(s.cron), readCron(s.cron), zone(s), s.next_run ?? Date.now()) : s.schedule);
 
 /** the card's own gutter on the table's first and last cells (5, and 4 on a phone), where Etro's table has 4 */
 const FIRST = 'first:pl-5 max-sm:first:pl-4';

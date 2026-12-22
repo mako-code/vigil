@@ -192,7 +192,7 @@ A deploy is any deploy of an app or a sandbox, whoever started it (each app of a
 
 ## Schedules {#schedules}
 
-A workflow runs on as many schedules as it needs, each written in plain English or as cron, on its **Triggers** tab, where the next runs show beside them as you type. **Workflows** has a **Schedules** tab that lists every workflow's schedules: when each runs in words, its next run, how its last run went, and its switch, which turns that one schedule on or off. Search them, show **On** or **Paused** ones, and order them by the next run, the last run or the name. Under the list, **The next 24 hours** lists what runs and when, and **The week ahead** shows each day's runs when the days differ.
+A workflow runs on as many schedules as it needs, each written in plain English or as cron, on its **Triggers** tab, where the next runs show beside them as you type. **Workflows** has a **Schedules** tab that lists every workflow's schedules: when each runs in words, its next run, how its last run went, and its switch, which turns that one schedule on or off (without **Manage** on the workflow you see **On** or **Paused** instead). Search them, show **On** or **Paused** ones, and order them by the next run, the last run or the name. Under the list, **The next 24 hours** lists what runs and when, and **The week ahead** shows each day's runs when the days differ. Their times are your browser's; a schedule that keeps another zone's time names it: **Every day at 03:00 (Europe/Berlin)**.
 
 **New schedule** opens **New workflow** with a schedule already chosen: a schedule is a workflow's trigger.
 
