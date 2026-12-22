@@ -800,7 +800,23 @@ async function shared() {
       'é',
       '🙂 #',
     ],
-    ...['two words', '', 'line\nbreak'],
+    ...['two words', '', 'line\nbreak', ' #', 'a #b'],
+    ...[
+      '["a", "b c"]',
+      '{A: b, "C": \'d\'}',
+      "['it''s, ]']",
+      '[a][b]',
+      'sh -c "x; y"',
+      'a#b `c`',
+      'a;b',
+      'a\\ b c',
+      'a `b c` $(d)',
+      '{a}',
+      '{}',
+      '}{',
+      '\t#x',
+      ' x',
+    ],
   ];
   const S = '${{ secrets.S }}';
   const PLACES = {
@@ -830,6 +846,8 @@ async function shared() {
         `a: !x${S} b`,
         `a: "open ${S}`,
         `a: \${X:-${S}}`,
+        `a: "\${X:-${S}}\${Y:-\${X:-${S}}}"`,
+        `a: 'x''"\\ ${S}\n ${S} '`,
         `a: ${S} \${{ secrets['/x/NOPE'] }}`,
         `a:\r\n  b: ${S}\r\nc: d`,
       ],
@@ -851,6 +869,10 @@ async function shared() {
       ...[
         `services: {a: {command: run ${S}, environment: {command: "${S}"}}}`,
         `services:\n  a:\n    post_start:\n    - command: run ${S}\n`,
+        `services:\n  a:\n    healthcheck: { test: ${S} }\n    ports: ${S}\n    volumes:\n      - ${S}\n    environment: ${S}\n`,
+        `x-c: &c\n  command: run ${S}\nx-d: &d ${S}\nx-l:\n- &l run ${S}\nservices:\n  a:\n    <<: *c\n    environment: *d\n  b: { <<: [*c], entrypoint: *l }\n`,
+        `x-c: &c ${S}\nservices:\n  a:\n    command: *c\n    environment: { A: *c }\n`,
+        `\ufeffservices:\n  a:\n    command: run ${S}\n`,
       ],
     ],
     env: [
@@ -867,6 +889,18 @@ async function shared() {
         `X="open\nA='${S}'`,
       ],
       ...[`A="\${X:-${S}}"`, `A=${S}${S}`, `export A : ${S}\t\r\nB=${S}`, `${S}=x`],
+      ...[
+        `2FA=${S}`,
+        `K[0]=x${S}`,
+        `Größe: ${S}`,
+        `\ufeffA=${S}`,
+        `not a line ${S}`,
+        `X="one\n ${S}\nk: ${S}\n" \nB=${S}`,
+        `${S}${S}=${S}`,
+        `A=\${X:-${S}}\${Y:-z}`,
+        `A=\${X:-\${Y:-${S}}}`,
+        `A=\${X:-${S}${S}}`,
+      ],
     ],
   };
   const nasty: { value: string; text: string; kind: string; out?: string; error?: string }[] = [];
@@ -880,6 +914,31 @@ async function shared() {
           nasty.push({ value, text, kind, error: (e as Error).message });
         }
       }
+  // files put together from the pieces such files are made of, whether or not they are any good: the same at every run
+  let seed = 41;
+  const rnd = (n: number) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+  const YAML_BITS =
+    `services:|a:|command:|entrypoint:|environment:|ports:|x-a:|post_start:|<<:|&c|*c|&d|*d|- |? |[|]|{|}|,|: |"|'| #|\\|run|@|@|@|@|!t|!|\t|---|: >|: |-|\n|\n|\n|\n  |\n  |\n    |\n    |\n      |\r\n|\n\n|\${X:-|}|$|é`.split(
+      '|',
+    );
+  const ENV_BITS = `A=|2B=|é:|export |K[0]=|x|@|@|@|"|'| #|#| |\t|\\|\${X:-|}|\n|\n|\n|\r\n|\u0085|=|$`.split('|');
+  for (let i = 0; i < 6_000; i++) {
+    const kind = i % 3 ? 'compose' : 'env';
+    const bits = kind === 'env' ? ENV_BITS : YAML_BITS;
+    const body = Array.from({ length: 2 + rnd(28) }, () => bits[rnd(bits.length)]!).join(kind === 'env' ? '' : [' ', ''][rnd(2)]!);
+    const text = (rnd(4) || kind === 'env' ? body : `services:\n  a:\n    ${body}`).replaceAll('@', S);
+    const value = NASTY[rnd(NASTY.length)]!;
+    try {
+      nasty.push({
+        value,
+        text,
+        kind,
+        out: t.interpolateForCompose(text, new Map([['S', { value, is_secret: true }]]), kind as 'env').text,
+      });
+    } catch (e) {
+      nasty.push({ value, text, kind, error: (e as Error).message });
+    }
+  }
   const join: Record<string, string> = {};
   for (const c of ['echo a\n# comment\n\n  echo b  ', 'single', '']) join[c] = t.joinCommand(c);
   const sig = {

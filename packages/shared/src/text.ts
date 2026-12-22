@@ -4,6 +4,7 @@
  */
 import type { Coded } from './i18n/core.ts';
 import { trimTrailing, trimTrailingAny } from './trim.ts';
+import { composeRoles, flowCollection } from './compose-places.ts';
 import { yamlScalars, type YamlScalar } from './yaml-scalars.ts';
 import { LINEAR_REGEX_MAX, linearRegex, type LinearRegex } from './linear-regex.ts';
 
@@ -460,14 +461,14 @@ export const composeEscape = (v: string) => v.replace(/\$/g, () => '$$');
  * line "not known" (fail closed) rather than read the other way.
  */
 const SP = '[ \\t\\v\\f\\r\\u0085\\u00a0]*';
+/** A variable's name in an env file, as compose takes it: letters and digits of any script, `_`, `.`, `-` and brackets. */
+const NAME = '[\\p{L}\\p{N}_.\\-[\\]]+';
 /** An env file line whose value is in single quotes: compose reads it literally (nothing to escape there). */
-const SINGLE_QUOTED = new RegExp(`^${SP}(?:export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*${SP}[=:]${SP}'`);
+const SINGLE_QUOTED = new RegExp(`^${SP}(?:export[ \\t]+)?${NAME}${SP}[=:]${SP}'`, 'u');
 /** A whole value in single quotes on its own line (`K='…'`, nothing after): compose takes `"`, `\` and `$` in it as they are. */
-const ONE_LINE_SINGLE_QUOTED = new RegExp(`^${SP}(?:export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*${SP}[=:]${SP}'[^'\\n]*'[ \\t]*$`);
+const ONE_LINE_SINGLE_QUOTED = new RegExp(`^${SP}(?:export[ \\t]+)?${NAME}${SP}[=:]${SP}'[^'\\n]*'[ \\t]*$`, 'u');
 /** The same in double quotes: compose reads escapes and `$` in it, so any value can be written there (envQuoted). */
-const ONE_LINE_DOUBLE_QUOTED = new RegExp(
-  `^${SP}(?:export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*${SP}[=:]${SP}"(?:[^"\\\\\\n]|\\\\[^\\n])*"[ \\t]*$`,
-);
+const ONE_LINE_DOUBLE_QUOTED = new RegExp(`^${SP}(?:export[ \\t]+)?${NAME}${SP}[=:]${SP}"(?:[^"\\\\\\n]|\\\\[^\\n])*"[ \\t]*$`, 'u');
 /**
  * A value inside an env file's double quotes. A backslash at its end is written by its number: before the closing quote,
  * compose releases of 2024 and earlier read `\\\\"` as a quote that does not close.
@@ -477,10 +478,10 @@ const envQuoted = (v: string) => composeEscape(v).replace(/["\\]/g, '\\$&').repl
 /**
  * Compose reads a quoted env value across lines, and reads past a closing quote as the next
  * statement. Rather than follow compose's reader, a line is trusted only when it is plainly whole: blank, a comment,
- * or one assignment (an ASCII name) whose value is unquoted, or quoted and closed on the line with nothing after it
+ * or one assignment (a name compose takes) whose value is unquoted, or quoted and closed on the line with nothing after it
  * but white space or a comment. From the first line that is not, nothing after it is trusted.
  */
-const ASSIGNMENT = new RegExp(`^${SP}(?:export[ \\t]+)?[A-Za-z_][A-Za-z0-9_.-]*${SP}[=:]${SP}`);
+const ASSIGNMENT = new RegExp(`^${SP}(?:export[ \\t]+)?${NAME}${SP}[=:]${SP}`, 'u');
 const BLANK_OR_COMMENT = new RegExp(`^${SP}(?:#.*)?$`);
 function plainlyWhole(line: string): boolean {
   const l = line.replace(/\r$/, '');
@@ -502,7 +503,9 @@ function plainlyWhole(line: string): boolean {
 }
 
 /** An env file line whose value begins with a quote. */
-const QUOTED_VALUE = new RegExp(`${ASSIGNMENT.source}['"]`);
+const QUOTED_VALUE = new RegExp(`${ASSIGNMENT.source}['"]`, 'u');
+/** One whose quote no other follows on the line. */
+const OPENS_QUOTE = new RegExp(`${ASSIGNMENT.source}(['"])(?!.*\\1)`, 'u');
 /**
  * `KEY=${{ secrets.S }}` and nothing else on the line, where compose would cut the secret or change it (a ` #` begins a
  * comment, white space at its ends goes, quotes and backslashes are read): the same line with its value in quotes, which
@@ -521,14 +524,17 @@ function quotedForItsSecret(line: string, vars: Map<string, { value: string; is_
   return `${line.slice(0, at)}${q}${value}${q}`;
 }
 /** Whether an unquoted env value, quotes and backslashes aside, is read whole: no comment begins in it, no end goes. */
-const envReadsBare = (v: string) => !/[\s\u0085]#|^[\s\u0085]|[\s\u0085]$/.test(v);
+const envReadsBare = (v: string) => !/ #|^[\s\u0085]|[\s\u0085]$/.test(v);
 /** Whether a line's unquoted value, with its own comment aside, is still whole once its references are filled in. */
 function bareLineWhole(line: string, vars: Vars): boolean {
+  if (!line.includes('${{')) return true;
   const { text, slots, mark } = slotted(line, vars);
+  if (BLANK_OR_COMMENT.test(text)) return true;
   const at = ASSIGNMENT.exec(text)?.[0].length;
-  if (at === undefined) return true;
-  const own = text.slice(at).split(/[ \t]#/)[0]!;
-  let n = 0;
+  // how a line that is no assignment is read nobody knows
+  if (at === undefined) return !slots.some((x) => x.value.includes(' #'));
+  const own = text.slice(at).split(' #')[0]!;
+  let n = text.slice(0, at).split(mark).length - 1;
   return envReadsBare(trimTrailingAny(own, ' \t\r').replaceAll(mark, () => slots[n++]!.value));
 }
 
@@ -565,9 +571,14 @@ type Vars = Map<string, { value: string; is_secret: boolean }>;
 type Slot = { name: string; value: string; known: boolean };
 /** A text with its plain values filled in, and one character that is nowhere else in it for each other reference. */
 function slotted(text: string, vars: Vars): { text: string; slots: Slot[]; mark: string } {
-  const all = text + [...vars.values()].map((v) => v.value).join('');
+  const taken = new Set(text.match(/[\ue000-\uffff]/g));
+  replaceSecretRefs(text, (name, whole) => {
+    const v = vars.get(name);
+    if (v && !v.is_secret) for (const c of v.value.match(/[\ue000-\uffff]/g) ?? []) taken.add(c);
+    return whole;
+  });
   let code = 0xe000;
-  while (all.includes(String.fromCharCode(code))) code++;
+  while (taken.has(String.fromCharCode(code))) code++;
   const mark = String.fromCharCode(code);
   const slots: Slot[] = [];
   const out = replaceSecretRefs(text, (name, whole) => {
@@ -592,36 +603,93 @@ function plainYaml(v: string, flow: boolean, value: boolean): boolean {
   if (!/^[\p{L}/_]/u.test(v) || YAML_WORD.test(v)) return false;
   return !YAML_UNPRINTABLE.test(v) && !/:(?:\s|$)|\s#|\s$/.test(v) && !(flow && /[,[\]{}?]/.test(v));
 }
-/** Whether a text ends inside a `${…}` of compose's own (`${NAME:-` and no `}` yet). */
-function insideVariable(before: string): boolean {
+/** Reads a text piece by piece, and says how many `${…}` of compose's own it is inside of then (`${NAME:-` and no `}` yet). */
+function variableReader(): (piece: string) => number {
   let open = 0;
-  for (let i = 0; i < before.length; i++) {
-    if (before[i] === '$' && (before[i + 1] === '$' || before[i + 1] === '{')) {
-      if (before[++i] === '{') open++;
-    } else if (open && before[i] === '}') open--;
+  let dollar = false;
+  return (piece) => {
+    for (const c of piece) {
+      if (dollar && (c === '$' || c === '{')) {
+        if (c === '{') open++;
+        dollar = false;
+      } else {
+        dollar = c === '$';
+        if (open && c === '}') open--;
+      }
+    }
+    return open;
+  };
+}
+/**
+ * Whether compose reads a value inside a `${…}` of its own as another one: it counts the braces there, and takes `$$` for
+ * a `$`. `last`: the `}` that ends the `${…}` comes right after it and no other braces do; there a `}` too many is
+ * misread only with something else behind it.
+ */
+function bentInVariable(v: string, last: boolean): boolean {
+  if (!last) return /[{}]/.test(v.replace(/\{[^{}]+\}/g, ''));
+  let open = 0;
+  for (const c of v) {
+    if (c === '}') open--;
+    else if (open < 0) return true;
+    else if (c === '{') open++;
   }
-  return open > 0;
+  return false;
 }
 const variableRefusal = (name: string) =>
-  `The secret ${secretRef(name)} contains a $ or a brace, and stands inside a \${…} of compose's own, which would end or change there: write the reference outside the \${…}`;
+  `The secret ${secretRef(name)} contains a brace, and stands inside a \${…} of compose's own, which would end or change there: write the reference outside the \${…}`;
 
+/** Reads a command piece by piece as a shell's words, and says which quote it is inside of then ('' for none). */
+function quoteReader(): (piece: string) => string {
+  let quote = '';
+  let escaped = false;
+  return (piece) => {
+    for (const c of piece) {
+      if (escaped) escaped = false;
+      else if (c === '\\' && quote !== "'") escaped = true;
+      else if (quote ? c === quote : c === '"' || c === "'") quote = quote ? '' : c;
+    }
+    return quote;
+  };
+}
+/**
+ * A text of several words as compose splits it without losing any of it, or undefined: its quotes close, no sign ends the
+ * command, and a backslash outside quotes stands before something it is there for. A word that begins with a `#` is
+ * written `\#`: a swarm takes the rest for a comment.
+ */
+function wholeWords(v: string): string | undefined {
+  let quote = '';
+  let out = '';
+  let from = 0;
+  for (let i = 0; i < v.length; i++) {
+    const c = v[i]!;
+    if (c === '\\' && quote !== "'") {
+      const next = v[++i];
+      if (!next || (!quote && !/[\s"'\\;&|<>()`$#]/.test(next))) return undefined;
+    } else if (quote) {
+      if (c === quote) quote = '';
+    } else if (c === '"' || c === "'") quote = c;
+    else if (c === '`' || (c === '$' && v[i + 1] === '(')) {
+      const end = v.indexOf(c === '`' ? c : ')', i + 2);
+      if (end < 0 || /["'\\`$()]/.test(v.slice(c === '`' ? i + 1 : i + 2, end))) return undefined;
+      i = end;
+    } else if (c === '#' && (!i || /[ \t]/.test(v[i - 1]!))) {
+      out += `${v.slice(from, i)}\\`;
+      from = i;
+    } else if (/[;&|<>()]/.test(c)) return undefined;
+  }
+  return quote ? undefined : out + v.slice(from);
+}
 /**
  * A secret inside a command written as one string, which compose splits into words as a shell would: it drops quotes and
- * backslashes, and everything from a `;`, `&`, `|`, `<` or `>` on. `before` is the command up to it. The value is escaped
- * for the split. Outside quotes one with spaces is several words, as it always was; whether its quotes and signs are
- * words' own or the command's cannot be known then, so that one is refused (undefined).
+ * backslashes, and everything from a `;`, `&`, `|`, `<` or `>` on. `quote` is the one it stands in. The value is escaped
+ * for the split. Outside quotes one with spaces is several words, as it always was, its quotes those of a command; one
+ * that would not come out whole so is refused (undefined).
  */
-function commandWord(v: string, before: string): string | undefined {
-  let quote = '';
-  for (let i = 0; i < before.length; i++) {
-    const c = before[i]!;
-    if (c === '\\' && quote !== "'") i++;
-    else if (quote ? c === quote : c === '"' || c === "'") quote = quote ? '' : c;
-  }
+function commandWord(v: string, quote: string): string | undefined {
   if (quote === "'") return v.replace(/'/g, "'\\''");
   if (quote) return v.replace(/["\\]/g, '\\$&');
-  if (!/["'\\;&|<>()`#]/.test(v)) return v;
-  return /[\s\u0085]/.test(v) ? undefined : v.replace(/["'\\;&|<>()`#]/g, '\\$&');
+  if (/[ \t]/.test(v)) return wholeWords(v);
+  return v.replace(/^#|["'\\;&|<>()`]/g, '\\$&');
 }
 
 /**
@@ -641,7 +709,7 @@ function fillYaml(text: string, vars: Vars): Interpolated {
   const pieces: YamlScalar[] = [];
   let done = 0;
   const between = (end: number) => {
-    if (end > done) pieces.push({ start: done, end, style: 'other', key: false, value: false, command: false, text: false, flow: false });
+    if (end > done) pieces.push({ start: done, end, style: 'other', key: false, value: false, at: { name: '' }, flow: false });
   };
   for (const x of yamlScalars(s.text)) {
     between(x.start);
@@ -649,22 +717,41 @@ function fillYaml(text: string, vars: Vars): Interpolated {
     done = x.end;
   }
   between(s.text.length);
+  const roles = composeRoles();
   let next = 0;
   let out = '';
   for (const x of pieces) {
     const body = s.text.slice(x.start, x.end);
     const parts = body.split(s.mark);
     const slots = s.slots.slice(next, (next += parts.length - 1));
-    if (x.command) {
+    const known = slots.some((v) => v.known);
+    const role = known && !x.key && x.style !== 'comment' && x.style !== 'other' ? roles(x.at) : undefined;
+    if (role && x.style === 'plain' && slots.length === 1 && !parts[0] && !parts[1]) {
+      // a whole list or map where compose takes one, as if it were written there
+      const { value } = slots[0]!;
+      const is = YAML_UNPRINTABLE.test(value) ? undefined : flowCollection(value);
+      if (is && role.takes.includes(is)) {
+        out += composeEscape(value);
+        continue;
+      }
+    }
+    if (role?.command) {
       // the command as compose splits it: without the quote YAML opens the scalar with
       const own = parts
         .map((p, i) => (i || x.style === 'plain' || x.style === 'block' ? p : p.slice(1)))
         .map((p) => (x.style === 'double' ? p.replace(/\\(["\\])/g, '$1') : x.style === 'single' ? p.replace(/''/g, "'") : p));
+      const read = quoteReader();
       slots.forEach((v, i) => {
-        const word = v.known ? commandWord(v.value, own.slice(0, i + 1).join('x')) : v.value;
+        const quote = read(own[i]!);
+        read('x');
+        const word = v.known ? commandWord(v.value, quote) : v.value;
         if (word === undefined)
           throw new Error(
-            `The secret ${secretRef(v.name)} contains a space and a quote, a backslash or a sign such as ; or &, which compose reads itself in a command written as one line: put the reference in double quotes there ("${secretRef(v.name)}"), or write the command as a list`,
+            `The secret ${secretRef(v.name)} contains a space and a quote, a backslash or a sign such as ; or &, which compose reads itself in a command written as one line. If it is one argument, put the reference in double quotes there ("${secretRef(v.name)}"). If it is several, give each a secret of its own, or store the command as a plain value`,
+          );
+        if (word !== v.value && role.other)
+          throw new Error(
+            `The secret ${secretRef(v.name)} contains a quote, a backslash or a sign such as ; or &, and stands in a text that is used through an anchor both as a command written as one line and as something else, which read it differently: write the reference in each place of its own, or write the command as a list`,
           );
         slots[i] = { ...v, value: word };
       });
@@ -673,25 +760,41 @@ function fillYaml(text: string, vars: Vars): Interpolated {
     const dollar = (v: string) => (x.key ? v : composeEscape(v));
     const fill = (secret: (v: string, i: number) => string, own = (t: string) => t) =>
       parts.map((p, i) => own(p) + (i < slots.length ? (slots[i]!.known ? secret(slots[i]!.value, i) : slots[i]!.value) : '')).join('');
-    if (x.style !== 'comment' && !x.key)
+    if (x.style !== 'comment' && !x.key && known) {
+      const read = variableReader();
+      const lastBrace = parts.findLastIndex((p) => p.includes('${'));
+      const braces = slots.filter((v) => /[{}]/.test(v.value)).length;
       slots.forEach((v, i) => {
-        if (v.known && /[${}]/.test(v.value) && insideVariable(parts.slice(0, i + 1).join('x'))) throw new Error(variableRefusal(v.name));
+        const inside = read(parts[i]!);
+        read('x');
+        if (v.known && inside && bentInVariable(v.value, inside === 1 && i >= lastBrace && braces === 1 && parts[i + 1]!.startsWith('}')))
+          throw new Error(variableRefusal(v.name));
       });
+    }
     /** the first secret here for which this holds */
     const bad = (why: (v: string, i: number) => boolean) => slots.find((v, i) => v.known && why(v.value, i))?.name;
     /** whether a line of the scalar begins at this secret, or ends at it */
     const begins = (i: number) => trimTrailingAny(parts[i]!, ' \t').endsWith('\n') || (i === 0 && x.style === 'block' && !parts[0]!.trim());
     const ends = (i: number) => /^[ \t\r]*\n/.test(parts[i + 1]!);
     const cutAtEdge = (v: string, i: number) => (/^\s/.test(v) && begins(i)) || (/\s$/.test(v) && ends(i));
+    // a line's end in a value of several lines in double quotes takes the spaces before and after it along
+    const edge = (v: string) => (body.includes('\n') ? v.replace(/^ | $/g, '\\x20') : v);
     let name: string | undefined;
-    if (!slots.some((v) => v.known)) out += fill((v) => v);
+    if (!known) out += fill((v) => v);
     else if (x.style === 'double') {
-      // a line's end in a value of several lines takes the spaces before and after it along
-      const edge = (v: string) => (body.includes('\n') ? v.replace(/^ | $/g, '\\x20') : v);
       out += fill((v) => edge(goQuoted(dollar(v))));
     } else if (x.style === 'single') {
-      if ((name = bad((v, i) => YAML_UNPRINTABLE.test(v) || cutAtEdge(v, i)))) refuse(name, 'a value in single quotes');
-      out += fill((v) => dollar(v).replace(/'/g, "''"));
+      // what single quotes cannot hold, double ones do
+      if (bad((v, i) => YAML_UNPRINTABLE.test(v) || cutAtEdge(v, i))) {
+        const own = (t: string) => t.replace(/''/g, "'").replace(/["\\]/g, '\\$&');
+        out += `"${parts
+          .map(
+            (p, i) =>
+              own(p.slice(i ? 0 : 1, i < slots.length ? undefined : -1)) +
+              (i < slots.length ? (slots[i]!.known ? edge(goQuoted(dollar(slots[i]!.value))) : slots[i]!.value) : ''),
+          )
+          .join('')}"`;
+      } else out += fill((v) => dollar(v).replace(/'/g, "''"));
     } else if (x.style === 'block') {
       const first = (i: number) => i === 0 && !parts[0]!.trim() && !x.indented;
       if ((name = bad((v, i) => YAML_UNPRINTABLE.test(v) || (/^\s/.test(v) && begins(i) && (!!x.folded || first(i))))))
@@ -700,7 +803,8 @@ function fillYaml(text: string, vars: Vars): Interpolated {
     } else if (x.style === 'plain' && !body.includes('\n')) {
       const as = fill(dollar);
       const quoted = (v: string) => v.replace(/'/g, "''");
-      if (plainYaml(as, x.flow, x.value && !(x.text && /^(?:true|false)$/.test(as)))) out += as;
+      if (plainYaml(as, x.flow, x.value && !(/^(?:true|false)$/.test(as) && ['environment', 'labels'].includes(x.at.up?.name ?? ''))))
+        out += as;
       else if (YAML_UNPRINTABLE.test(as)) out += `"${fill((v) => goQuoted(dollar(v)), goQuoted)}"`;
       else out += `'${fill((v) => quoted(dollar(v)), quoted)}'`;
     } else if (x.style === 'plain') {
@@ -747,7 +851,12 @@ export function interpolateForCompose(
   // after a line that is not plainly whole (as filled), no line is trusted: never whole, never
   // literal, so a secret there gets the full refusal and `$$`
   let untrusted = false;
+  // the quote that such a line left open: up to the line that closes it, everything is inside
+  let open = '';
+  // compose takes a byte order mark off the file's start
+  const bom = text.startsWith('\ufeff') ? '\ufeff' : '';
   const out = text
+    .slice(bom.length)
     .split('\n')
     .map((written) => {
       const inside = untrusted;
@@ -760,14 +869,28 @@ export function interpolateForCompose(
       // whole as written and as filled: a plain value with a quote beside a secret would end the quoting early
       const whole = (re: RegExp) => !inside && re.test(masked) && re.test(r.text);
       const [inSingles, inDoubles] = [whole(ONE_LINE_SINGLE_QUOTED), whole(ONE_LINE_DOUBLE_QUOTED)];
-      const bare = QUOTED_VALUE.test(masked) || bareLineWhole(line, vars);
+      if (open && r.text.includes(open)) open = '';
+      const bare = !!open || QUOTED_VALUE.test(masked) || bareLineWhole(line, vars);
+      if (!inside && !plainlyWhole(r.text)) open = OPENS_QUOTE.exec(r.text)?.[1] ?? '';
       if (!r.text.split('\n').every(plainlyWhole)) untrusted = true;
-      if (!single)
+      if (!single) {
+        const read = variableReader();
+        const lastBrace = masked.lastIndexOf('${');
+        const braces = r.used.length === 1 && [...line.matchAll(VAR)].length === 1;
+        let at = 0;
         for (const m of line.matchAll(VAR)) {
           const name = (m[1] ?? m[3])!;
           const v = vars.get(name);
-          if (v?.is_secret && /[${}]/.test(v.value) && insideVariable(masked.slice(0, m.index))) throw new Error(variableRefusal(name));
+          const inside = read(masked.slice(at, m.index));
+          at = m.index;
+          if (
+            v?.is_secret &&
+            inside &&
+            bentInVariable(v.value, inside === 1 && m.index > lastBrace && braces && line[m.index + m[0].length] === '}')
+          )
+            throw new Error(variableRefusal(name));
         }
+      }
       // compose's env-file reader ends or bends a value at a quote, a backslash or a line end, and prints what follows
       // in its error. A secret that would do so is refused, naming the variable (never its value), with a way to write it
       // that takes any value.
@@ -794,7 +917,7 @@ export function interpolateForCompose(
       return r.text;
     })
     .join('\n');
-  return { text: out, used, missing, secrets };
+  return { text: bom + out, used, missing, secrets };
 }
 
 /**

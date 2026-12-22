@@ -3,6 +3,13 @@
  * (text.ts interpolateForCompose; the agent has the same in Go, internal/text/yaml.go). Not a parser: it follows
  * quotes, block scalars, flow collections and indentation, and never judges whether the text is valid.
  */
+/** A place in the text: a key under the ones around it ('' for an item of a list). */
+export interface YamlPlace {
+  up?: YamlPlace;
+  name: string;
+  /** where else what stands here is used: the places of the aliases (`*name`) of its anchor */
+  uses?: YamlPlace[];
+}
 export interface YamlScalar {
   /** the first character and the one after the last (a quoted one's quotes included) */
   start: number;
@@ -15,21 +22,13 @@ export interface YamlScalar {
   value: boolean;
   /** inside `[…]` or `{…}` */
   flow: boolean;
-  /** a service's command written as one string, which compose splits into words itself */
-  command: boolean;
-  /** the value of a variable or a label: always text, where a swarm refuses a bare `true` */
-  text: boolean;
+  /** the key it stands at (for a key: the one around it) */
+  at: YamlPlace;
   /** a `>` block, whose lines are joined */
   folded?: boolean;
   /** a block that says how far it is indented (`|2`) */
   indented?: boolean;
 }
-
-/** `services.<name>.command` (or `entrypoint`), and the command of a hook of the service. */
-const isCommand = (path: string[]) =>
-  path[0] === 'services' &&
-  (path.at(-1) === 'command' || path.at(-1) === 'entrypoint') &&
-  (path.length === 3 || ['post_start', 'pre_stop'].includes(path[2]!));
 
 const BLOCK_HEADER = /[|>][-+0-9]*(?=[ \t]*(?:[ \t]#[^\n]*)?\r?(?:\n|$))/y;
 
@@ -53,8 +52,9 @@ export function yamlScalars(t: string): YamlScalar[] {
     }
     return undefined;
   };
-  let i = 0;
-  let line = 0;
+  // (a byte order mark is no part of the first key)
+  let i = t[0] === '\ufeff' ? 1 : 0;
+  let line = i;
   let depth = 0;
   /** the column of the key or the dash whose value comes next */
   let parent = -1;
@@ -62,13 +62,17 @@ export function yamlScalars(t: string): YamlScalar[] {
   let props = -1;
   /** after a key's colon */
   let value = false;
-  /** the keys above this place, each with its column; and the key each open flow collection is at ('' in a list) */
-  let keys: { column: number; name: string }[] = [];
-  const flows: string[] = [];
+  /** the keys and list items above this place, each with its column; and for each open flow collection its own place and
+   * the one it is at. Never copied for a scalar: the time this takes grows with the text, however deep it is */
+  let keys: { column: number; at: YamlPlace; item: boolean }[] = [];
+  const flows: { self: YamlPlace; at: YamlPlace }[] = [];
+  const root: YamlPlace = { name: '' };
+  const here = () => (depth ? flows[depth - 1]!.at : (keys.at(-1)?.at ?? root));
+  const anchors = new Map<string, YamlPlace>();
+  /** an anchor on this line whose node has not come yet */
+  let anchor: { name: string; line: number } | undefined;
   const push = (start: number, end: number, style: YamlScalar['style'], more: Partial<YamlScalar> = {}) => {
-    const path = value && !more.key ? [...keys.map((k) => k.name), ...flows] : [];
-    const text = path.at(-2) === 'environment' || path.at(-2) === 'labels';
-    out.push({ start, end, style, key: false, value, command: isCommand(path), text, flow: depth > 0, ...more });
+    out.push({ start, end, style, key: false, value, at: here(), flow: depth > 0, ...more });
   };
   while (i < n) {
     const c = t[i]!;
@@ -95,6 +99,10 @@ export function yamlScalars(t: string): YamlScalar[] {
     }
     if (!depth && (c === '-' || c === '?') && gap(i + 1)) {
       parent = i - line;
+      if (c === '-') {
+        for (let k = keys.at(-1); k && (k.column > parent || (k.item && k.column === parent)); k = keys.at(-1)) keys.pop();
+        keys.push({ column: parent, at: { up: here(), name: '' }, item: true });
+      }
       value = false;
       i++;
       continue;
@@ -109,9 +117,11 @@ export function yamlScalars(t: string): YamlScalar[] {
       continue;
     }
     if (depth ? isFlow(i) : c === '[' || c === '{') {
-      if (c === '[' || c === '{') flows.push('');
+      const self = here();
+      props = -1;
+      if (c === '[' || c === '{') flows.push({ self, at: { up: self, name: '' } });
       else if (c !== ',') flows.pop();
-      else flows[flows.length - 1] = '';
+      else flows[depth - 1]!.at = { up: flows[depth - 1]!.self, name: '' };
       depth = flows.length;
       value = false;
       i++;
@@ -121,6 +131,18 @@ export function yamlScalars(t: string): YamlScalar[] {
     if (c === '&' || c === '*' || c === '!') {
       while (!gap(i) && !(depth && isFlow(i))) i++;
       push(start, i, 'other');
+      const name = t.slice(start + 1, i);
+      if (c === '&') {
+        anchors.set(name, here());
+        anchor = { name, line };
+      } else if (c === '*') {
+        const node = anchors.get(name);
+        let use = here();
+        // what is merged stands where the "<<" does, one of a list of them too
+        if (!use.name && use.up?.name === '<<') use = use.up;
+        if (use.name === '<<') use = use.up!;
+        if (node && node !== use) (node.uses ??= []).push(use);
+      }
       if (props < 0) props = start - line;
       continue;
     }
@@ -145,6 +167,7 @@ export function yamlScalars(t: string): YamlScalar[] {
     let style: YamlScalar['style'] = 'plain';
     /** where the line the scalar starts on begins: a key is on it */
     const from = line;
+    let several = false;
     if (c === '"' || c === "'") {
       style = c === '"' ? 'double' : 'single';
       for (i++; i < n; i++) {
@@ -154,6 +177,7 @@ export function yamlScalars(t: string): YamlScalar[] {
           else break;
         }
       }
+      several = t.slice(start, i).includes('\n');
       if (i >= n) style = 'other';
       i = Math.min(i + 1, n);
     } else {
@@ -167,12 +191,13 @@ export function yamlScalars(t: string): YamlScalar[] {
           while (gap(k) && k < n) k++;
           if (!l || t[k] === '#' || (!depth && l.first - l.at <= parent)) break;
           i = k - 1;
+          several = true;
         }
       }
       while (i > start + 1 && gap(i - 1)) i--;
     }
     const end = i;
-    line = t.lastIndexOf('\n', end - 1) + 1;
+    if (several) line = start + t.slice(start, end).lastIndexOf('\n') + 1;
     let k = end;
     while (t[k] === ' ' || t[k] === '\t') k++;
     const key = t[k] === ':' && (gap(k + 1) || (depth > 0 && (style !== 'plain' || isFlow(k + 1))));
@@ -180,10 +205,13 @@ export function yamlScalars(t: string): YamlScalar[] {
     value = false;
     if (key) {
       const name = style === 'plain' ? t.slice(start, end) : t.slice(start + 1, end - 1);
-      if (depth) flows[depth - 1] = name;
+      // (an anchor before a key is the key's own)
+      if (props >= 0 && anchor?.line === from) anchors.delete(anchor.name);
+      if (depth) flows[depth - 1]!.at = { up: flows[depth - 1]!.self, name };
       else {
         parent = props >= 0 ? props : start - from;
-        keys = [...keys.filter((k) => k.column < parent), { column: parent, name }];
+        while (keys.length && keys.at(-1)!.column >= parent) keys.pop();
+        keys.push({ column: parent, at: { up: here(), name }, item: false });
       }
     }
     props = -1;

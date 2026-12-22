@@ -381,16 +381,18 @@ func ComposeEscape(v string) string { return strings.ReplaceAll(v, "$", "$$") }
 
 const sp = `[ \t\v\f\r\x{85}\x{a0}]*`
 
+// envName is a variable's name in an env file, as compose takes it
+const envName = `[\p{L}\p{N}_.\-\[\]]+`
+
 var (
-	singleQuoted        = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `'`)
-	oneLineSingleQuoted = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `'[^'\n]*'[ \t]*$`)
-	oneLineDoubleQuoted = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `"(?:[^"\\\n]|\\[^\n])*"[ \t]*$`)
-	assignment          = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp)
-	quotedValue         = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `['"]`)
+	singleQuoted        = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?` + envName + sp + `[=:]` + sp + `'`)
+	oneLineSingleQuoted = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?` + envName + sp + `[=:]` + sp + `'[^'\n]*'[ \t]*$`)
+	oneLineDoubleQuoted = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?` + envName + sp + `[=:]` + sp + `"(?:[^"\\\n]|\\[^\n])*"[ \t]*$`)
+	assignment          = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?` + envName + sp + `[=:]` + sp)
+	quotedValue         = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?` + envName + sp + `[=:]` + sp + `['"]`)
 	blankOrComment      = regexp.MustCompile(`^` + sp + `(?:#.*)?$`)
 	afterQuote          = regexp.MustCompile(`^[ \t]*(?:#.*)?$`)
 	endsBackslashQuote  = regexp.MustCompile(`\\'\s*$`)
-	ownComment          = regexp.MustCompile(`[ \t]#`)
 )
 
 func isJSSpaceRune(r rune) bool {
@@ -470,14 +472,7 @@ func envReadsBare(v string) bool {
 	if strings.TrimFunc(v, isEnvSpace) != v {
 		return false
 	}
-	space := false
-	for _, r := range v {
-		if r == '#' && space {
-			return false
-		}
-		space = isEnvSpace(r)
-	}
-	return true
+	return !strings.Contains(v, " #")
 }
 
 // quotedForItsSecret is `KEY=${{ secrets.S }}` and nothing else on the line, where compose would cut the secret or change
@@ -506,23 +501,42 @@ func quotedForItsSecret(line string, vars map[string]Var) string {
 	return line[:at[1]] + q + value + q
 }
 
+// unslotted is a text with the values of its slots written in.
+func unslotted(t string, slots []slot, mark string) string {
+	var b strings.Builder
+	for i, part := range strings.Split(t, mark) {
+		if i > 0 {
+			b.WriteString(slots[i-1].value)
+		}
+		b.WriteString(part)
+	}
+	return b.String()
+}
+
 // bareLineWhole is whether a line's unquoted value, with its own comment aside, is still whole once its references are
 // filled in.
 func bareLineWhole(line string, vars map[string]Var) bool {
+	if !strings.Contains(line, "${{") {
+		return true
+	}
 	t, slots, mark := slotted(line, vars)
+	if blankOrComment.MatchString(t) {
+		return true
+	}
 	at := assignment.FindStringIndex(t)
 	if at == nil {
+		// how a line that is no assignment is read nobody knows
+		for _, s := range slots {
+			if strings.Contains(s.value, " #") {
+				return false
+			}
+		}
 		return true
 	}
 	own := t[at[1]:]
-	if c := ownComment.FindStringIndex(own); c != nil {
-		own = own[:c[0]]
-	}
+	own, _, _ = strings.Cut(own, " #")
 	own = strings.TrimRight(own, " \t\r")
-	for _, s := range slots {
-		own = strings.Replace(own, mark, s.value, 1)
-	}
-	return envReadsBare(own)
+	return envReadsBare(unslotted(own, slots[strings.Count(t[:at[1]], mark):], mark))
 }
 
 func fillSingleQuotedLine(line string, vars, escaped map[string]Var) Interpolated {
@@ -569,7 +583,14 @@ func InterpolateForCompose(t string, vars map[string]Var, kind string) (Interpol
 		}
 	}
 	untrusted := false
-	lines := strings.Split(t, "\n")
+	// the quote that such a line left open: up to the line that closes it, everything is inside
+	open := ""
+	// compose takes a byte order mark off the file's start
+	bom := ""
+	if strings.HasPrefix(t, "\ufeff") {
+		bom = "\ufeff"
+	}
+	lines := strings.Split(t[len(bom):], "\n")
 	for i, line := range lines {
 		inside := untrusted
 		if !inside {
@@ -589,7 +610,15 @@ func InterpolateForCompose(t string, vars map[string]Var, kind string) (Interpol
 		}
 		inSingles := !inside && oneLineSingleQuoted.MatchString(masked) && oneLineSingleQuoted.MatchString(r.Text)
 		inDoubles := !inside && oneLineDoubleQuoted.MatchString(masked) && oneLineDoubleQuoted.MatchString(r.Text)
-		bare := quotedValue.MatchString(masked) || bareLineWhole(line, vars)
+		if open != "" && strings.Contains(r.Text, open) {
+			open = ""
+		}
+		bare := open != "" || quotedValue.MatchString(masked) || bareLineWhole(line, vars)
+		if !inside && !plainlyWhole(r.Text) {
+			if at := quotedValue.FindString(r.Text); at != "" && strings.IndexByte(r.Text[len(at):], at[len(at)-1]) < 0 {
+				open = at[len(at)-1:]
+			}
+		}
 		for _, l := range strings.Split(r.Text, "\n") {
 			if !plainlyWhole(l) {
 				untrusted = true
@@ -597,9 +626,13 @@ func InterpolateForCompose(t string, vars map[string]Var, kind string) (Interpol
 			}
 		}
 		if !single {
-			for _, m := range varRe.FindAllStringSubmatchIndex(line, -1) {
+			read, at := variableReader(), 0
+			refs, lastBrace := varRe.FindAllStringSubmatchIndex(line, -1), strings.LastIndex(masked, "${")
+			for _, m := range refs {
 				name := refName(varRe.FindStringSubmatch(line[m[0]:m[1]]))
-				if v, ok := vars[name]; ok && v.IsSecret && strings.ContainsAny(v.Value, "${}") && insideVariable(masked[:m[0]]) {
+				inside := read(masked[at:m[0]])
+				at = m[0]
+				if v, ok := vars[name]; ok && v.IsSecret && inside > 0 && bentInVariable(v.Value, inside == 1 && m[0] > lastBrace && len(refs) == 1 && strings.HasPrefix(line[m[1]:], "}")) {
 					return Interpolated{}, variableRefusal(name)
 				}
 			}
@@ -633,7 +666,7 @@ func InterpolateForCompose(t string, vars map[string]Var, kind string) (Interpol
 		}
 		lines[i] = r.Text
 	}
-	return Interpolated{Text: strings.Join(lines, "\n"), Used: all.Used, Missing: all.Missing, Secrets: all.Secrets}, nil
+	return Interpolated{Text: bom + strings.Join(lines, "\n"), Used: all.Used, Missing: all.Missing, Secrets: all.Secrets}, nil
 }
 
 // GoQuoted is text as Go's %q prints it, without the quotes (compose names what it could not read so).

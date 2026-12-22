@@ -49,8 +49,9 @@ with a space, which this env file line cannot hold whole: write the line's value
 (KEY="${{ secrets.DB_PASSWORD }}"), with nothing after it
 ```
 
-- **A command written as one line** (`command: serve --key "${{ secrets.KEY }}"`) is split into words by compose. In quotes the value stays one word. Without quotes, a value with spaces becomes several words, and one that also holds a quote or a sign such as `;` is refused.
-- **Inside `${NAME:-…}`**, a value with a `$` or a brace is refused: compose would end its own variable there.
+- **A command written as one line** (`command: serve --key "${{ secrets.KEY }}"`) is split into words by compose, also one a service takes from an `x-` field through an anchor. In quotes the value stays one word. Without quotes, a value with spaces is several words, and may hold the quotes of a command itself (`sh -c "sleep 60"`). One that would lose something there (`a b; c`) is refused: put the reference in double quotes if it is one argument, or give each argument a secret of its own.
+- **A whole list or map** in a secret (`["CMD", "true"]`, `{A: b}`) stays one where the reference is all that a key holds and compose takes a list or a map there: `environment`, `ports`, `volumes`, `command`, a healthcheck's `test`, `labels`, `networks` and the like. Anywhere else, such as a variable's value, it is text.
+- **Inside `${NAME:-…}`**, a value with a brace that has no partner is refused where compose would end its own variable there.
 - **A plain value** (one that is not a secret) is part of the text: it goes in as it is, so it can hold `${NAME}` or a comment of its own.
 - **A swarm app's environment** is read by Docker without quotes or escapes: Vigil writes the value there as it is.
 - **Files Vigil does not write**, such as the compose file in your repository, are never filled in.

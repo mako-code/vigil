@@ -2,10 +2,12 @@ package text
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"sort"
 	"strings"
 	"testing"
+	"time"
 )
 
 type vectors struct {
@@ -137,6 +139,31 @@ func TestInterpolateAsCore(t *testing.T) {
 	for in, want := range v.Text.JoinCommand {
 		if got := JoinCommand(in, false); got != want {
 			t.Errorf("join %q: %q, want %q", in, got, want)
+		}
+	}
+}
+
+// The time a file takes grows with its length, whatever is in it.
+func TestFillIsLinear(t *testing.T) {
+	const n = 60_000
+	const ref = "${{ secrets.S }}"
+	laughs := "x-0: &a0 { command: " + ref + " }\n"
+	for i := range 30 {
+		laughs += fmt.Sprintf("x-%d: &a%d { <<: [*a%d, *a%d] }\n", i+1, i+1, i, i)
+	}
+	for name, text := range map[string]string{
+		"brackets": "x-a: " + strings.Repeat("[", n) + ref + strings.Repeat(", b", n),
+		"maps":     "x-a: " + strings.Repeat("{a: ", n) + ref + strings.Repeat(", b: c", n),
+		"dashes":   "x:\n" + strings.Repeat("- ", n) + ref,
+		"command":  "services:\n  a:\n    command: \"" + strings.Repeat("x"+ref+" ", n) + "\"\n",
+		"laughs":   laughs + "services:\n  a:\n    <<: *a30\n",
+	} {
+		for _, kind := range []string{"compose", "env"} {
+			from := time.Now()
+			_, _ = InterpolateForCompose(text, map[string]Var{"S": {"a'b;c", true}}, kind)
+			if d := time.Since(from); d > 3*time.Second {
+				t.Errorf("%s (%s, %d bytes): %s", name, kind, len(text), d)
+			}
 		}
 	}
 }
