@@ -9,12 +9,16 @@ import assert from 'node:assert/strict';
 import { rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { after, before, beforeEach, test } from 'node:test';
 import { startCore, type Vigil } from './helpers.ts';
 
 const seen: { action: string; params: URLSearchParams }[] = [];
 let hold = false; // RunInstances launches, and its answer never comes
 let refuse = false; // TerminateInstances is refused
+let away = false; // EC2 answers nothing but errors
+let none = false; // RunInstances launched nothing
 let id = '';
 let token = '';
 const ec2 = createServer((req, res) => {
@@ -24,6 +28,11 @@ const ec2 = createServer((req, res) => {
     const params = new URLSearchParams(body);
     const action = params.get('Action') ?? '';
     seen.push({ action, params });
+    if (away) {
+      res.statusCode = 503;
+      if (action === 'RunInstances') token = params.get('ClientToken') ?? '';
+      return res.end('<r/>');
+    }
     if (action === 'RunInstances') {
       token = params.get('ClientToken') ?? '';
       if (hold) return;
@@ -32,7 +41,7 @@ const ec2 = createServer((req, res) => {
     if (action === 'DescribeInstances') {
       const asked =
         params.get('Filter.1.Name') === 'client-token' ? params.get('Filter.1.Value.1') === token : params.get('InstanceId.1') === id;
-      if (!asked) return res.end('<r/>');
+      if (!asked || none) return res.end('<r/>');
       return res.end(
         `<r><instanceId>${id}</instanceId><instanceState><code>16</code><name>running</name></instanceState><privateIpAddress>127.0.0.1</privateIpAddress></r>`,
       );
@@ -74,7 +83,7 @@ after(async () => {
 });
 beforeEach(() => {
   seen.length = 0;
-  hold = refuse = false;
+  hold = refuse = away = none = false;
 });
 async function end(signal: NodeJS.Signals) {
   if (v.proc.exitCode !== null || v.proc.signalCode !== null) return;
@@ -130,3 +139,39 @@ test('one EC2 will not terminate opens the alert', { timeout: 90_000 }, async ()
   assert.equal((await open()).data.instance_id, id);
   assert.match((await open()).body, /eu-west-1/);
 });
+
+/** all that is known of an instance whose launch was never answered */
+const NAME = 'vigil-build-aws-b';
+test(
+  'the alert of an instance nobody knew the id of closes once it is found and terminated, or was never launched',
+  { timeout: 180_000 },
+  async () => {
+    const open = async () =>
+      (await v.read<any[]>('ListAlerts', { query: { type: 'BuildMachineLeftRunning', resolved: false } })).map((a) => a.data.instance_id);
+    const error = async () => (await v.read<any[]>('ListBuildMachines')).find((m) => m.name === 'aws').last_error;
+    for (const launched of [true, false]) {
+      id = 'i-0late';
+      away = true;
+      seen.length = 0;
+      await v.execute('RunBuild', { build: 'b' });
+      await until('the alert', async () => (await open()).includes(NAME), 60_000);
+      assert.equal(await error(), `Termination of ${NAME} failed`);
+      away = false;
+      none = !launched;
+      if (!launched) {
+        // EC2 lists no instance long after the launch
+        const db = new DatabaseSync(join(v.dataDir, 'vigil.db'));
+        await end('SIGTERM');
+        db.prepare("UPDATE kv SET value = json_set(value, '$.at', 0) WHERE key = ?").run(`build_instance:${token}`);
+        db.close();
+        await start();
+      } else {
+        await end('SIGTERM');
+        await start();
+        await until('its end', () => count('TerminateInstances'));
+      }
+      await until('the alert’s end', async () => !(await open()).includes(NAME), 30_000);
+      assert.equal(await error(), undefined);
+    }
+  },
+);

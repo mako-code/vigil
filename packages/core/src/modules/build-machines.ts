@@ -205,6 +205,8 @@ interface KeptInstance {
   at: number;
   /** missing until EC2 has answered the launch */
   id?: string;
+  /** what its alert and its machine's error name it, once one was raised: also when its id is learnt later */
+  said?: string;
 }
 const keptInstance = (token: string) => core.db.kvGet<KeptInstance>(INSTANCE + token);
 const keepInstance = (token: string, k: KeptInstance) => core.db.kvSet(INSTANCE + token, k);
@@ -222,7 +224,8 @@ function forgetInstance(token: string) {
 }
 
 /** BuildMachineLeftRunning (Critical; on the build, one per instance, open until it is terminated or someone closes it) */
-function leftRunning(k: KeptInstance, id: string, e: Error) {
+function leftRunning(token: string, k: KeptInstance, e: Error) {
+  const id = (k.said ??= k.id ?? k.name);
   raiseAlert(
     { type: 'Build', id: k.build },
     'BuildMachineLeftRunning',
@@ -236,6 +239,12 @@ function leftRunning(k: KeptInstance, id: string, e: Error) {
     },
     { key: id },
   );
+  saveInfo(k.machine, { last_error: `Termination of ${id} failed` });
+  try {
+    keepInstance(token, k);
+  } catch (err) {
+    log.error('What the alert of a build machine names was not written down', err);
+  }
 }
 
 /** Terminates an instance no build uses any more. False while EC2 does not list one that may have been launched. */
@@ -268,15 +277,17 @@ async function endLeftInstance(token: string, failed: number): Promise<void> {
     log.error(`Could not terminate ${k.id ?? k.name} (${k.region})`, e);
     tryAgain(token, failed + 1);
     if (failed + 1 !== 3) return;
-    leftRunning(k, k.id ?? k.name, e as Error);
-    saveInfo(k.machine, { last_error: `Termination of ${k.id ?? k.name} failed` });
-    return;
+    return leftRunning(token, k, e as Error);
   }
+  instanceGone(token, k);
+}
+/** It runs no more, or was never launched after all: struck out, and what was said of it with it. */
+function instanceGone(token: string, k: KeptInstance) {
   forgetInstance(token);
-  if (!k.id) return;
-  log.info(`Terminated ${k.id} (${k.region}), which a build on ${k.machine} had left running`);
-  resolveAlert({ type: 'Build', id: k.build }, 'BuildMachineLeftRunning', k.id);
-  if (findBuildMachine(k.machine)?.info.last_error === `Termination of ${k.id} failed`) saveInfo(k.machine, { last_error: undefined });
+  if (k.id) log.info(`Terminated ${k.id} (${k.region}), which a build on ${k.machine} had left running`);
+  if (!k.said) return;
+  resolveAlert({ type: 'Build', id: k.build }, 'BuildMachineLeftRunning', k.said);
+  if (findBuildMachine(k.machine)?.info.last_error === `Termination of ${k.said} failed`) saveInfo(k.machine, { last_error: undefined });
 }
 const lookAt = (token: string, failed: number) =>
   void endLeftInstance(token, failed).catch((e) => log.error('A build machine left running was not looked at', e));
@@ -301,7 +312,7 @@ export async function endInstancesOnStop() {
       tokens.map(async (token) => {
         const k = keptInstance(token);
         // one EC2 may only list later stays written down
-        if (k && (await endInstance(token, k).catch(() => false))) forgetInstance(token);
+        if (k && (await endInstance(token, k).catch(() => false))) instanceGone(token, k);
       }),
     ),
     sleep(4000),
@@ -474,8 +485,7 @@ async function leaseAws(p: Aws, b: Build, ctx: ExecuteContext): Promise<BuildLea
         note('Stop the build machine', `Could not terminate ${id}: ${(e as Error).message}. Terminate it in the EC2 console.`, false),
       );
       tryAgain(token, 3);
-      leftRunning(kept, id, e as Error);
-      saveInfo(p.name, { last_error: `Termination of ${id} failed` });
+      leftRunning(token, { ...kept, id }, e as Error);
     }
   };
   try {
