@@ -147,8 +147,11 @@ export function followRun(id: string, options: FollowOptions): Promise<Result> {
       if (message.t !== 'event') return;
       const event = message.e;
       if (event?.type === 'update_log' && event.id === id) output.event(event);
+      if (event?.type !== 'run' || event.run.id !== id) return;
+      // Vigil 1.1.4 and older send the run whole, and a step that did not stream in no other way
+      if (Array.isArray(event.run.logs)) receive(event.run);
       // the event says that it ended; the run whole is read
-      if (event?.type === 'run' && event.run.id === id && event.run.status === 'Complete') void check();
+      else if (event.run.status === 'Complete') void check();
     });
   });
 }
