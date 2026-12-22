@@ -8,6 +8,7 @@
 import { Button } from '@/etro/ui/button';
 import { LogOutIcon } from '@/etro/ui/icons';
 import { auth } from '../lib/api';
+import { signOut } from '../lib/sign-out';
 import { store, useUser } from '../lib/store';
 import type { AuthInfo } from '../lib/sign-in-info';
 import { t } from '../i18n';
@@ -28,8 +29,7 @@ export function EnrolGate({ info, onDone }: { info: AuthInfo; onDone: () => void
   // what counts as two-step for this person (the security policy's choice; every second step unless it says more)
   const counts = me?.two_step?.counts ?? 'any';
   const out = async () => {
-    await auth.logout().catch(() => {});
-    store.setUser(null);
+    if (await signOut(() => void out())) store.setUser(null);
   };
   return (
     <SignInFrame info={info} wide>
