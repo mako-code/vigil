@@ -92,16 +92,19 @@ test('a Wait step takes milliseconds or 1s, from an input too, says how long, an
     [undefined, '20 ms'],
     [30, '30 ms'],
     ['1s', '1.0 s'],
+    // nothing, or less than none, is no wait
+    ['', '0 ms'],
+    ['-5', '0 ms'],
   ] as const) {
     const u = await nap(given);
     assert.ok(u.success, v.logsOf(u));
-    assert.ok(u.end_ts - u.start_ts >= (given === '1s' ? 1000 : 20));
+    assert.ok(u.end_ts - u.start_ts >= (given === '1s' ? 1000 : said === '0 ms' ? 0 : 20));
     assert.match(v.logsOf(u), new RegExp(`Sleep ${said}[\\s\\S]*Waited ${said}[\\s\\S]*went on`));
   }
-  for (const bad of ['soon', '', '-5', '5 parsecs']) {
+  for (const bad of ['soon', '5 parsecs']) {
     const u = await nap(bad);
     assert.equal(u.success, false, bad);
-    assert.ok(v.logsOf(u).includes(`A wait is milliseconds (1500) or a time such as 30s, 5m or 1h, not ${bad || '""'}`), v.logsOf(u));
+    assert.ok(v.logsOf(u).includes(`A wait is milliseconds (1500) or a time such as 30s, 5m or 1h, not ${bad}`), v.logsOf(u));
     assert.doesNotMatch(v.logsOf(u), /NaN|went on/);
   }
 });
