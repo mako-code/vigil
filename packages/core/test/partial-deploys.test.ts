@@ -96,3 +96,37 @@ test('and with a new commit', { timeout: 240_000 }, async () => {
   assert.equal(rel('git-worker'), 'two');
   assert.notEqual((await v.read('GetApp', { app: id })).info.deployed_commit, first);
 });
+
+test('a roll back puts back what each service ran, never what was saved and not deployed', { timeout: 300_000 }, async () => {
+  const service = (name: string, rel: string, cmd = 'sleep 3600') =>
+    `  ${name}:\n    image: busybox:1.37\n    command: ${cmd}\n    network_mode: none\n    stop_grace_period: 0s\n    labels: { rel: "${rel}" }\n`;
+  const files = (web: string, worker: string, cmd?: string) => ({
+    compose: `services:\n${service('web', web, cmd)}${service('worker', worker)}`,
+  });
+  const BAD = 'sh -c "exit 3"';
+  const id = await app('back', { source: 'vigil', ...files('one', 'one') });
+  // the worker's change is saved, and only web is deployed
+  await v.write('UpdateApp', { app: id, config: files('two', 'saved') });
+  ok(await web(id));
+  assert.deepEqual([rel('back-web'), rel('back-worker')], ['two', 'one']);
+  const since = see('back-worker', '{{.State.StartedAt}}');
+  await v.write('UpdateApp', { app: id, config: files('three', 'saved', BAD) });
+  let u = await web(id);
+  assert.equal(u.success, false);
+  assert.equal(JSON.parse(u.other_data).rolled_back.ok, true, v.logsOf(u));
+  assert.deepEqual([rel('back-web'), rel('back-worker')], ['two', 'one']);
+  assert.equal(see('back-worker', '{{.State.StartedAt}}'), since, 'the other one is not touched');
+  // the whole app: each goes back to its own
+  u = await v.run('DeployApp', { app: id });
+  assert.equal(u.success, false);
+  assert.equal(JSON.parse(u.other_data).rolled_back.ok, true, v.logsOf(u));
+  assert.deepEqual([rel('back-web'), rel('back-worker')], ['two', 'one']);
+  assert.match(v.logsOf(await ifChanged(id)), /The compose files changed/);
+  // by hand, to that same deploy of web alone
+  await v.write('UpdateApp', { app: id, config: files('four', 'four') });
+  ok(await v.run('DeployApp', { app: id }));
+  assert.deepEqual([rel('back-web'), rel('back-worker')], ['four', 'four']);
+  const h = await v.read<any[]>('ListAppDeployHistory', { app: id });
+  ok(await v.run('RollbackApp', { app: id, history_id: h[1].id }));
+  assert.deepEqual([rel('back-web'), rel('back-worker')], ['two', 'one']);
+});

@@ -202,6 +202,7 @@ const PLACES: Record<string, Place[]> = {
     { yaml: `A1: ${R}`, at: env('A1'), want: same },
     { yaml: `A2:   ${K}   # why`, at: env('A2'), want: same },
     { yaml: `A3: '${R}'`, at: env('A3'), want: same },
+    { yaml: `D1: 'it''s \\ "${R}'`, at: env('D1'), want: (v) => `it's \\ "${v}` },
     { yaml: `A4: "${K}"`, at: env('A4'), want: same },
     { yaml: `A5: postgres://u:${R}@db/x`, at: env('A5'), want: (v) => `postgres://u:${v}@db/x` },
     { yaml: `A6: ${R}${K}`, at: env('A6'), want: (v) => v + v },
@@ -214,12 +215,14 @@ const PLACES: Record<string, Place[]> = {
     { yaml: `B4: |-\n  ${R}`, at: env('B4'), want: same, may: true },
     { yaml: `B5: >-\n  one\n  two ${R} three`, at: env('B5'), want: (v) => `one two ${v} three`, may: true },
     { yaml: `B6: "one\n  ${R}\n  two"`, at: env('B6'), want: (v) => `one ${v} two` },
-    { yaml: `B7: 'one\n  ${R}\n  two'`, at: env('B7'), want: (v) => `one ${v} two`, may: true },
+    { yaml: `B7: 'one\n  ${R}\n  two'`, at: env('B7'), want: (v) => `one ${v} two` },
     { yaml: `B8: one\n  two ${R}\n  three`, at: env('B8'), want: (v) => `one two ${v} three`, may: true },
     { yaml: `B9: !!str ${R}`, at: env('B9'), want: same },
     { yaml: `C1: &c1 ${R}\nC2: *c1`, at: env('C2'), want: same },
     { yaml: `"C3": ${R}`, at: env('C3'), want: same },
     { yaml: `C4: "\${NOPE:-${R}}"`, at: env('C4'), want: same, may: true },
+    { yaml: `C8: "\${NOPE:-a\${NOPE:-${R}}b}"`, at: env('C8'), want: (v) => `a${v}b`, may: true },
+    { yaml: `C9: "x\${NOPE:-${R}}\${NOPE:-z}"`, at: env('C9'), want: (v) => `x${v}z`, may: true },
     { yaml: `C5: \${NOPE:-x}${R}`, at: env('C5'), want: (v) => `x${v}` },
     { yaml: `C6: $\${{ secrets.S }}`, at: env('C6'), want: () => '${{ secrets.S }}' },
     { yaml: `# note: ${R}\nC7: after`, at: env('C7'), want: () => 'after', may: true },
@@ -269,9 +272,6 @@ const read = (yaml: string) => {
   // `config` writes a `$` as `$$`, in keys too
   return JSON.parse(out.replaceAll('$$', '$')).services;
 };
-/** a control character, or one older YAML takes for a line's end: single quotes hold none */
-// eslint-disable-next-line no-control-regex
-const ODD = /[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029\ufeff]/;
 const refusal = (f: () => string, v: string, may: boolean | undefined, where: string): string | undefined => {
   try {
     return f();
@@ -293,9 +293,7 @@ test('a secret in a compose file is read back exactly, in every place, or refuse
     const service = (name: string, field: string, places: Place[], sep: string) => {
       const kept = places.filter((p) => {
         const body = `services:\n  ${name}:\n    ${field}:${sep}${indent(p.yaml, 6)}\n    image: x\n`;
-        const ok =
-          refusal(() => interpolateForCompose(body, vars(v), 'compose').text, v, p.may || (ODD.test(v) && /'/.test(p.yaml)), p.yaml) !==
-          undefined;
+        const ok = refusal(() => interpolateForCompose(body, vars(v), 'compose').text, v, p.may, p.yaml) !== undefined;
         if (!ok) refused++;
         return ok;
       });
@@ -343,6 +341,10 @@ const LINES: Place[] = [
   { yaml: `B3="\${NOPE:-${R}}"`, at: env('B3'), want: same, may: true },
   { yaml: `B4=a ${R} b`, at: env('B4'), want: (v) => `a ${v} b`, may: true },
   { yaml: `B5=${R}\r`, at: env('B5'), want: same },
+  { yaml: `2FA_KEY=${R}`, at: env('2FA_KEY'), want: same },
+  { yaml: `KEYS[0]=${R}`, at: env('KEYS[0]'), want: same },
+  { yaml: `Größe=${R}`, at: env('Größe'), want: same },
+  { yaml: `2FA_URL=x-${R}`, at: env('2FA_URL'), want: (v) => `x-${v}`, may: true },
   { yaml: 'B6=after', at: env('B6'), want: () => 'after' },
 ];
 
@@ -354,7 +356,8 @@ test('a secret in an env file is read back exactly, or refused by name with a wa
       if (!ok && !p.yaml.includes('NOPE')) interpolateForCompose(`KEY="${R}"`, vars(v), 'env');
       return ok;
     });
-    const filled = interpolateForCompose(kept.map((p) => p.yaml).join('\n'), vars(v), 'env');
+    // (some editors begin a file with a byte order mark)
+    const filled = interpolateForCompose(`\ufeff${kept.map((p) => p.yaml).join('\n')}`, vars(v), 'env');
     writeFileSync(join(dir, 'secrets.env'), filled.text);
     let svc: any;
     try {
@@ -395,4 +398,130 @@ test('what compose reads right already stays as it was written, and a number sta
   assert.equal(fill(`a: ${R}`, '[1, 2] # c', false), 'a: [1, 2] # c');
   // a name nothing here knows stays, whatever is put around it
   assert.equal(fill(`a: ${R} \${{ secrets['/x/NOPE'] }}`, 'a: b'), "a: 'a: b ${{ secrets['/x/NOPE'] }}'");
+});
+
+const filled = (t: string, v: string) => interpolateForCompose(t, vars(v), 'compose').text;
+const service = (body: string) => `services:\n  a:\n    image: x\n${indent(body, 4)}\n`;
+
+test('a secret that is several words of a command, with the quotes of a command, is them', () => {
+  const words: [string, string[]][] = [
+    ['sh -c "echo hi; ls"', ['sh', '-c', 'echo hi; ls']],
+    ['run --x "a b"', ['run', '--x', 'a b']],
+    ['run a#b #c', ['run', 'a#b', '#c']],
+    ['run `b c` $(d e)', ['run', '`b c`', '$(d e)']],
+    ["run 'it''s' a\\ b", ['run', 'its', 'a b']],
+  ];
+  for (const [v, want] of words) {
+    assert.deepEqual(read(filled(service(`command: ${R}`), v)).a.command, want, v);
+    assert.deepEqual(read(filled(service(`command: "x ${R}" # c`), v)).a.command, ['x', ...want], v);
+  }
+  for (const v of ['a b; c', 'run "a', 'C:\\dir x', 'a (b)', 'a `b', 'a b\\', 'a > b'])
+    assert.throws(
+      () => filled(service(`command: ${R}`), v),
+      /one argument, put .* in double quotes .*several, give each a secret of its own/s,
+      v,
+    );
+});
+
+test('a swarm reads a word that begins with # as compose does', () => {
+  writeFileSync(join(dir, 'stack.yaml'), filled(service(`command: "run ${R} last"`), 'a#b #c'));
+  const out = execFileSync('docker', ['stack', 'config', '-c', 'stack.yaml'], { cwd: dir, encoding: 'utf8' });
+  assert.match(out, /- run\n\s+- a#b\n\s+- '#c'\n\s+- last\n/);
+});
+
+test('a secret that is a whole list or map is one where compose takes it, and text anywhere else', () => {
+  const at: [string, string, (s: any) => unknown, unknown][] = [
+    ['healthcheck:\n  test: @', '["CMD", "true"]', (s) => s.healthcheck.test, ['CMD', 'true']],
+    ['environment: @', '{A: b, "C": "$d # e"}', (s) => s.environment, { A: 'b', C: '$d # e' }],
+    ['environment: @', "['A=it''s, ]']", (s) => s.environment, { A: "it's, ]" }],
+    ['command: @', '["sleep", "3600"]', (s) => s.command, ['sleep', '3600']],
+    ['entrypoint: @', '[a]', (s) => s.entrypoint, ['a']],
+    ['dns: @', '["1.1.1.1"]', (s) => s.dns, ['1.1.1.1']],
+    ['ports: @', '["80:80"]', (s) => s.ports[0].published, '80'],
+    ['ports:\n- @', '{target: 80, published: 81}', (s) => s.ports[0].published, '81'],
+    ['networks:\n  default:\n    aliases: @', '[q]', (s) => s.networks.default.aliases, ['q']],
+    // text: a variable, a label, an item, what is no whole list, and a map where a command stands
+    ['environment:\n  A: @', '[a]', (s) => s.environment.A, '[a]'],
+    ['labels: { b: @ }', '{a: b}', (s) => s.labels.b, '{a: b}'],
+    ['command: [x, @]', '[a]', (s) => s.command, ['x', '[a]']],
+    ['command: @', '[a][b]', (s) => s.command, ['[a][b]']],
+    ['command: @', '{a}', (s) => s.command, ['{a}']],
+    ['command: x@', '[a]', (s) => s.command, ['x[a]']],
+  ];
+  for (const [yaml, v, get, want] of at) assert.deepEqual(get(read(filled(service(yaml.replaceAll('@', R)), v)).a), want, `${yaml} ${v}`);
+  assert.deepEqual(read(filled(`x-e: &e ${R}\n${service('environment: *e')}`, '{A: b}')).a.environment, { A: 'b' });
+});
+
+test('a command a service takes through an anchor is one, wherever it is written', () => {
+  const body = `command: run --pw=${R} last`;
+  const files = [
+    `x-c: &c\n  ${body}\n${service('<<: *c')}`,
+    `x-c: &c { ${body} }\n${service('<<: [*c]')}`,
+    `x-all:\n  one: &c\n    ${body}\n  two: &d\n    <<: *c\n${service('<<:\n  - *d')}`,
+    `x-c: &c run --pw=${R} last\n${service('command: *c')}`,
+    `x-c: &c >\n  run --pw=${R}\n  last\n${service('command: *c')}`,
+    `x-c:\n- &c run --pw=${R} last\n${service('command: *c')}`,
+    `\ufeff${service(body)}`,
+  ];
+  for (const v of ['a;b', "it's", 'back\\s', 'a"b"c', '$x&y'])
+    for (const f of files) assert.deepEqual(read(filled(f, v)).a.command, ['run', `--pw=${v}`, 'last'], `${v}\n${filled(f, v)}`);
+  // variables of these names, taken the same way, are none
+  const env = `x-e: &e\n  command: ${R}\n${service('environment:\n  <<: *e')}`;
+  assert.equal(read(filled(env, 'a;b "c"')).a.environment.command, 'a;b "c"');
+  // both at once have no one spelling, unless the value needs none
+  const both = `x-c: &c ${R}\n${service('command: *c\nenvironment: { A: *c }')}`;
+  assert.throws(() => filled(both, 'a;b'), /\$\{\{ secrets\.S \}\} contains .* through an anchor/s);
+  assert.equal(read(filled(both, 'ab')).a.environment.A, 'ab');
+});
+
+test('inside a variable of compose, and in a text of several lines, a value is refused only where compose misreads it', () => {
+  const a = (t: string, v: string, kind: 'compose' | 'env') => {
+    const text = interpolateForCompose(t, vars(v), kind).text;
+    if (kind === 'compose') return read(text).a.environment.A;
+    writeFileSync(join(dir, 'v.env'), text);
+    return read('services:\n  a:\n    image: x\n    env_file: [v.env]\n').a.environment.A;
+  };
+  for (const v of ['$x', '${y}', '{a}', '{a}{b}', '$', '$$', 'a{b$c}d', '}', '{{a}}', '{}', '{', '${']) {
+    assert.equal(a(service(`environment:\n  A: "p\${NOPE:-${R}}q"`), v, 'compose'), `p${v}q`);
+    assert.equal(a(`A=p\${NOPE:-${R}}q`, v, 'env'), `p${v}q`);
+  }
+  for (const v of ['}{', 'a}b{c'])
+    for (const kind of ['compose', 'env'] as const)
+      assert.throws(
+        () => a(kind === 'env' ? `A=\${NOPE:-${R}}` : service(`environment:\n  A: \${NOPE:-${R}}`), v, kind),
+        /contains a brace/,
+      );
+  for (const v of [' x', 'x ', '#x', '\t#x', 'a #b']) assert.equal(a(`A="{\n k: ${R}\n}"\nB=1`, v, 'env'), `{\n k: ${v}\n}`);
+  assert.throws(() => a(`A="{\n}"\nB=${R}`, ' x', 'env'), /an earlier line of this env file/);
+  assert.equal(a(`A=x${R}`, 'a\t#b', 'env'), 'xa\t#b');
+});
+
+test('the time a file takes grows with its length, whatever is in it', () => {
+  const n = 60_000;
+  const nest = Array.from({ length: 1_500 }, (_, i) => `${' '.repeat(i)}k:`).join('\n');
+  // aliases of aliases, more than anybody can follow
+  const laughs = `x-0: &a0 { command: ${R} }\n${Array.from({ length: 30 }, (_, i) => `x-${i + 1}: &a${i + 1} { <<: [*a${i}, *a${i}] }\n`).join('')}`;
+  const texts: Record<string, string> = {
+    brackets: `x-a: ${'['.repeat(n)}${R}${', b'.repeat(n)}`,
+    maps: `x-a: ${'{a: '.repeat(n)}${R}${', b: c'.repeat(n)}`,
+    items: `x-a: [${`${R}, `.repeat(n)}]`,
+    keys: Array.from({ length: n }, (_, i) => `k${i}: ${R}`).join('\n'),
+    nested: `${nest} ${R}`,
+    dashes: `x:\n${'- '.repeat(n)}${R}`,
+    command: service(`command: "${`x${R} `.repeat(n)}"`),
+    laughs: laughs + service('<<: *a30'),
+    marks: Array.from({ length: 0x1ff0 }, (_, i) => String.fromCharCode(0xe000 + i)).join('') + ` ${R}`.repeat(n),
+    lines: `${R}\n`.repeat(n),
+  };
+  for (const [name, t] of Object.entries(texts))
+    for (const kind of ['compose', 'env'] as const) {
+      const from = performance.now();
+      try {
+        interpolateForCompose(t, vars("a'b;c"), kind);
+      } catch {
+        // refused is as good
+      }
+      const ms = performance.now() - from;
+      assert.ok(ms < 1_500, `${name} (${kind}, ${t.length} characters): ${Math.round(ms)} ms`);
+    }
 });

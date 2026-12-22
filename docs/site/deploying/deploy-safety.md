@@ -54,6 +54,8 @@ With **Roll back when it fails** (`rollback_on_failure`) on, a deploy that fails
 - **An app** deploys its last good release again: the files, images and environment of the last deploy that passed. Each service runs exactly the image it ran then, also when its tag (`latest`, say) has moved since.
 - **A swarm** service rolls back by itself (`failure_action: rollback`).
 
+Each service goes back to what it ran. After a deploy (or an auto update) of some services only, the others go back to their own last deploy, never to changes you saved and have not deployed.
+
 The run stays failed (what you asked for did not happen) and says it rolled back. An [AppDeployFailed alert](/observability/alerts#alert-types) opens until the next good deploy.
 
 It is on by default.

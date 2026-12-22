@@ -227,36 +227,103 @@ test(
   },
 );
 
-test('a newer tag that cannot be pulled is not left in what the app names', { timeout: 120_000 }, async () => {
-  const I = `${tags.host}/rbi/gone`;
-  tags.repos['rbi/gone'] = ['1.0.0'];
-  image(`${I}:1.0.0`);
-  const id = await app('gone', { pull: false, follow_tags: '*=1.x', compose: `services:\n${service('web', `${I}:1.0.0`)}` });
-  ok(await v.run('DeployApp', { app: id }));
-  tags.repos['rbi/gone']!.push('1.1.0');
+test('a newer tag that cannot be pulled or started is tried once, and the next is taken', { timeout: 240_000 }, async () => {
+  const at = (repo: string) => `${tags.host}/rbi/${repo}`;
+  const all: [string, string][] = [];
+  for (const repo of ['gone', 'nostart']) {
+    tags.repos[`rbi/${repo}`] = ['1.0.0'];
+    image(`${at(repo)}:1.0.0`);
+    const id = await app(repo, { pull: false, follow_tags: '*=1.x', compose: `services:\n${service('web', `${at(repo)}:1.0.0`)}` });
+    ok(await v.run('DeployApp', { app: id }));
+    all.push([id, repo]);
+  }
+  const c = `${P}src-nostart`;
+  docker('create', '--name', c, 'busybox:1.37', 'true');
+  docker('commit', '--change', 'ENTRYPOINT ["/not-there"]', c, `${at('nostart')}:1.1.0`);
+  docker('rm', c);
+  images.add(docker('image', 'inspect', '-f', '{{.Id}}', `${at('nostart')}:1.1.0`));
+  for (const [, repo] of all) tags.repos[`rbi/${repo}`]!.push('1.1.0');
   await sleep(1_100);
-  const [u] = await autoUpdate(id);
-  assert.equal(u.success, false);
-  assert.match((await get(id)).config.compose, /gone:1\.0\.0/);
+  for (const [id, repo] of all) {
+    const [u] = await autoUpdate(id);
+    const last = u ?? (await deploys(id))[0];
+    assert.equal(last.success, false, repo);
+    assert.ok((await get(id)).config.compose.includes(`${repo}:1.0.0`), 'it is not left in what the app names');
+    assert.equal((await get(id)).info.rolled_back_from.web, '1.1.0');
+  }
+  for (const [id] of all) {
+    await sleep(1_100);
+    assert.deepEqual(await autoUpdate(id), [], 'not tried again');
+  }
+  for (const [, repo] of all) {
+    image(`${at(repo)}:1.2.0`);
+    tags.repos[`rbi/${repo}`]!.push('1.2.0');
+  }
+  await sleep(1_100);
+  await autoUpdate(all[0]![0]);
+  for (const [id, repo] of all) {
+    ok((await deploys(id))[0]);
+    assert.ok((await get(id)).config.compose.includes(`${repo}:1.2.0`));
+  }
 });
 
-test('a version typed in and rolled back by hand is not brought by an update of another service', { timeout: 240_000 }, async () => {
-  const [web, db] = [`${REG}/rbi/w6`, `${REG}/rbi/d6:latest`];
-  const w1 = pushed(`${web}:1`);
-  const w2 = pushed(`${web}:2`);
-  pushed(db);
-  const files = (n: number) => `services:\n${service('web', `${web}:${n}`)}${service('db', db)}`;
-  const id = await app('typed', { auto_update_scope: 'all', compose: files(1) });
-  ok(await v.run('DeployApp', { app: id }));
-  await v.write('UpdateApp', { app: id, config: { compose: files(2) } });
-  ok(await v.run('DeployApp', { app: id }));
-  assert.equal(runs('typed-web-1'), `running ${w2}`);
-  await rollBack(id);
-  const next = pushed(db);
-  ok((await autoUpdate(id))[0]);
-  assert.equal(runs('typed-db-1'), `running ${next}`);
-  assert.equal(runs('typed-web-1'), `running ${w1}`);
-});
+test(
+  'an image typed in and rolled back by hand is not brought by an update of another service, however it is written',
+  {
+    timeout: 400_000,
+  },
+  async () => {
+    const [web, other, db] = [`${REG}/rbi/w6`, `${REG}/rbi/o6`, `${REG}/rbi/d6:latest`];
+    const w1 = pushed(`${web}:1`);
+    const w2 = pushed(`${web}:2`);
+    docker('tag', `${web}:2`, `${web}:latest`);
+    docker('push', '-q', `${web}:latest`);
+    docker('tag', `${web}:2`, `${other}:1`);
+    docker('push', '-q', `${other}:1`);
+    pushed(db);
+    const digest = (id: string) =>
+      docker('image', 'inspect', '-f', '{{json .RepoDigests}}', id).match(/rbi\/w6@(sha256:[0-9a-f]{64})/)![1]!;
+    const [d1, d2] = [digest(w1), digest(w2)];
+    const ways: Record<string, [string, string, string?, string?]> = {
+      typed: [`${web}:1`, `${web}:2`],
+      digest: [`${web}@${d1}`, `${web}@${d2}`],
+      both: [`${web}:1@${d1}`, `${web}:2@${d2}`],
+      default: [`${web}:\${T:-1}`, `${web}:\${T:-2}`],
+      whole: ['${WEB_IMAGE}', '${WEB_IMAGE}', `WEB_IMAGE=${web}:1`, `WEB_IMAGE=${web}:2`],
+      untagged: [`${web}:1`, web],
+      renamed: [`${web}:1`, `${other}:1`],
+      // what the wrapper sets nobody can tell from here
+      wrapped: ['${WEB_IMAGE:-x}', '${WEB_IMAGE:-y}', `WEB_IMAGE=${web}:1`, `WEB_IMAGE=${web}:2`],
+    };
+    const ids: Record<string, string> = {};
+    for (const [name, [one, two, env1 = '', env2 = '']] of Object.entries(ways)) {
+      const files = (image: string, environment: string) => ({
+        compose: `services:\n${service('web', image)}${service('db', db)}`,
+        environment,
+      });
+      const id = (ids[name] = await app(name, {
+        auto_update_scope: 'all',
+        ...(name === 'wrapped' ? { command_wrapper: 'env X=1 ${{ command }}' } : {}),
+        ...files(one, env1),
+      }));
+      ok(await v.run('DeployApp', { app: id }));
+      await v.write('UpdateApp', { app: id, config: files(two, env2) });
+      ok(await v.run('DeployApp', { app: id }));
+      assert.equal(runs(`${name}-web-1`), `running ${w2}`, name);
+      await rollBack(id);
+      assert.equal(runs(`${name}-web-1`), `running ${w1}`, name);
+      // as 1.1 answers it: one for a service
+      assert.equal((await get(id)).info.rolled_back_from.web, d2, name);
+    }
+    const next = pushed(db);
+    await autoUpdate(ids.typed!);
+    for (const [name, id] of Object.entries(ids)) {
+      ok((await Promise.all((await deploys(id)).slice(0, 1).map((x) => v.waitUpdate(x.id))))[0]);
+      assert.equal(runs(`${name}-db-1`), `running ${next}`, name);
+      assert.equal(runs(`${name}-web-1`), `running ${w1}`, name);
+    }
+  },
+);
 
 test('an extra argument written with its value in one entry, as the settings page offers it', { timeout: 240_000 }, async () => {
   const at = `${REG}/rbi/w8:latest`;

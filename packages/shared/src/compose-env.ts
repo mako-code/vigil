@@ -104,7 +104,7 @@ function* statements(text: string): Generator<Statement | { bad: string }> {
 
 const VARIABLE = /\$(?:(\$)|([A-Za-z_][A-Za-z0-9_]*)|\{([A-Za-z_][A-Za-z0-9_]*))/g;
 /** `$NAME`, `${NAME}`, `${NAME:-default}` and the like filled in; undefined when it names one nobody gave (or does not read). */
-function expand(text: string, known: ReadonlyMap<string, string>): string | undefined {
+export function expandComposeText(text: string, known: ReadonlyMap<string, string>): string | undefined {
   let out = '';
   let from = 0;
   VARIABLE.lastIndex = 0;
@@ -128,7 +128,7 @@ function expand(text: string, known: ReadonlyMap<string, string>): string | unde
       if (rest && !op) return undefined;
       const v = known.get(m[3]!);
       const given = v !== undefined && !(op[0] === ':' && v === '');
-      const word = expand(rest.slice(op.length), known);
+      const word = expandComposeText(rest.slice(op.length), known);
       if (op.endsWith('+')) {
         // whether it is set decides here: one nobody gave may be set where the tool ran
         if (v === undefined || word === undefined) return undefined;
@@ -164,7 +164,7 @@ export function readComposeEnv(texts: string[], known: ReadonlyMap<string, strin
         unread.add(s.bad);
         continue;
       }
-      const v = s.text === undefined ? undefined : !s.expands || hasSecretRef(s.text) ? s.text : expand(s.text, all);
+      const v = s.text === undefined ? undefined : !s.expands || hasSecretRef(s.text) ? s.text : expandComposeText(s.text, all);
       if (v === undefined) {
         unread.add(s.key);
         values.delete(s.key);

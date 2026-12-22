@@ -185,6 +185,11 @@ func Args(s Spec) ([]string, error) {
 	return args, nil
 }
 
+// wraps is whether the person's wrapper goes around this compose command.
+func wraps(s Spec, command string) bool {
+	return strings.Contains(s.Wrapper, "[[COMPOSE_COMMAND]]") && (len(s.WrapperInclude) == 0 || contains(s.WrapperInclude, command))
+}
+
 // Run runs one compose subcommand in the app's dir, through its wrapper when the subcommand is included.
 func Run(s Spec, sub []string, stage string, c Ctx, env map[string]string, extra []string) proc.Log {
 	own, err := Args(s)
@@ -192,7 +197,7 @@ func Run(s Spec, sub []string, stage string, c Ctx, env map[string]string, extra
 		return proc.Note(stage, err.Error(), false)
 	}
 	args := append(append(own, sub...), extra...)
-	wrapped := strings.Contains(s.Wrapper, "[[COMPOSE_COMMAND]]") && (len(s.WrapperInclude) == 0 || contains(s.WrapperInclude, first(sub)))
+	wrapped := wraps(s, first(sub))
 	o := proc.Options{Stage: stage, Cwd: s.Dir, Env: env, Emit: c.Emit, Ctx: c.Ctx, Redact: s.Redact}
 	if wrapped {
 		line := proc.ArgvString("docker", args)

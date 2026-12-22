@@ -14,10 +14,8 @@ type yamlScalar struct {
 	style      string
 	// key: a mapping's key; value: what a key maps to (an item of a list is not); flow: inside […] or {…}
 	key, value, flow bool
-	// command: a service's command written as one string, which compose splits into words itself
-	command bool
-	// text: the value of a variable or a label, always text, where a swarm refuses a bare `true`
-	text bool
+	// at is the key it stands at (for a key: the one around it)
+	at *yamlPlace
 	// folded: a `>` block; indented: a block that says how far it is indented (`|2`)
 	folded, indented bool
 }
@@ -26,13 +24,6 @@ var (
 	blockHeader = regexp.MustCompile(`^[|>][-+0-9]*(?:[ \t]*|[ \t]+#[^\n]*)\r?$`)
 	blockDigit  = regexp.MustCompile(`[1-9]`)
 )
-
-// isCommand is `services.<name>.command` (or `entrypoint`), and the command of a hook of the service.
-func isCommand(path []string) bool {
-	n := len(path)
-	return n >= 3 && path[0] == "services" && (path[n-1] == "command" || path[n-1] == "entrypoint") &&
-		(n == 3 || path[2] == "post_start" || path[2] == "pre_stop")
-}
 
 func yamlScalars(t string) []yamlScalar {
 	var out []yamlScalar
@@ -65,18 +56,37 @@ func yamlScalars(t string) []yamlScalar {
 		return 0, 0, false
 	}
 	i, line, depth := 0, 0, 0
+	// (a byte order mark is no part of the first key)
+	if strings.HasPrefix(t, "\ufeff") {
+		i, line = len("\ufeff"), len("\ufeff")
+	}
 	// the column of the key or the dash whose value comes next; of the tag or anchor before the scalar that comes next
 	parent, props := -1, -1
 	value := false
-	// the keys above this place and the column of each; and the key each open flow collection is at ("" in a list)
-	var keys, flows []string
-	var columns []int
-	push := func(x yamlScalar) {
-		x.flow = depth > 0
-		if path := append(append([]string{}, keys...), flows...); x.value {
-			x.command = isCommand(path)
-			x.text = len(path) > 1 && (path[len(path)-2] == "environment" || path[len(path)-2] == "labels")
+	// the keys and list items above this place, each with its column; and for each open flow collection its own place and
+	// the one it is at. Never copied for a scalar: the time this takes grows with the text, however deep it is
+	type level struct {
+		column int
+		at     *yamlPlace
+		item   bool
+	}
+	var keys []level
+	var flows []struct{ self, at *yamlPlace }
+	root := &yamlPlace{}
+	here := func() *yamlPlace {
+		switch {
+		case depth > 0:
+			return flows[depth-1].at
+		case len(keys) > 0:
+			return keys[len(keys)-1].at
 		}
+		return root
+	}
+	anchors := map[string]*yamlPlace{}
+	// an anchor on this line whose node has not come yet
+	anchor, anchorLine := "", -1
+	push := func(x yamlScalar) {
+		x.flow, x.at = depth > 0, here()
 		out = append(out, x)
 	}
 	for i < n {
@@ -104,11 +114,17 @@ func yamlScalars(t string) []yamlScalar {
 				i += 3
 			}
 			parent = -1
-			keys, columns = nil, nil
+			keys = nil
 			continue
 		}
 		if depth == 0 && (c == '-' || c == '?') && gap(i+1) {
 			parent = i - line
+			if c == '-' {
+				for n := len(keys); n > 0 && (keys[n-1].column > parent || (keys[n-1].item && keys[n-1].column == parent)); n-- {
+					keys = keys[:n-1]
+				}
+				keys = append(keys, level{parent, &yamlPlace{up: here()}, true})
+			}
 			value = false
 			i++
 			continue
@@ -120,13 +136,15 @@ func yamlScalars(t string) []yamlScalar {
 			continue
 		}
 		if (depth > 0 && isFlow(i)) || c == '[' || c == '{' {
+			self := here()
+			props = -1
 			switch c {
 			case '[', '{':
-				flows = append(flows, "")
+				flows = append(flows, struct{ self, at *yamlPlace }{self, &yamlPlace{up: self}})
 			case ']', '}':
 				flows = flows[:len(flows)-1]
 			default:
-				flows[len(flows)-1] = ""
+				flows[depth-1].at = &yamlPlace{up: flows[depth-1].self}
 			}
 			depth = len(flows)
 			value = false
@@ -139,6 +157,23 @@ func yamlScalars(t string) []yamlScalar {
 				i++
 			}
 			push(yamlScalar{start: start, end: i, style: "other", value: value})
+			switch name := t[start+1 : i]; c {
+			case '&':
+				anchors[name] = here()
+				anchor, anchorLine = name, line
+			case '*':
+				use := here()
+				// what is merged stands where the "<<" does, one of a list of them too
+				if use.name == "" && use.up != nil && use.up.name == "<<" {
+					use = use.up
+				}
+				if use.name == "<<" {
+					use = use.up
+				}
+				if node := anchors[name]; node != nil && node != use {
+					node.uses = append(node.uses, use)
+				}
+			}
 			if props < 0 {
 				props = start - line
 			}
@@ -170,7 +205,7 @@ func yamlScalars(t string) []yamlScalar {
 			i, line, props = end, end, -1
 			continue
 		}
-		style, from := "plain", line
+		style, from, several := "plain", line, false
 		if c == '"' || c == '\'' {
 			style = "single"
 			if c == '"' {
@@ -187,6 +222,7 @@ func yamlScalars(t string) []yamlScalar {
 					}
 				}
 			}
+			several = strings.IndexByte(t[start:min(i, n)], '\n') >= 0
 			if i >= n {
 				style = "other"
 			}
@@ -206,6 +242,7 @@ func yamlScalars(t string) []yamlScalar {
 						break
 					}
 					i = k - 1
+					several = true
 				}
 			}
 			for i > start+1 && gap(i-1) {
@@ -213,7 +250,9 @@ func yamlScalars(t string) []yamlScalar {
 			}
 		}
 		end := i
-		line = strings.LastIndexByte(t[:end], '\n') + 1
+		if several {
+			line = start + strings.LastIndexByte(t[start:end], '\n') + 1
+		}
 		k := end
 		for k < n && (t[k] == ' ' || t[k] == '\t') {
 			k++
@@ -226,17 +265,21 @@ func yamlScalars(t string) []yamlScalar {
 			if style != "plain" {
 				name = t[start+1 : end-1]
 			}
+			// (an anchor before a key is the key's own)
+			if props >= 0 && anchorLine == from {
+				delete(anchors, anchor)
+			}
 			if depth > 0 {
-				flows[depth-1] = name
+				flows[depth-1].at = &yamlPlace{up: flows[depth-1].self, name: name}
 			} else {
 				parent = start - from
 				if props >= 0 {
 					parent = props
 				}
-				for len(columns) > 0 && columns[len(columns)-1] >= parent {
-					keys, columns = keys[:len(keys)-1], columns[:len(columns)-1]
+				for len(keys) > 0 && keys[len(keys)-1].column >= parent {
+					keys = keys[:len(keys)-1]
 				}
-				keys, columns = append(keys, name), append(columns, parent)
+				keys = append(keys, level{parent, &yamlPlace{up: here(), name: name}, false})
 			}
 		}
 		props = -1
@@ -254,19 +297,22 @@ type slot struct {
 // slotted is a text with its plain values filled in, and one character that is nowhere else in it for each other
 // reference.
 func slotted(t string, vars map[string]Var) (string, []slot, string) {
-	free := func(r rune) bool {
-		if strings.ContainsRune(t, r) {
-			return false
-		}
-		for _, v := range vars {
-			if strings.ContainsRune(v.Value, r) {
-				return false
+	taken := map[rune]bool{}
+	take := func(s string) {
+		for _, r := range s {
+			if r >= 0xe000 {
+				taken[r] = true
 			}
 		}
-		return true
+	}
+	take(t)
+	for _, m := range varRe.FindAllStringSubmatch(t, -1) {
+		if v, ok := vars[refName(m)]; ok && !v.IsSecret {
+			take(v.Value)
+		}
 	}
 	mark := rune(0xe000)
-	for !free(mark) {
+	for taken[mark] {
 		mark++
 	}
 	var slots []slot
@@ -330,54 +376,138 @@ func plainYaml(v string, flow, value bool) bool {
 	return !yamlUnprintable.MatchString(v) && !colonOrComment(v, true) && !lastIsSpace(v) && !(flow && strings.ContainsAny(v, flowBad))
 }
 
-// insideVariable is whether a text ends inside a `${…}` of compose's own (`${NAME:-` and no `}` yet).
-func insideVariable(before string) bool {
-	open := 0
-	for i := 0; i < len(before); i++ {
-		if before[i] == '$' && i+1 < len(before) && (before[i+1] == '$' || before[i+1] == '{') {
-			i++
-			if before[i] == '{' {
-				open++
+// variableReader reads a text piece by piece, and says how many `${…}` of compose's own it is inside of then (`${NAME:-`
+// and no `}` yet).
+func variableReader() func(piece string) int {
+	open, dollar := 0, false
+	return func(piece string) int {
+		for i := 0; i < len(piece); i++ {
+			c := piece[i]
+			if dollar && (c == '$' || c == '{') {
+				if c == '{' {
+					open++
+				}
+				dollar = false
+				continue
 			}
-		} else if open > 0 && before[i] == '}' {
+			dollar = c == '$'
+			if open > 0 && c == '}' {
+				open--
+			}
+		}
+		return open
+	}
+}
+
+var bracePair = regexp.MustCompile(`\{[^{}]+\}`)
+
+// bentInVariable is whether compose reads a value inside a `${…}` of its own as another one: it counts the braces there,
+// and takes `$$` for a `$`. last: the `}` that ends the `${…}` comes right after it and no other braces do; there a `}`
+// too many is misread only with something else behind it.
+func bentInVariable(v string, last bool) bool {
+	if !last {
+		return strings.ContainsAny(bracePair.ReplaceAllString(v, ""), "{}")
+	}
+	open := 0
+	for i := 0; i < len(v); i++ {
+		switch {
+		case v[i] == '}':
 			open--
+		case open < 0:
+			return true
+		case v[i] == '{':
+			open++
 		}
 	}
-	return open > 0
+	return false
 }
 
 func variableRefusal(name string) error {
-	return &ComposeFillError{"The secret " + SecretRef(name) + " contains a $ or a brace, and stands inside a ${…} of compose's own, which would end or change there: write the reference outside the ${…}"}
+	return &ComposeFillError{"The secret " + SecretRef(name) + " contains a brace, and stands inside a ${…} of compose's own, which would end or change there: write the reference outside the ${…}"}
 }
 
-// commandWord is a secret inside a command written as one string, which compose splits into words as a shell would,
-// escaped for that; false for one outside quotes that holds both a space and what the split reads (as text.ts commandWord).
-func commandWord(v, before string) (string, bool) {
+// quoteReader reads a command piece by piece as a shell's words, and says which quote it is inside of then (0 for none).
+func quoteReader() func(piece string) byte {
 	var quote byte
-	for i := 0; i < len(before); i++ {
-		c := before[i]
+	escaped := false
+	return func(piece string) byte {
+		for i := 0; i < len(piece); i++ {
+			c := piece[i]
+			switch {
+			case escaped:
+				escaped = false
+			case c == '\\' && quote != '\'':
+				escaped = true
+			case quote != 0 && c == quote:
+				quote = 0
+			case quote == 0 && (c == '"' || c == '\''):
+				quote = c
+			}
+		}
+		return quote
+	}
+}
+
+// wholeWords is a text of several words as compose splits it without losing any of it, or false: its quotes close, no
+// sign ends the command, and a backslash outside quotes stands before something it is there for. A word that begins with
+// a `#` is written `\#`: a swarm takes the rest for a comment.
+func wholeWords(v string) (string, bool) {
+	var quote byte
+	var out strings.Builder
+	from := 0
+	for i := 0; i < len(v); i++ {
+		c := v[i]
 		switch {
 		case c == '\\' && quote != '\'':
 			i++
-		case quote != 0 && c == quote:
-			quote = 0
-		case quote == 0 && (c == '"' || c == '\''):
+			if i == len(v) {
+				return "", false
+			}
+			next, _ := utf8.DecodeRuneInString(v[i:])
+			if quote == 0 && !isJSSpaceRune(next) && !strings.ContainsRune("\"'\\;&|<>()`$#", next) {
+				return "", false
+			}
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
 			quote = c
+		case c == '`' || (c == '$' && i+1 < len(v) && v[i+1] == '('):
+			inner, close := i+1, byte('`')
+			if c == '$' {
+				inner, close = i+2, ')'
+			}
+			end := strings.IndexByte(v[inner:], close)
+			if end < 0 || strings.ContainsAny(v[inner:inner+end], "\"'\\`$()") {
+				return "", false
+			}
+			i = inner + end
+		case c == '#' && (i == 0 || v[i-1] == ' ' || v[i-1] == '\t'):
+			out.WriteString(v[from:i] + `\`)
+			from = i
+		case strings.IndexByte(";&|<>()", c) >= 0:
+			return "", false
 		}
 	}
+	return out.String() + v[from:], quote == 0
+}
+
+// commandWord is a secret inside a command written as one string, which compose splits into words as a shell would,
+// escaped for the quote it stands in; false for one outside quotes that is several words and would not come out whole
+// (as text.ts commandWord).
+func commandWord(v string, quote byte) (string, bool) {
 	switch {
 	case quote == '\'':
 		return strings.ReplaceAll(v, "'", `'\''`), true
 	case quote == '"':
 		return strings.NewReplacer(`"`, `\"`, `\`, `\\`).Replace(v), true
-	case !strings.ContainsAny(v, commandSigns):
-		return v, true
-	case strings.ContainsFunc(v, isEnvSpace):
-		return "", false
+	case strings.ContainsAny(v, " \t"):
+		return wholeWords(v)
 	}
 	var b strings.Builder
-	for _, r := range v {
-		if strings.ContainsRune(commandSigns, r) {
+	for i, r := range v {
+		if strings.ContainsRune(commandSigns, r) || (i == 0 && r == '#') {
 			b.WriteByte('\\')
 		}
 		b.WriteRune(r)
@@ -385,7 +515,7 @@ func commandWord(v, before string) (string, bool) {
 	return b.String(), true
 }
 
-const commandSigns = "\"'\\;&|<>()`#"
+const commandSigns = "\"'\\;&|<>()`"
 
 // fillYaml is a compose file with its references filled in so that YAML, and compose after it, read each secret's value
 // exactly (as text.ts fillYaml).
@@ -399,7 +529,7 @@ func fillYaml(t string, vars map[string]Var) (Interpolated, error) {
 	done := 0
 	between := func(end int) {
 		if end > done {
-			pieces = append(pieces, yamlScalar{start: done, end: end, style: "other"})
+			pieces = append(pieces, yamlScalar{start: done, end: end, style: "other", at: &yamlPlace{}})
 		}
 	}
 	for _, x := range yamlScalars(text) {
@@ -408,6 +538,7 @@ func fillYaml(t string, vars map[string]Var) (Interpolated, error) {
 		done = x.end
 	}
 	between(len(text))
+	roles := composeRoles()
 	var out strings.Builder
 	for _, x := range pieces {
 		body := text[x.start:x.end]
@@ -415,14 +546,22 @@ func fillYaml(t string, vars map[string]Var) (Interpolated, error) {
 		slots := all[:len(parts)-1]
 		all = all[len(parts)-1:]
 		known := false
-		for i, v := range slots {
+		for _, v := range slots {
 			known = known || v.known
-			if v.known && x.style != "comment" && !x.key && strings.ContainsAny(v.value, "${}") && insideVariable(strings.Join(parts[:i+1], "x")) {
-				return Interpolated{}, variableRefusal(v.name)
+		}
+		var role composeRole
+		if known && !x.key && x.style != "comment" && x.style != "other" {
+			role = roles(x.at)
+		}
+		if x.style == "plain" && len(slots) == 1 && parts[0] == "" && parts[1] == "" && known && !yamlUnprintable.MatchString(slots[0].value) {
+			// a whole list or map where compose takes one, as if it were written there
+			if list, mapping := flowCollection(slots[0].value); (list && role.list) || (mapping && role.mapping) {
+				out.WriteString(ComposeEscape(slots[0].value))
+				continue
 			}
 		}
-		if x.command {
-			before := ""
+		if role.command {
+			read := quoteReader()
 			for i, v := range slots {
 				own := parts[i]
 				// without the quote YAML opens the scalar with
@@ -435,19 +574,40 @@ func fillYaml(t string, vars map[string]Var) (Interpolated, error) {
 				case "single":
 					own = strings.ReplaceAll(own, "''", "'")
 				}
-				if i > 0 {
-					before += "x"
-				}
-				before += own
+				quote := read(own)
+				read("x")
 				if !v.known {
 					continue
 				}
-				word, ok := commandWord(v.value, before)
+				word, ok := commandWord(v.value, quote)
 				if !ok {
 					ref := SecretRef(v.name)
-					return Interpolated{}, &ComposeFillError{"The secret " + ref + " contains a space and a quote, a backslash or a sign such as ; or &, which compose reads itself in a command written as one line: put the reference in double quotes there (\"" + ref + "\"), or write the command as a list"}
+					return Interpolated{}, &ComposeFillError{"The secret " + ref + " contains a space and a quote, a backslash or a sign such as ; or &, which compose reads itself in a command written as one line. If it is one argument, put the reference in double quotes there (\"" + ref + "\"). If it is several, give each a secret of its own, or store the command as a plain value"}
+				}
+				if word != v.value && role.other {
+					return Interpolated{}, &ComposeFillError{"The secret " + SecretRef(v.name) + " contains a quote, a backslash or a sign such as ; or &, and stands in a text that is used through an anchor both as a command written as one line and as something else, which read it differently: write the reference in each place of its own, or write the command as a list"}
 				}
 				slots[i].value = word
+			}
+		}
+		if known && x.style != "comment" && !x.key {
+			read, lastBrace, braces := variableReader(), -1, 0
+			for i, p := range parts {
+				if strings.Contains(p, "${") {
+					lastBrace = i
+				}
+			}
+			for _, v := range slots {
+				if strings.ContainsAny(v.value, "{}") {
+					braces++
+				}
+			}
+			for i, v := range slots {
+				inside := read(parts[i])
+				read("x")
+				if v.known && inside > 0 && bentInVariable(v.value, inside == 1 && i >= lastBrace && braces == 1 && strings.HasPrefix(parts[i+1], "}")) {
+					return Interpolated{}, variableRefusal(v.name)
+				}
 			}
 		}
 		asIs := func(s string) string { return s }
@@ -488,24 +648,30 @@ func fillYaml(t string, vars map[string]Var) (Interpolated, error) {
 		}
 		several := strings.Contains(body, "\n")
 		quoted := func(v string) string { return strings.ReplaceAll(v, "'", "''") }
+		inDouble := func(v string) string {
+			v = GoQuoted(dollar(v))
+			// a line's end in a value of several lines takes the spaces before and after it along
+			if several && strings.HasPrefix(v, " ") {
+				v = `\x20` + v[1:]
+			}
+			if several && strings.HasSuffix(v, " ") {
+				v = v[:len(v)-1] + `\x20`
+			}
+			return v
+		}
 		switch {
 		case !known:
 			out.WriteString(fill(asIs, asIs))
 		case x.style == "double":
-			out.WriteString(fill(func(v string) string {
-				v = GoQuoted(dollar(v))
-				// a line's end in a value of several lines takes the spaces before and after it along
-				if several && strings.HasPrefix(v, " ") {
-					v = `\x20` + v[1:]
-				}
-				if several && strings.HasSuffix(v, " ") {
-					v = v[:len(v)-1] + `\x20`
-				}
-				return v
-			}, asIs))
+			out.WriteString(fill(inDouble, asIs))
 		case x.style == "single":
-			if name := bad(func(v string, i int) bool { return yamlUnprintable.MatchString(v) || cutAtEdge(v, i) }); name != "" {
-				return refuse(name, "a value in single quotes")
+			if bad(func(v string, i int) bool { return yamlUnprintable.MatchString(v) || cutAtEdge(v, i) }) != "" {
+				// what single quotes cannot hold, double ones do
+				parts[0], parts[len(parts)-1] = parts[0][1:], strings.TrimSuffix(parts[len(parts)-1], "'")
+				out.WriteString(`"` + fill(inDouble, func(t string) string {
+					return strings.NewReplacer(`"`, `\"`, `\`, `\\`).Replace(strings.ReplaceAll(t, "''", "'"))
+				}) + `"`)
+				continue
 			}
 			out.WriteString(fill(func(v string) string { return quoted(dollar(v)) }, asIs))
 		case x.style == "block":
@@ -523,7 +689,7 @@ func fillYaml(t string, vars map[string]Var) (Interpolated, error) {
 		case x.style == "plain" && !several:
 			as := fill(dollar, asIs)
 			switch {
-			case plainYaml(as, x.flow, x.value && !(x.text && (as == "true" || as == "false"))):
+			case plainYaml(as, x.flow, x.value && !((as == "true" || as == "false") && x.at.up != nil && (x.at.up.name == "environment" || x.at.up.name == "labels"))):
 				out.WriteString(as)
 			case yamlUnprintable.MatchString(as):
 				out.WriteString(`"` + fill(func(v string) string { return GoQuoted(dollar(v)) }, GoQuoted) + `"`)

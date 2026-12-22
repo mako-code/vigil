@@ -91,7 +91,7 @@ import {
   type ApiContext,
   type ExecuteContext,
 } from '../api.ts';
-import { agent, isConnected } from '../agents.ts';
+import { agent, dockerOff, isConnected } from '../agents.ts';
 import { core } from '../core.ts';
 import { json, newId } from '../db.ts';
 import { containersOn, refreshContainers, onContainersChanged, onPoll } from '../monitor.ts';
@@ -125,7 +125,7 @@ import {
   type TokenTo,
 } from '../secrets.ts';
 import { forgetUses, recordUses } from '../secret-store.ts';
-import { eachBounded, followTag, namedTag, planAppTag, releaseNotesOf } from './image-follow.ts';
+import { eachBounded, followTag, namedImage, planAppTag, releaseNotesOf } from './image-follow.ts';
 import { recordWrite } from '../updates.ts';
 import { sanitize } from './resources-api.ts';
 import { redactDeep, registryForImage, searchRedacted } from '../secrets.ts';
@@ -241,35 +241,42 @@ function copyOf(s: App, info: AppInfo): AppLeftCopy {
  */
 function claimProject(s: App, project: string) {
   const now = getResource('App', s.id);
-  if (placeOf(now.config) === placeOf(s.config)) {
-    if (!now.info.deployed_project_name) updateInfo('App', s.id, { deployed_project_name: project });
-    return;
-  }
+  const same = sameEngine(now.config, s.config);
+  if (same !== false && !now.info.deployed_project_name) updateInfo('App', s.id, { deployed_project_name: project });
+  if (same) return;
   const rest = (now.info.left_on ?? []).filter((x) => placeOf(x) !== placeOf(s.config));
   updateInfo('App', s.id, { left_on: [...rest, copyOf(s, { deployed_project_name: project, deployed_dir: appBase(s) })] });
 }
-/** An app saved with another server or swarm: what it has on the last one stays there, and is no longer what it runs. */
+/**
+ * An app saved with another server or swarm: what it has on the last one stays there, and is no longer what it runs.
+ * Another record of the same machine is no move: it goes on with its project and its folder. Where nobody knows, it does
+ * too, and what may be left is kept in mind (leftCopies).
+ */
 function noteMove(s: App, prev: App) {
   if (placeOf(s.config) === placeOf(prev.config)) return;
   const info = getResource('App', s.id).info;
   const left = (info.left_on ?? []).filter((x) => placeOf(x) !== placeOf(s.config));
   const copy = placeOf(prev.config) ? copyOf(prev, info) : {};
-  if (copy.project || copy.dir) left.push(copy);
+  if ((copy.project || copy.dir) && sameEngine(s.config, prev.config) !== true) left.push(copy);
   swarmApps.delete(s.id);
   updateInfo('App', s.id, { ...infoAt({ ...prev, info }, s.config), left_on: left.length ? left : undefined });
 }
 /** The server work on a copy goes to: its own, or its swarm's manager now. */
 const copyServer = (copy: AppLeftCopy) => (copy.swarm_id ? (swarmManagerId(copy.swarm_id) ?? copy.server_id) : copy.server_id);
-/** The copies a moved app left that may still run: where, and how many containers (undefined: the server does not say). */
+/**
+ * The copies a moved app left that may still run: where, how many containers and how many of them run (undefined: the
+ * server does not say). Never one that may be what the app runs now: its project, on what may be the same machine.
+ */
 function leftCopies(s: App) {
   return (s.info.left_on ?? []).flatMap((copy) => {
     const place = copy.swarm_id ? findResource('Swarm', copy.swarm_id) : findResource('Server', copy.server_id ?? '');
     if (!copy.project || !place) return [];
+    if (copy.project === projectName(s) && sameEngine(s.config, copy) !== false) return [];
     const server = copyServer(copy);
     const mine = (c: ContainerListItem) =>
       copy.swarm_id ? c.labels?.['com.docker.stack.namespace'] === copy.project : c.project === copy.project;
-    const containers = server && isConnected(server) ? containersOn(server).filter(mine).length : undefined;
-    return [{ copy, place, containers }];
+    const there = server && isConnected(server) ? containersOn(server).filter(mine) : undefined;
+    return [{ copy, place, containers: there?.length, running: there?.filter((c) => c.state === 'running').length }];
   });
 }
 /** Take the containers (or the stack) of a copy down, by its project alone. */
@@ -289,11 +296,50 @@ function worksIn(o: App, folder: string): boolean {
 /** Where an app's containers are: the swarm its stack is on, or its server. */
 const placeOf = (c: { server_id?: string; swarm_id?: string }) =>
   c.swarm_id ? `swarm:${c.swarm_id}` : c.server_id ? `server:${c.server_id}` : '';
+/** The Docker engine (of a swarm: the cluster) a place is, as its servers last said. */
+function engineOf(c: { server_id?: string; swarm_id?: string }): string | undefined {
+  if (!c.swarm_id) return c.server_id ? findResource('Server', c.server_id)?.info.engine_id : undefined;
+  const servers = findResource('Swarm', c.swarm_id)?.config.server_ids ?? [];
+  return servers.map((id) => findResource('Server', id)?.info.cluster_id).find(Boolean);
+}
+/** Whether two places are one: another record of the same machine, or of the same swarm. Undefined: nobody knows. */
+function sameEngine(a: { server_id?: string; swarm_id?: string }, b: { server_id?: string; swarm_id?: string }): boolean | undefined {
+  if (placeOf(a) === placeOf(b)) return true;
+  // (a stack is not a project's containers, on one machine or not)
+  if (!placeOf(a) || !placeOf(b) || !!a.swarm_id !== !!b.swarm_id) return false;
+  const [x, y] = [engineOf(a), engineOf(b)];
+  return x && y ? x === y : undefined;
+}
+/** the connections whose engine was asked, and when one that did not answer was */
+const engineAsked = new WeakMap<object, number>();
+/** Keep which engine a server's Docker is, asked once a connection: a new record of the same machine is told by it. */
+async function noteEngine(server: Resource<'Server'>) {
+  if (!isConnected(server.id) || dockerOff(server.id)) return;
+  const peer = agent(server.id);
+  if (Date.now() - (engineAsked.get(peer) ?? 0) < 60_000) return;
+  engineAsked.set(peer, Date.now());
+  const l = await peer.call(
+    'command.run',
+    {
+      cwd: '',
+      command: "docker info --format '{{.ID}} {{with .Swarm}}{{with .Cluster}}{{.ID}}{{end}}{{end}}'",
+      shell_mode: true,
+      stage: 'Engine',
+    },
+    { timeout: 20_000 },
+  );
+  const [, engine_id, cluster_id] = /^([\w:-]+) ([\w-]*)\s*$/.exec(l.stdout) ?? [];
+  if (!l.success || !engine_id) return;
+  engineAsked.set(peer, Infinity);
+  const { info } = getResource('Server', server.id);
+  if (info.engine_id !== engine_id || (info.cluster_id ?? '') !== cluster_id)
+    updateInfo('Server', server.id, { engine_id, cluster_id: cluster_id || undefined });
+}
 /** What an app has on the place a config names: nothing on a new one, or the copy it left there. */
 function infoAt(s: App, config: App['config']): Pick<AppInfo, 'deployed_project_name' | 'deployed_dir'> {
-  if (placeOf(config) === placeOf(s.config))
+  const there = s.info.left_on?.find((x) => sameEngine(x, config));
+  if (!there && sameEngine(config, s.config) !== false)
     return { deployed_project_name: s.info.deployed_project_name, deployed_dir: s.info.deployed_dir };
-  const there = s.info.left_on?.find((x) => placeOf(x) === placeOf(config));
   return { deployed_project_name: there?.project, deployed_dir: there?.dir };
 }
 
@@ -727,8 +773,9 @@ defineResourceType('App', {
       missing_files: info.missing_files ?? [],
       last_deployed_at: info.last_deployed_at,
       changed: !!info.latest_commit && !!info.deployed_commit && info.latest_commit !== info.deployed_commit,
-      // where it may still run from before it was moved, and its containers there (none given: the server does not say)
-      left_on: leftCopies(s).map((x) => ({ type: x.place.type, id: x.place.id, containers: x.containers })),
+      // where it may still run from before it was moved, its containers there and how many run (none given: the server
+      // does not say)
+      left_on: leftCopies(s).map((x) => ({ type: x.place.type, id: x.place.id, containers: x.containers, running: x.running })),
       // the names it was deployed with whose value is another now (the amber "secrets changed since deploy")
       secrets_changed: changedSecrets(s),
       update_held: info.update_held,
@@ -736,7 +783,11 @@ defineResourceType('App', {
   },
   // newer tags found under rules or files saved over since are dropped (the next check finds its own)
   updated: async (s, prev) => {
-    noteMove(s, prev);
+    if (placeOf(s.config) !== placeOf(prev.config)) {
+      const servers = [s, prev].flatMap((x) => findResource('Server', appServerId(x) ?? '') ?? []);
+      await Promise.all(servers.map((x) => noteEngine(x).catch(() => {})));
+      noteMove(getResource('App', s.id), prev);
+    }
     if (tagRuleOf(s) !== tagRuleOf(prev) && (s.info.tag_updates ?? []).length) {
       const digest = s.info.digest_services ?? [];
       updateInfo('App', s.id, { tag_updates: [], services_with_update: digest, update_available: digest.length > 0 });
@@ -1132,7 +1183,7 @@ async function ranImages(s: App, declared: AppServiceNames[] = []): Promise<Reco
   const digests = new Map<string, Promise<string[]>>();
   for (const c of containersOf(s)) {
     if (!c.service || !c.image_id || out[c.service] || c.labels?.['com.docker.compose.oneoff'] === 'True') continue;
-    const image = names.get(c.service) || c.image.split('@')[0]!;
+    const image = names.get(c.service) || c.image;
     let of = digests.get(c.image_id);
     if (!of)
       digests.set(
@@ -1173,26 +1224,47 @@ function pinsOf(d: AppHistory): NonNullable<AppDeploySpec['images']> {
 /**
  * What each service was rolled back from: an auto update brings none of it again, neither the image (its digest) nor the
  * tag or the build's version. Kept until someone's own deploy of the service: what that brings was asked for.
+ * `rolled_back_from` names one a service, as 1.1 always did; `held_back` has them all while it holds that one too (an
+ * older Core on the same data writes only the first).
  */
-const rolledBack = (info: AppInfo, service: string): string[] =>
-  // (1.1.4 kept one, not a list)
-  [info.rolled_back_from?.[service] ?? []].flat();
+function rolledBack(info: AppInfo, service: string): string[] {
+  const one = info.rolled_back_from?.[service];
+  if (!one) return [];
+  const all = info.held_back?.[service] ?? [];
+  return all.includes(one) ? all : [one];
+}
 /** at most this many are kept of a service */
-const KEEP_ROLLED_BACK = 20;
+const KEEP_ROLLED_BACK = 30;
+type RolledBackFrom = Pick<AppInfo, 'rolled_back_from' | 'held_back'>;
 function noteRolledBack(id: string, from: Record<string, string[]>, back: Record<string, string[]> = {}) {
   const info = getResource('App', id).info;
-  const next: Record<string, string[]> = {};
+  const next: Required<RolledBackFrom> = { rolled_back_from: {}, held_back: {} };
   for (const name of new Set([...Object.keys(info.rolled_back_from ?? {}), ...Object.keys(from)])) {
-    const all = new Set([...rolledBack(info, name), ...(from[name] ?? [])]);
+    // (one it was rolled back from before is the newest again)
+    const all = new Set([...rolledBack(info, name).filter((x) => !from[name]?.includes(x)), ...(from[name] ?? [])]);
     // what was chosen to run again is not held back
     for (const x of back[name] ?? []) all.delete(x);
-    if (all.size) next[name] = [...all].slice(-KEEP_ROLLED_BACK);
+    const list = [...all].slice(-KEEP_ROLLED_BACK);
+    if (!list.length) continue;
+    next.held_back[name] = list;
+    const last = (from[name] ?? [info.rolled_back_from![name]!]).filter((x) => list.includes(x));
+    next.rolled_back_from[name] = last.find((x) => x.startsWith('sha256:')) ?? last.at(-1) ?? list.at(-1)!;
   }
-  updateInfo('App', id, { rolled_back_from: Object.keys(next).length ? next : undefined });
+  const any = Object.keys(next.held_back).length > 0;
+  updateInfo('App', id, any ? next : { rolled_back_from: undefined, held_back: undefined });
 }
-const tagIn = (image: string | undefined) => (image ? splitImageRef(image)?.tag : undefined);
-/** An image as it is known by: its digest and its tag. */
-const knownBy = (image: string | undefined, digest: string | undefined) => [digest, tagIn(image)].filter((x): x is string => !!x);
+/** An image as it is known by: its digests, and itself with its tag (`ghcr.io/acme/web:1.4`, `latest` where none is written). */
+function knownBy(image: string | undefined, digest?: string): string[] {
+  // (the engine names a container's image by its id once the tag is another's)
+  const ref = image && !/^(sha256:)?[0-9a-f]{12,64}$/.test(image) ? splitImageRef(image) : null;
+  return [
+    ...new Set([
+      ...(digest ? [digest] : []),
+      ...(ref?.digest ? [ref.digest] : []),
+      ...(ref && (ref.tag || !ref.digest) ? [`${ref.domain}/${ref.repository}:${ref.tag || 'latest'}`] : []),
+    ]),
+  ];
+}
 
 /**
  * The services a deploy of some others would bring back to the image they were rolled back from: they are not deployed,
@@ -1273,6 +1345,8 @@ async function deploy(
       pins: NonNullable<AppDeploySpec['images']>;
       image?: string;
       digest?: string;
+      /** only the services named, not what they depend on */
+      alone?: boolean;
     };
     /** the vulnerability policy reaches this run: what was scanned, and the rest scanned as it turns up */
     gate?: Gate;
@@ -1313,7 +1387,7 @@ async function deploy(
     ...composeSpec(s, ip, services, held, { env: 'deploy' }),
     pull: s.config.pull,
     compose_build: s.config.compose_build,
-    down_first: s.config.recreate === 'always',
+    down_first: s.config.recreate === 'always' && !extra.rollback?.alone,
     swarm: !!s.config.swarm_id,
     // up exiting 0 is not yet a deploy that works: the agent watches the services and asks the health URL
     verify: verifySpec(s.config, ip, s.config.untracked_services),
@@ -1326,6 +1400,7 @@ async function deploy(
   const written = writtenHere(s) ? composeText(s) : '';
   // a config file changed under a bind mount: compose sees no change in the service, so it is recreated
   if (extra.forceRecreate && !spec.swarm) spec.extra_args = [...(spec.extra_args ?? []), '--force-recreate'];
+  if (extra.rollback?.alone) spec.extra_args = [...(spec.extra_args ?? []), '--no-deps'];
   const git = gitOf(s, held);
   sayWithheld(ctx, held, s);
   if (!extra.rollback)
@@ -1585,7 +1660,10 @@ async function deploy(
       // what runs now is what someone asked for: an update may move it again
       ...(extra.rollback || ctx.parent === AUTO_UPDATE
         ? {}
-        : { rolled_back_from: dropped(getResource('App', s.id).info.rolled_back_from, services) }),
+        : {
+            rolled_back_from: dropped(getResource('App', s.id).info.rolled_back_from, services),
+            held_back: dropped(getResource('App', s.id).info.held_back, services),
+          }),
     });
     await refreshContainers(server.id);
     // a swarm app's services are read again at the next poll
@@ -1639,15 +1717,22 @@ async function deploy(
   // a swarm app's services are read again at the next poll
   if (s.config.swarm_id) await refreshSwarmApp(getResource('App', s.id)).catch(() => {});
   // moved from another server: two of it run now
+  const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
   if (ok && !extra.rollback)
-    for (const x of leftCopies(getResource('App', s.id)))
-      if (x.containers !== 0)
-        ctx.update.push(
-          noteLog(
-            'Old copy',
-            `${s.name} still runs on ${x.place.name} too${x.containers ? ` (${x.containers} container${x.containers === 1 ? '' : 's'})` : ''}, from before it was moved. Take it down there on the app's Overview, or with DestroyApp and left_on: ${x.place.name}.`,
-          ),
-        );
+    for (const { place, containers: n, running } of leftCopies(getResource('App', s.id)).filter((x) => x.containers !== 0)) {
+      const what =
+        n === undefined
+          ? `may still run on ${place.name} too`
+          : running
+            ? `still runs on ${place.name} too (${many(n, 'container')})`
+            : `left ${many(n, 'stopped container')} on ${place.name}`;
+      ctx.update.push(
+        noteLog(
+          'Old copy',
+          `${s.name} ${what}, from before it was moved. Take it down there on the app's Overview, or with DestroyApp and left_on: ${place.name}.`,
+        ),
+      );
+    }
   if (!ok && verifyFailed(r.logs)) await afterFailedVerify(s, ctx, r.logs, !!extra.noAutoRollback, services, extra.undo);
   return { commit_hash: r.hash, ...(held_up ? { held: true } : {}) };
 }
@@ -1741,9 +1826,22 @@ async function afterFailedVerify(
   }
   const d = json<AppHistory>(h.data, { files: [], environment: '' });
   const to = `the deploy of ${new Date(h.ts).toISOString().slice(0, 16).replace('T', ' ')} UTC${d.ref || d.commit ? ` (${refLine(d.ref, d.commit)})` : ''}`;
+  // some services were deployed after others of theirs: only those are put back (recreating every container took the
+  // others down too)
+  const releases = releasesAt(s, h, s.config.recreate === 'always' ? undefined : services);
+  if (!releases.length) {
+    say(`Nothing to roll back to: no earlier deploy of ${services!.join(', ')} succeeded.`);
+    return;
+  }
+  // one behind a compose profile is put back by its name beside the others: `up` starts it no other way
+  for (const x of releases.filter((y) => !y.services)) {
+    const all = (x.d.services ?? []).map((y) => y.service_name);
+    const behind = d.part ? [] : (services ?? []).filter((y) => x.d.ran?.[y] && !all.includes(y));
+    if (behind.length) x.services = [...all, ...behind];
+  }
   // an earlier saver's files go back only on their author's authority, never on today's runner's
   const now = getResource('App', s.id);
-  const refused = rollbackRefused(now, d, rollbackWhere(now), ctx.user);
+  const refused = releases.map((x) => rollbackRefused(now, x.d, rollbackWhere(now), ctx.user)).find(Boolean);
   if (refused) {
     say(`Not rolled back to ${to}: ${refused}.`, false);
     noteOnUpdate(ctx.update, { rolled_back: { history_id: h.id, to, ok: false, by: 'core' } satisfies RolledBack });
@@ -1754,10 +1852,7 @@ async function afterFailedVerify(
   try {
     // (before the roll back: what it runs is then what the app names)
     await undo?.();
-    // one behind a compose profile is put back by its name beside the others: `up` starts it no other way
-    const all = (d.services ?? []).map((x) => x.service_name);
-    const behind = (services ?? []).filter((x) => d.ran?.[x] && !all.includes(x));
-    await rollbackTo(getResource('App', s.id), d, ctx, { nested: true, services: behind.length ? [...all, ...behind] : undefined });
+    await rollbackTo(getResource('App', s.id), d, releases, ctx, { nested: true });
   } catch (e) {
     say(`The roll back did not run: ${(e as Error).message}`, false);
   }
@@ -1776,42 +1871,101 @@ async function afterFailedVerify(
   else say(`The roll back to ${to} failed too.`, false);
 }
 
-/** Deploy the files, environment and commit (or tag) a history entry kept. */
-async function rollbackTo(s: App, d: AppHistory, ctx: ExecuteContext, o: { nested?: boolean; gate?: Gate; services?: string[] } = {}) {
-  const pins = pinsOf(d);
+/** A release as it is put back: a deploy kept in the history, and the services it is put back for (none: every one). */
+interface Release {
+  d: AppHistory;
+  services?: string[];
+}
+/**
+ * What an app ran after a deploy in its history, in the order it is put back. A deploy of some services (`part`) says
+ * nothing of the others, whose files it kept beside theirs were saved and not deployed: the last whole deploy before it is
+ * put back first, each service on the image it had in the end, then what was deployed of some services since. `only`: for
+ * these services alone, the others being as that deploy left them.
+ */
+function releasesAt(s: App, at: { ts: number; data: string }, only?: string[]): Release[] {
+  const d = json<AppHistory>(at.data, { files: [], environment: '' });
+  if (!d.part) return [{ d }];
+  const rows = core.db.all<{ data: string }>(
+    "SELECT data FROM deploy_history WHERE target_type = 'App' AND target_id = ? AND ts <= ? ORDER BY ts DESC",
+    s.id,
+    at.ts,
+  );
+  const out: Release[] = [];
+  const seen = new Set<string>();
+  for (const x of rows) {
+    const e = json<AppHistory>(x.data, { files: [], environment: '' });
+    const mine = (e.part ?? only)?.filter((y) => !seen.has(y) && (!only || only.includes(y)));
+    if (!e.part && mine) {
+      const there = mine.filter((y) => e.ran?.[y] || e.services?.some((z) => z.service_name === y));
+      if (there.length) out.unshift({ d: e, services: there });
+      break;
+    }
+    if (!mine) {
+      const since = Object.fromEntries(Object.entries(d.ran ?? {}).filter(([k]) => seen.has(k)));
+      out.unshift({ d: { ...e, ran: { ...e.ran, ...since } } });
+      break;
+    }
+    for (const y of mine) seen.add(y);
+    if (mine.length) out.unshift({ d: e, services: mine });
+  }
+  return out;
+}
+
+/** Deploy the files, environment and commit (or tag) of what an app ran after an earlier deploy of it (`end`: its entry). */
+async function rollbackTo(s: App, end: AppHistory, releases: Release[], ctx: ExecuteContext, o: { nested?: boolean; gate?: Gate } = {}) {
   // what it leaves: an auto update must not bring it again a few minutes later
   const left: Record<string, string[]> = {};
+  const pins = pinsOf(end);
   if (s.config.source === 'image' && s.config.service.build_id) {
     // after a failed Verify, the version that failed; by hand, the one that runs
     const from = o.nested ? versionString(imageOfApp(s)?.version ?? { major: 0, minor: 0, patch: 0 }) : s.info.deployed_version;
-    if (from && from !== d.version) left[s.config.service.name] = [from];
+    if (from && from !== end.version) left[s.config.service.name] = [from];
   } else
     // after a failed Verify the containers say what they were started from; later the name may be another image's
     for (const [name, x] of Object.entries(await ranImages(s, o.nested ? [] : s.info.deployed_services))) {
       const to = pins[name];
       if (x.digest ? to?.image?.endsWith(x.digest) : !!x.id && x.id === to?.id) continue;
-      const tag = tagIn(x.image);
-      left[name] = [...(x.digest ? [x.digest] : []), ...(tag && to?.was && tag !== tagIn(to.was) ? [tag] : [])];
+      const [from, was] = [splitImageRef(x.image), splitImageRef(to?.was ?? '')];
+      const same = from?.domain === was?.domain && from?.repository === was?.repository;
+      left[name] = [
+        ...knownBy(x.image, x.digest).filter((y) => !to || !knownBy(to.was).includes(y)),
+        // the tag alone too, as following newer tags of that image finds it
+        ...(from?.tag && same && from.tag !== was?.tag ? [from.tag] : []),
+      ];
     }
-  const back = Object.fromEntries(Object.entries(pins).map(([name, x]) => [name, knownBy(x.was, x.image?.split('@')[1])]));
-  if (d.version) back[s.config.service.name] = [d.version];
+  const back = Object.fromEntries(
+    Object.entries(pins).map(([name, x]) => {
+      const tag = splitImageRef(x.was ?? '')?.tag;
+      return [name, [...knownBy(x.was, x.image?.split('@')[1]), ...(tag ? [tag] : [])]];
+    }),
+  );
+  if (end.version) back[s.config.service.name] = [end.version];
   noteRolledBack(s.id, left, back);
-  return deploy(asItWas(s, d), ctx, o.services, {
-    rollback: {
-      files: d.files,
-      environment: d.environment,
-      commit: d.commit,
-      author: { author_id: d.author_id, author: d.author },
-      images: d.images,
-      version: d.version,
-      pins,
-      image: d.image,
-      digest: d.digest,
-    },
-    gate: o.gate,
-    ref: d.ref,
-    noAutoRollback: o.nested,
-  });
+  let r: Awaited<ReturnType<typeof deploy>>;
+  for (const { d, services } of releases) {
+    // (put back in parts: these containers, not what they depend on)
+    const alone = releases.length > 1 || !!end.part ? !!services : false;
+    const mark = ctx.update.mark();
+    r = await deploy(asItWas(s, d), ctx, services, {
+      rollback: {
+        files: d.files,
+        environment: d.environment,
+        commit: d.commit,
+        author: { author_id: d.author_id, author: d.author },
+        images: d.images,
+        version: d.version,
+        pins: alone ? Object.fromEntries(Object.entries(pinsOf(d)).filter(([k]) => services!.includes(k))) : pinsOf(d),
+        image: d.image,
+        digest: d.digest,
+        alone,
+      },
+      gate: o.gate,
+      ref: d.ref,
+      noAutoRollback: o.nested || releases.length > 1,
+    });
+    if (r?.held || !ctx.update.update.logs.slice(mark).every((l) => l.success)) break;
+  }
+  return r;
 }
 /** An app with the files, environment and (an image app) image login of an earlier deploy of it. */
 function asItWas(s: App, d: AppHistory): App {
@@ -2770,7 +2924,12 @@ export function registerApps() {
         // (one that runs, though Verify or a command after it failed and nothing was rolled back, is what the app names)
         const logs = ctx.update.update.logs;
         const up = logs.some((l) => l.success && reachedProject([l]));
-        if (untag && !r?.held && !up && (!r || logs.some((l) => !l.success))) await untag();
+        if (untag && !r?.held && !up && (!r || logs.some((l) => !l.success))) {
+          await untag();
+          // tried once: the next one is taken
+          const tried = (next.info.tag_updates ?? []).filter((t) => follow.includes(t.service));
+          noteRolledBack(s.id, Object.fromEntries(tried.map((t) => [t.service, [...knownBy(withTag(t.image, t.to) ?? undefined), t.to]])));
+        }
       }
       // held up after all, by an image only known once its files were there: it keeps what it named
       if (r?.held) for (const f of undo) await f();
@@ -2870,15 +3029,16 @@ export function registerApps() {
     'RollbackApp',
     async (p: { app: string; history_id: string }, ctx) => {
       const s = appParam(p);
-      const h = core.db.get<{ data: string }>(
-        "SELECT data FROM deploy_history WHERE id = ? AND target_type = 'App' AND target_id = ?",
+      const h = core.db.get<{ ts: number; data: string }>(
+        "SELECT ts, data FROM deploy_history WHERE id = ? AND target_type = 'App' AND target_id = ?",
         p.history_id,
         s.id,
       );
       if (!h) throw new HttpError(404, { code: 'err.apps.noSuchDeployInTheHistory' });
       const d = json<AppHistory>(h.data, { files: [], environment: '' });
       // the files are their author's, not the operator's nor today's runner's
-      const refused = rollbackRefused(s, d, rollbackWhere(s), ctx.user);
+      const releases = releasesAt(s, h);
+      const refused = releases.map((x) => rollbackRefused(s, x.d, rollbackWhere(s), ctx.user)).find(Boolean);
       if (refused) throw new HttpError(403, { code: 'err.apps.notRolledBackRefused', params: { refused } });
       ctx.update.push({
         stage: 'Rollback',
@@ -2900,7 +3060,7 @@ export function registerApps() {
           : {}),
       });
       if (gate === false) return;
-      return rollbackTo(s, d, ctx, { gate });
+      return rollbackTo(s, d, releases, ctx, { gate });
     },
     { target: (p) => ({ type: 'App', id: appParam(p).id }) },
   );
@@ -3269,6 +3429,8 @@ export function registerApps() {
       bus.emit({ type: 'resource', target: { type: 'App', id: s.id }, state, info: undefined });
     }
   });
+  // which engine it is (nothing waits for it): not known from one that does not answer, and asked again
+  onPoll((server) => void noteEngine(server).catch(() => {}));
   // swarm apps: their services and tasks from the manager the monitor just polled (tasks on other nodes, replicas)
   onPoll(async (server) => {
     for (const s of allResources('App').filter((x) => x.config.swarm_id && x.info.deployed_project_name)) {
@@ -3316,15 +3478,23 @@ export async function pollAppsForUpdates() {
     const seen = now.update_seen ?? {};
     // each service waits from when its own newer image was first seen, and the one it was rolled back from is not
     // brought again: the next one after it is
-    const files = writtenHere(s) ? [{ path: composeFiles(s)[0]!, contents: composeText(s) }] : (now.repo_files ?? []);
+    const compose = new Set(composeFiles(s));
+    const files = writtenHere(s)
+      ? [{ path: composeFiles(s)[0]!, contents: composeText(s) }]
+      : (now.repo_files ?? []).filter((f) => compose.has(f.path));
     const newTag = (x: string) => !!now.tag_updates?.some((t) => t.service === x && t.apply && seen[x]?.what === t.to);
-    // the newer image is one it was rolled back from, or its files still name the tag it was rolled back from
-    const back = (x: string) => {
+    // whether deploying it as its files are would bring what it was rolled back from: the image they name, or a newer one
+    // under the same tag. What cannot be told from here may be it
+    const bad = (x: string) => {
       const from = rolledBack(now, x);
       if (!from.length) return false;
-      if (seen[x]?.what && from.includes(seen[x].what)) return true;
-      const names = newTag(x) ? undefined : namedTag(files, s.config.environment, x);
-      return !!names && from.includes(names);
+      if (seen[x]?.what?.startsWith('sha256:') && from.includes(seen[x].what)) return true;
+      const image = namedImage(files, s.config, x, (t) => interpolatorFor(s).text(t));
+      return !image || knownBy(image).some((y) => from.includes(y));
+    };
+    const back = (x: string) => {
+      const from = rolledBack(now, x);
+      return !!from.length && ((!!seen[x]?.what && from.includes(seen[x].what)) || (!newTag(x) && bad(x)));
     };
     const open = services.filter((x) => !skip.includes(x) && !back(x));
     const due = open.filter((x) => Date.now() - (seen[x]?.at ?? Date.now()) >= wait);
@@ -3350,7 +3520,7 @@ export async function pollAppsForUpdates() {
       .filter(
         (x) =>
           skip.includes(x) ||
-          (!moving.includes(x) && (back(x) || (rolledBack(now, x).length && (now.check_errors?.[x] || now.tag_errors?.[x])))),
+          (!moving.includes(x) && (back(x) || bad(x) || (rolledBack(now, x).length && (now.check_errors?.[x] || now.tag_errors?.[x])))),
       );
     const every = (now.deployed_services ?? []).map((x) => x.service_name).filter((x) => !leave.includes(x));
     const targets = s.config.auto_update_scope !== 'all' ? moving : leave.length && every.length ? every : undefined;
