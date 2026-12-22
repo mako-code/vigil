@@ -14,12 +14,11 @@ import {
   listApiKeys,
   updateStored,
   hashPassword,
-  verifyPassword,
-  getUserRow,
   revokeAllSessions,
   sessionIdOf,
 } from '../users.ts';
-import { hasReauthSecret, requireRecentSignIn } from '../auth-extra.ts';
+import { provePasswordChange } from '../auth-extra.ts';
+import { isLdapUser } from '../ldap.ts';
 import { requirePasswordSignIn } from '../sign-in.ts';
 import { keyExpiry, keyName, keyNetworks, newKeyScope, newRevealPaths } from './key-params.ts';
 import type { KeyParams } from './key-params.ts';
@@ -118,28 +117,15 @@ export function registerAccount() {
     });
     return { ok: true };
   });
-  write('UpdateUserPassword', async (p: { current?: string; password: string }, ctx) => {
+  write('UpdateUserPassword', async (p: { current?: string; code?: string; assertion?: unknown; password: string }, ctx) => {
     requirePasswordSignIn();
-    const row = getUserRow(ctx.user.id);
     if (core.config.locked_logins.includes(ctx.user.username))
       throw new HttpError(403, { code: 'err.authRoutes.thisAccountSCredentialsAreLocked' });
     const me = { type: 'User', id: ctx.user.id, name: ctx.user.username };
-    // a first password for an account with no password and no code is a new way in: only just after a
-    // sign-in, never by a session alone, and never by an API key (which is no session)
-    if (!row?.password_hash && !hasReauthSecret(ctx.user)) {
-      try {
-        requireRecentSignIn(ctx.user, ctx.credential?.startsWith('key:') ? undefined : sessionIdOf(ctx.credential));
-      } catch (e) {
-        audit({ action: 'auth.password.changed', outcome: 'denied', actor: ctx.user, target: me, reason: e });
-        throw e;
-      }
-    }
-    if (row?.password_hash && !(await verifyPassword(p.current ?? '', row.password_hash))) {
-      const e = new HttpError(403, { code: 'err.authRoutes.theCurrentPasswordIsNotRight' });
-      audit({ action: 'auth.password.changed', outcome: 'failure', actor: ctx.user, target: me, reason: e });
-      throw e;
-    }
+    if (isLdapUser(ctx.user)) throw new HttpError(400, { code: 'err.authRoutes.yourPasswordIsYourDirectoryAccount' });
     checkNewPassword(p.password, { username: ctx.user.username });
+    // an API key is no session: it proves nothing by having signed in just now
+    await provePasswordChange(ctx.user, p, { session: ctx.credential?.startsWith('key:') ? undefined : sessionIdOf(ctx.credential) });
     core.db.run('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', await hashPassword(p.password), Date.now(), ctx.user.id);
     updateStored(ctx.user.id, (d) => (d.linked_logins.Local = { id: ctx.user.username, linked_at: Date.now() }));
     passwordChosen(ctx.user.id);

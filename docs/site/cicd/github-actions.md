@@ -163,7 +163,7 @@ If `api` is a [protected app](/security/approvals), the deploy makes an approval
 | `wait` | `true` | wait for the result and fail the job when the deploy fails; `false` only starts it |
 | `timeout` | `30m` | how long to wait (`90s`, `10m`, `1h`); the deploy carries on in Vigil after it, and the step fails with status `timeout` |
 | `environment` | the app's name | the GitHub environment the Deployment is for |
-| `environment-url` | the target's first link in Vigil | the app's address on the Deployment |
+| `environment-url` | the app's first link in Vigil | the app's address on the Deployment |
 | `auth` | `api-key` | how to sign in: `oidc` ([the job's own identity](#sign-in-with-the-job-s-identity), no stored secret; the job needs `permissions: id-token: write`) or `api-key` |
 | `api-key`, `api-secret` | | with `auth: api-key`: a Vigil API key and its secret, from secrets |
 | `rule` | | with `auth: oidc`: the CI trust rule to sign in under, when more than one matches the job |

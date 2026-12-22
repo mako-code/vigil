@@ -725,13 +725,14 @@ func (a *Agent) baseHandlers() rpc.Handlers {
 
 		"git.ensure": func(call *rpc.Call) (any, error) {
 			p, err := params[struct {
-				Dir     string       `json:"dir"`
-				Git     git.Source   `json:"git"`
-				Reclone bool         `json:"reclone"`
-				OnClone *git.Command `json:"on_clone"`
-				OnPull  *git.Command `json:"on_pull"`
-				EnvFile *git.File    `json:"env_file"`
-				Redact  []string     `json:"redact"`
+				Dir          string       `json:"dir"`
+				Git          git.Source   `json:"git"`
+				Reclone      bool         `json:"reclone"`
+				NoSubmodules bool         `json:"no_submodules"`
+				OnClone      *git.Command `json:"on_clone"`
+				OnPull       *git.Command `json:"on_pull"`
+				EnvFile      *git.File    `json:"env_file"`
+				Redact       []string     `json:"redact"`
 			}](call)
 			if err != nil {
 				return nil, err
@@ -740,7 +741,7 @@ func (a *Agent) baseHandlers() rpc.Handlers {
 			if err != nil {
 				return nil, err
 			}
-			return git.EnsureRepo(git.Ensure{Dir: dir, Git: p.Git, Reclone: p.Reclone, OnClone: p.OnClone, OnPull: p.OnPull, EnvFile: p.EnvFile, Redact: p.Redact, Emit: emitter(call), Ctx: call.Ctx})
+			return git.EnsureRepo(git.Ensure{Dir: dir, Git: p.Git, Reclone: p.Reclone, NoSubmodules: p.NoSubmodules, OnClone: p.OnClone, OnPull: p.OnPull, EnvFile: p.EnvFile, Redact: p.Redact, Emit: emitter(call), Ctx: call.Ctx})
 		},
 		"git.commit": func(call *rpc.Call) (any, error) {
 			p, err := params[struct {
@@ -889,7 +890,7 @@ func (a *Agent) baseHandlers() rpc.Handlers {
 			if err := compose.MkdirPrivate(s.Dir); err != nil {
 				return nil, err
 			}
-			if err := compose.WriteFiles(s.Dir, s.Write, nil); err != nil {
+			if err := compose.WriteFiles(s.Dir, s.Write, nil, nil); err != nil {
 				return nil, err
 			}
 			return compose.Config(s, compose.Ctx{Ctx: call.Ctx}), nil

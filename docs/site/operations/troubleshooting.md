@@ -28,7 +28,7 @@ Forgot the only admin's password? Reset it from Core's host: see [Users › Lock
 | You need View and Logs on this server | **Logs** is a specific permission no level gives |
 | Only admins can do this | |
 | You may not create builds | an admin lets you **create builds** (or servers) |
-| Writes from the UI are turned off | `VIGIL_READ_ONLY_UI` is on: use an API key, or ask an admin |
+| Changes from the web app are turned off on this Core | `VIGIL_READ_ONLY_UI` is on: use an API key, or ask an admin |
 | The person who last saved web can no longer run it. Save it again to take it over. | a webhook, schedule or auto update runs as the last saver, whose access is gone: save it again |
 | … This workflow ran as the service user Workflows, which is not an admin … | a workflow's script running on its own called something **Workflows** may not do: give it more in Settings › Users, or run the workflow by hand |
 | Unlock secrets with the secrets password first | a new vault key needs the same proof as seeing secrets: **Show secrets** first, then try again |
@@ -82,7 +82,6 @@ Forgot the only admin's password? Reset it from Core's host: see [Users › Lock
 | Answer | Do |
 |---|---|
 | 401 | the resource has no webhook secret, or the secrets at the git host and in Vigil differ: set the resource's webhook secret (or `VIGIL_WEBHOOK_SECRET`) and the same at the git host |
-| 401 | the secrets at the git host and in Vigil differ |
 | 409 This delivery was already taken | a redelivery of one Vigil already ran; send a new push |
 | 200 ignored | the push was to a branch, or a tag, this resource does not take; see its **When to deploy** |
 | 403 does not take signed requests from CI | turn on **A signed request from CI** in its Settings: under **When to deploy** for an app from git, under **Webhooks** for any other app |

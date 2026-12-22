@@ -169,7 +169,12 @@ export function VolumePage({ server, volume: name }: { server: string; volume: s
             server: serverName ?? 'none',
             link: (inner) =>
               serverName ? (
-                <A key="server" href={`/servers/${sid}`} morph={false} className="underline underline-offset-2 hover:text-foreground">
+                <A
+                  key="server"
+                  href={`/servers/${sid}`}
+                  morph={false}
+                  className="text-foreground underline underline-offset-4 hover:text-mark"
+                >
                   {Children.toArray(inner)}
                 </A>
               ) : (
@@ -208,12 +213,12 @@ export function VolumePage({ server, volume: name }: { server: string; volume: s
   const actions = (
     <>
       {backUp ? (
-        <Button size="sm" onClick={backUp}>
+        <Button onClick={backUp}>
           <ArchiveIcon aria-hidden="true" />
           {t('volume.backUpNow')}
         </Button>
       ) : null}
-      <MoreButton items={more} />
+      <MoreButton size="icon" items={more} />
     </>
   );
 
@@ -315,31 +320,33 @@ export function VolumePage({ server, volume: name }: { server: string; volume: s
                 <TableNote>{t('volume.nothingYet')}</TableNote>
               ) : null}
               {sorted.length ? (
-                <div role="list" aria-label={t('volume.atTheTop')} className="grid gap-px p-1.5">
-                  {sorted.slice(0, 8).map((e) => {
-                    const kids = f.dirs[joinPath('/', e.name)];
-                    return (
-                      <Row
-                        key={e.name}
-                        dense
-                        lead={
-                          e.dir ? (
-                            <FolderIcon aria-hidden="true" className="size-4 text-muted-foreground" />
-                          ) : (
-                            <FileTextIcon aria-hidden="true" className="size-4 text-muted-foreground" />
-                          )
-                        }
-                        headline={e.name}
-                        supporting={t('volume.tChangedAgo', {
-                          t: e.dir ? (kids ? t('count.item', { n: kids.length }) : t('volume.aFolder')) : bytes(e.size),
-                          ago: ago(e.mtime),
-                        })}
-                        onOpen={() => browse(joinPath('/', e.name))}
-                      />
-                    );
-                  })}
+                <>
+                  <div role="list" aria-label={t('volume.atTheTop')} className="grid gap-px p-1.5">
+                    {sorted.slice(0, 8).map((e) => {
+                      const kids = f.dirs[joinPath('/', e.name)];
+                      return (
+                        <Row
+                          key={e.name}
+                          dense
+                          lead={
+                            e.dir ? (
+                              <FolderIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+                            ) : (
+                              <FileTextIcon aria-hidden="true" className="size-4 text-muted-foreground" />
+                            )
+                          }
+                          headline={e.name}
+                          supporting={t('volume.tChangedAgo', {
+                            t: e.dir ? (kids ? t('count.item', { n: kids.length }) : t('volume.aFolder')) : bytes(e.size),
+                            ago: ago(e.mtime),
+                          })}
+                          onOpen={() => browse(joinPath('/', e.name))}
+                        />
+                      );
+                    })}
+                  </div>
                   {sorted.length > 8 ? <ListNote>{t('volume.andNMoreAtThe', { n: sorted.length - 8 })}</ListNote> : null}
-                </div>
+                </>
               ) : null}
             </Section>
           </>

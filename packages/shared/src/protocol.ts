@@ -507,6 +507,7 @@ export interface AgentMethods extends SandboxAgentMethods, VolumeAgentMethods {
       dir: string;
       git: GitSource;
       reclone?: boolean;
+      no_submodules?: boolean;
       on_clone?: CommandSpec;
       on_pull?: CommandSpec;
       env_file?: FileContents;

@@ -84,7 +84,6 @@ interface Stored {
 const settingsKey = (sid: string) => `volume_backups:settings:${sid}`;
 const indexKey = (sid: string) => `volume_backups:index:${sid}`;
 const purpose = (sid: string, what: string) => `volume-backup-s3-${what}:${sid}`;
-const INDEX_MAX = 5000;
 
 /** Rotation (modules/vault-rotate.ts): every server's sealed S3 keys sealed again with the current vault key. */
 export function resealVolumeBackups(re: (sealed: string, purpose: string) => string) {
@@ -105,7 +104,8 @@ export function resealVolumeBackups(re: (sealed: string, purpose: string) => str
 const stored = (sid: string): Stored => core.db.kvGet<Stored>(settingsKey(sid)) ?? { rules: [], s3: null };
 const backupsOf = (sid: string): VolumeBackup[] => core.db.kvGet<VolumeBackup[]>(indexKey(sid)) ?? [];
 function editIndex(sid: string, f: (list: VolumeBackup[]) => VolumeBackup[]) {
-  core.db.kvSet(indexKey(sid), f(backupsOf(sid)).slice(-INDEX_MAX));
+  // every archive that is there stays listed: one dropped from here would never be found by its rule's retention again
+  core.db.kvSet(indexKey(sid), f(backupsOf(sid)));
 }
 
 function server(p: { server?: unknown }, user: User, level: 'View' | 'Manage') {
@@ -526,7 +526,8 @@ function cleanRule(r: Partial<VolumeBackupRule>): VolumeBackupRule {
   if (why) throw new HttpError(400, why);
   try {
     toCron(rule.schedule_format, rule.schedule);
-    const unread = nextRuns(rule.schedule_format, rule.schedule, '', 1).error;
+    // read in Core's zone, as the rule runs (scheduleRules): a date that exists there is never refused for the host's
+    const unread = nextRuns(rule.schedule_format, rule.schedule, core.config.timezone, 1).error;
     if (unread) throw new Error(unread);
   } catch (e) {
     throw new HttpError(400, {

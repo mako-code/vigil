@@ -110,6 +110,9 @@ func (v *Volumes) Restore(ctx context.Context, p RestoreSpec, emit proc.Emit) (m
 	var stopped []user
 	tmp := ""
 	err = func() error {
+		if err := v.afterLeft(ctx); err != nil {
+			return err
+		}
 		_, ierr := v.inspectVolume(ctx, target)
 		exists := ierr == nil
 		if p.Create && exists {
@@ -214,10 +217,10 @@ func (v *Volumes) Restore(ctx context.Context, p RestoreSpec, emit proc.Emit) (m
 		}
 		L.Fail(msg)
 	}
+	v.startAll(L, stopped)
 	if tmp != "" {
 		_ = os.Remove(tmp)
 	}
-	v.startAll(L, stopped)
 	return map[string]any{"logs": L.Logs}, nil
 }
 

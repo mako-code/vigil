@@ -63,7 +63,6 @@ The script's exit status is the deploy's: 0 succeeded, 1 failed, 2 still running
   artifacts: { paths: [vigil.json], when: always }
 ```
 
-::: tip Signing in with the job's own token
 ## Sign in with the job's identity
 
 With a [CI trust rule](./ci-trust) for the project, the job needs no key in CI variables. Declare an ID token whose audience is Vigil's public URL, and sign in once:
@@ -85,7 +84,6 @@ In the rule, choose **GitLab CI**, give the project's path, and Vigil keeps its 
 A new GitLab rule takes only jobs on [protected branches and tags](./ci-trust#protected-refs). Protect the branch you deploy from under **Settings › Repository › Protected branches**, or turn **Only protected branches and tags** off in the rule.
 
 GitLab gives a job one token, and Vigil takes a token once. So sign in once with `vigil login --oidc` and let the following commands use the credential. It lasts 15 minutes and cannot be renewed inside the same job.
-:::
 
 ## Related
 

@@ -129,7 +129,7 @@ export function ServerOverview({ server, sys, can }: { server: ServerRecord; sys
                 </span>
               }
               actions={
-                <Button variant="ghost" size="sm" nativeButton={false} render={<A href="/alerts" morph={false} />}>
+                <Button variant="ghost" size="xs" nativeButton={false} render={<A href="/alerts" morph={false} />}>
                   {t('server.allAlerts')}
                 </Button>
               }

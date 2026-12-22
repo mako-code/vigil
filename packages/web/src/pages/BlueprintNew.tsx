@@ -41,6 +41,7 @@ import { CodeEditor } from '../components/CodeEditor';
 import { TextField } from '../components/ConfigForm';
 import {
   FlowMore,
+  FlowGate,
   FlowPage,
   FlowResult,
   FlowSteps,
@@ -167,6 +168,14 @@ function FileChoice(p: {
 }
 
 export function BlueprintNew() {
+  return (
+    <FlowGate type="Blueprint" page={{ title: t('blueprint.newSync'), sub: t('blueprint.serversAppsProceduresAndMore') }}>
+      <BlueprintFlow />
+    </FlowGate>
+  );
+}
+
+function BlueprintFlow() {
   const qp = useQuery();
   const user = useUser();
   const admin = !!user?.admin;

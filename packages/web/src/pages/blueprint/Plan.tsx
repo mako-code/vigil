@@ -388,7 +388,7 @@ function ChangeRow({ d, open, toggle }: { d: Change; open: boolean; toggle: () =
               <A
                 href={hrefOf(d.target.type, d.target.id)}
                 data-morph-key={d.target.id}
-                className={buttonVariants({ variant: 'ghost', size: 'xs' })}
+                className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}
               >
                 <ExternalIcon aria-hidden="true" />
                 {t('blueprint.openName', { name: d.name })}

@@ -110,14 +110,19 @@ export function markNeverReveal(user: User, o: { mcp?: boolean } = {}) {
   if (o.mcp) (user as User & { [MCP]?: true })[MCP] = true;
 }
 /**
+ * An API key that never sees a secret as typed by a grant, so the secrets password does nothing for it: RevealSecret
+ * reads inside its reveal paths only (none, nothing). Every key but an admin's own with Manage access on all
+ * resources, which is that admin (a limited key has `admin` off, so it is one of these too).
+ */
+export const readsOnlyInRevealPaths = (user: User) =>
+  !!user.key_scope && (user.key_scope.access !== 'Manage' || !(user.admin || user.super_admin));
+/**
  * The request's user holds a reveal grant (server.ts marks the user object it made for this one request).
  * `mayReveal`: whether this person holds Reveal on any secret (permissions.ts holdsRevealSomewhere), asked only when
  * it matters: a grant is an admin's, or theirs.
  */
 export function markReveal(user: User, credential: string | undefined, mayReveal: () => boolean = () => false) {
-  // an API key never sees a secret as typed by a grant (RevealSecret reads its reveal paths
-  // instead), but for an admin's own Manage key on all resources, which is that admin
-  if (user.key_scope && (user.key_scope.access !== 'Manage' || !(user.admin || user.super_admin))) return markNeverReveal(user);
+  if (readsOnlyInRevealPaths(user)) return markNeverReveal(user);
   // a grant never outlives what gave it (no longer an admin, Reveal taken away): made one again, it is
   // not given back
   if (!(user.admin || user.super_admin)) {

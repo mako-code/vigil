@@ -38,6 +38,9 @@ export function dockerWords(text: string, w: Where = {}, lang: Locale = 'en'): s
   const t = String(text ?? '');
   const L = (code: string, params: Record<string, unknown> = {}) => coreText(code, params, lang);
   const on = w.server ? L('alert.docker.on', { server: w.server }) : '';
+  // docker without its compose plugin reads "compose" as nothing it knows and stops at our first option
+  if (/unknown shorthand flag: 'p' in -p|docker: 'compose' is not a docker command|unknown command: docker compose/.test(t))
+    return L('alert.docker.composeMissing', { on });
   // a compose file that is not YAML: "failed to parse /…/apps/web/compose.yaml: go-yaml load error in parser
   // (while parsing a block mapping) at L2.C3-L4.C4: did not find expected key", or "yaml: line 4: did not find …"
   const parse = /failed to parse ([^\s:]+):\s*(.*)$/m.exec(t) ?? /(?:^|\s)(?:([\w./-]+\.ya?ml):\s*)?yaml: (line \d+: .*)$/m.exec(t);
@@ -96,6 +99,28 @@ export function dockerWords(text: string, w: Where = {}, lang: Locale = 'en'): s
 }
 
 /**
+ * A failed step in Vigil's own English ("Verify failed: web exited with code 3, 0 s after the deploy"), as the run and
+ * its agent write it, in another language; undefined for what is not one. The step's own error stays as it was said.
+ */
+function stepWords(t: string, lang: Locale): string | undefined {
+  const L = (code: string, params: Record<string, unknown> = {}) => coreText(code, params, lang);
+  const m = /^([A-Z][A-Za-z ]{1,40}) failed(?:: ([\s\S]+))?$/.exec(t);
+  if (!m) return undefined;
+  const why = m[2] ?? '';
+  const seen =
+    /^(\S+) (?:exited with code (\d+)|is (unhealthy|paused|restarting)(?: \(exit code (\d+)[^)]*\))?), (\d+) s after the deploy$/.exec(why);
+  const words = seen
+    ? L('alert.docker.sinceDeploy', {
+        service: seen[1],
+        ended: seen[2] !== undefined ? 'code' : ({ unhealthy: 'sick', paused: 'held' }[seen[3]!] ?? 'loops'),
+        code: seen[2] ?? seen[4] ?? '',
+        s: Number(seen[5]),
+      })
+    : why;
+  return L('alert.docker.stepFailed', { step: m[1], why: words || 'none' });
+}
+
+/**
  * What went wrong, for an alert's body: Docker's words in plain ones, a dialer's error said where it stands, anything
  * else as it is; at most WORDS_MAX long, ending at a word with an ellipsis. `raw` is the text as it came, when the words
  * say it otherwise (the alert's technical detail).
@@ -105,6 +130,8 @@ export function whatWentWrong(text: unknown, w: Where = {}, lang: Locale = 'en')
   const t = withoutAgentPaths(raw);
   const d = dockerWords(t, w, lang);
   if (d) return { words: d, raw: withoutAgentPaths(raw) };
+  const own = lang === 'en' ? undefined : stepWords(t, lang);
+  if (own) return { words: clipWords(own, WORDS_MAX), raw: withoutAgentPaths(raw) };
   const plain = clipWords(plainErrorsIn(t), WORDS_MAX);
   // what was taken out (an agent's path) stays out of the detail too
   return plain === raw ? { words: plain } : { words: plain, raw: withoutAgentPaths(raw) };

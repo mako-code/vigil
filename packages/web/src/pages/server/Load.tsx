@@ -60,6 +60,15 @@ const rangeWords = (r: LoadRange) =>
     '24h': t('server.theLast24Hours'),
     '7d': t('server.theLast7Days'),
   })[r];
+/** the same span as a line of its own (a card's description starts with a capital) */
+const rangeLine = (r: LoadRange) =>
+  ({
+    live: t('server.rangeLineLive'),
+    '1h': t('server.rangeLine1h'),
+    '6h': t('server.rangeLine6h'),
+    '24h': t('server.rangeLine24h'),
+    '7d': t('server.rangeLine7d'),
+  })[r];
 const RANGE_LABEL: Record<LoadRange, () => string> = {
   live: () => t('server.live'),
   '1h': () => t('server.rangeHours', { n: 1 }),
@@ -102,7 +111,7 @@ export function ServerLoad({ server, lead }: { server: ServerRecord; lead?: Reac
   const displayed = series?.range ?? range;
   const waiting = !current && !history.fault;
   const facts = [
-    rangeWords(displayed),
+    rangeLine(displayed),
     series?.samples && displayed !== 'live' ? t('count.sample', { n: series.samples }) : undefined,
     waiting && series ? t('server.readingRangewords', { rangeWords: rangeWords(range) }) : undefined,
   ]

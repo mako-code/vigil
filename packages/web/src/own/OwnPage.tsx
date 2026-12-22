@@ -48,11 +48,11 @@ export function mount(page: ReactNode, locale: Locale) {
   );
 }
 
-/** The ground, the wordmark, the page's one card and the foot. */
+/** The ground, the wordmark, the page's one card and the foot: placed as the sign-in page's column, from the top. */
 export function OwnPage({ card, children }: { card?: ComponentProps<typeof Card>; children: ReactNode }) {
   return (
     <div className="relative isolate flex min-h-dvh flex-col bg-background text-ui text-foreground">
-      <main className="flex flex-1 items-start justify-center px-4 pt-10 pb-8 sm:items-center sm:px-6 sm:pt-12 sm:pb-24">
+      <main className="flex flex-1 items-start justify-center px-4 pt-10 pb-8 sm:px-6 sm:pt-28 sm:pb-24">
         <div className="grid w-full max-w-sm min-w-0 grid-cols-1 content-start gap-8 transition-opacity duration-(--etro-dur-reveal) starting:opacity-0 reduced:transition-none">
           <div className="flex items-center justify-center">
             <VigilWordmark className="h-10 text-foreground sm:h-11" />

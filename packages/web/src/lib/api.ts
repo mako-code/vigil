@@ -5,6 +5,7 @@
 import { decodeApiResponse } from '@vigil/client';
 import { resourceKey, type ResourceType, type Account, type Run, type SessionUser, type SignInInfo, type User } from '@vigil/shared';
 import type { Executions, Reads, Writes } from '@vigil/shared/api-calls';
+import { answerOf, noAnswer } from './no-answer';
 import { t, tk } from '../i18n';
 
 /**
@@ -28,8 +29,25 @@ export class ApiError extends Error {
   }
 }
 
-/** what a failed call says: Core's refusal in its words, else the error as text */
-export const errorText = (e: unknown) => (e instanceof ApiError ? e.message : String(e));
+/**
+ * Core did not answer at all: it is down, or the network is (lib/no-answer). An ApiError in the person's language, so
+ * a caller that only shows what went wrong says that, never the browser's own "TypeError: Failed to fetch".
+ */
+class CoreUnreachable extends ApiError {
+  constructor(status = 0) {
+    super(status, t('parts.readUnreachable'));
+  }
+}
+
+/** Every request to Core starts here, so one with no answer says the same thing everywhere. */
+export const reach = (path: string, init?: RequestInit) =>
+  answerOf(
+    () => fetch(path, init),
+    () => new CoreUnreachable(),
+  );
+
+/** what a failed call says: Core's refusal in its words, else the error's own */
+export const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 let onUnauthorized: (() => void) | null = null;
 export const setUnauthorizedHandler = (fn: () => void) => (onUnauthorized = fn);
@@ -39,7 +57,7 @@ export const setRestrictedHandler = (fn: () => void) => (onRestricted = fn);
 
 /** A request to Core: a POST with a JSON body, or a GET without one; a refusal is thrown as an ApiError. */
 async function request<T>(path: string, body?: { json: unknown }): Promise<T> {
-  const res = await fetch(
+  const res = await reach(
     path,
     body
       ? {
@@ -56,6 +74,8 @@ async function request<T>(path: string, body?: { json: unknown }): Promise<T> {
     // a refused sign-in attempt is not a session ending either
     if (res.status === 401 && !/^\/auth\/(login|signup|mfa\/|invite\/)/.test(path)) onUnauthorized?.();
     if (res.status === 403 && reply.code === 'err.policy.setUpTwoStepFirst') onRestricted?.();
+    // a proxy's own page while Core is down; a reason in Core's JSON is Core's, with a code or without
+    if (reply.invalidJson && noAnswer(res.status, reply.code)) throw new CoreUnreachable(res.status);
     const message = reply.invalidJson
       ? t('shell.invalidApiResponse', { status: res.status })
       : res.status === 202

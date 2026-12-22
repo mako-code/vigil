@@ -4,7 +4,7 @@ title: Secrets from the CLI
 
 # Secrets from the CLI
 
-`vigil secrets` works with secrets from a terminal and from CI. Every command takes `--env <slug>` (default `base`) and `--path /folder` (default `/`).
+`vigil secrets` works with secrets from a terminal and from CI. Every command takes `--env <slug>` (default `base`) and `--path /folder` (default `/`). Without `--env`, `list` and `history` show every environment.
 
 ## Set and get
 
@@ -44,7 +44,7 @@ vigil secrets run --env production --path /shop/payments -- npm run migrate
 The command gets the folder's values as environment variables: the names in `/shop/payments`, then those in `/shop` and `/` that it does not have, each with its Production value or else its base value.
 
 - The values are in the child's environment only. They are not arguments and not written to disk.
-- Everything the command prints passes through with those values replaced by `********`, however the output is cut into pieces.
+- Everything the command prints passes through with the secrets' values (three characters or longer) replaced by `********`, however the output is cut into pieces. Plain values are printed as they are.
 - The exit status is the command's.
 - What follows `--` is the command's own. `vigil` reads none of it.
 
@@ -82,7 +82,7 @@ It prints the link once. `--sign-in` makes a link only someone signed in to Vigi
 
 ## The secrets password
 
-Once a [secrets password](/security/secrets#the-secrets-password) is set, a command that reads a value asks for it, or takes it from `VIGIL_SECRETS_PASSWORD`.
+Once a [secrets password](/security/secrets#the-secrets-password) is set, a command that reads a value asks for it, or takes it from `VIGIL_SECRETS_PASSWORD`. With an API key this works only for an admin's key with Manage access on all resources and no reveal paths (it is that admin); any other key reads only inside its reveal paths, so the CLI does not ask it for the password and shows Core's reason instead (the key has no reveal paths, or the secret is outside them).
 
 In CI, prefer an API key with [reveal paths](./access#api-keys): it reads inside its paths without the password and nothing else.
 

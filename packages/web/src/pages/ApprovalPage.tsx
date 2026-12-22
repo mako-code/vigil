@@ -33,6 +33,8 @@ import { FaultNotice } from '../components/FaultNotice';
 import { Notice } from '../components/Notice';
 import { Columns, Facts, Page, ResourceHeader, Section } from '../components/page';
 import { Why } from '../components/why';
+import { MoreButton } from '../components/ResourceMenu';
+import { useMediaQuery } from '../lib/media';
 import { t, tk } from '../i18n';
 
 // i18n-dynamic: approvals.whyNot.
@@ -107,6 +109,8 @@ export function ApprovalPage({ id }: { id: string }) {
   const loaded = !!full.value;
   const [deciding, setDeciding] = useState<'approve' | 'reject' | null>(null);
   const { ask, Asking } = useAsk();
+  // on a phone the quieter action folds into More, with its words, while the decision stays in the header
+  const narrow = useMediaQuery('(max-width: 39.99rem)');
 
   const again = () => {
     approvals.refresh();
@@ -181,7 +185,7 @@ export function ApprovalPage({ id }: { id: string }) {
   const actions =
     r && (showsDecision || r.may_withdraw) ? (
       <span role="group" aria-label={t('approvals.decision')} className="inline-flex flex-wrap items-center gap-2">
-        {r.may_withdraw ? (
+        {r.may_withdraw && !(narrow && showsDecision) ? (
           <Button variant="ghost" data-withdraw="" onClick={() => void withdraw()}>
             <UndoIcon aria-hidden="true" />
             {t('approvals.withdraw')}
@@ -202,6 +206,9 @@ export function ApprovalPage({ id }: { id: string }) {
               </Button>
             </Why>
           </>
+        ) : null}
+        {r.may_withdraw && narrow && showsDecision ? (
+          <MoreButton size="icon" items={[{ label: t('approvals.withdraw'), icon: UndoIcon, onSelect: () => void withdraw() }]} />
         ) : null}
       </span>
     ) : undefined;
@@ -358,10 +365,10 @@ export function ApprovalPage({ id }: { id: string }) {
                 </Section>
               ) : (
                 // never deployed: the config it will deploy, as it is (a diff against nothing marks every word)
-                <Section title={t('approvals.configItWillDeploy')} description={t('approvals.notDeployedYet')} flush>
-                  <div className="p-2">
-                    <CodeEditor label={t('approvals.configItWillDeploy')} lang="yaml" value={r.after ?? ''} readOnly minHeight={80} />
-                  </div>
+                // its own frame sits in the card's padding, as a read-only file does elsewhere: one frame, at the
+                // card's inset, never a well inside a flush card
+                <Section title={t('approvals.configItWillDeploy')} description={t('approvals.notDeployedYet')}>
+                  <CodeEditor label={t('approvals.configItWillDeploy')} lang="yaml" value={r.after ?? ''} readOnly minHeight={80} />
                 </Section>
               )
             ) : null}

@@ -243,6 +243,8 @@ type helper struct {
 	mu     sync.Mutex
 	stderr bytes.Buffer
 	stop   func() bool
+	// removed is closed when a cancelled helper's container is gone
+	removed chan struct{}
 }
 
 func (h *helper) Write(p []byte) (int, error) {
@@ -271,7 +273,7 @@ func spawn(ctx context.Context, args []string, stdin bool) (*helper, error) {
 	name := args[3]
 	cmd := exec.Command("docker", args...)
 	cmd.Env = proc.CleanEnv()
-	h := &helper{cmd: cmd, name: name}
+	h := &helper{cmd: cmd, name: name, removed: make(chan struct{})}
 	cmd.Stderr = h
 	var err error
 	if stdin {
@@ -287,6 +289,7 @@ func spawn(ctx context.Context, args []string, stdin bool) (*helper, error) {
 	}
 	if ctx != nil {
 		h.stop = context.AfterFunc(ctx, func() {
+			defer close(h.removed)
 			_ = cmd.Process.Signal(syscall.SIGTERM)
 			rmContainer(name)
 		})
@@ -296,8 +299,9 @@ func spawn(ctx context.Context, args []string, stdin bool) (*helper, error) {
 
 func (h *helper) wait() int {
 	err := h.cmd.Wait()
-	if h.stop != nil {
-		h.stop()
+	if h.stop != nil && !h.stop() {
+		// the docker client can end before its container: nothing starts on a volume a helper still writes to
+		<-h.removed
 	}
 	var ee *exec.ExitError
 	if err == nil {
@@ -507,9 +511,18 @@ type Volumes struct {
 	Helper string
 	Dir    string
 
+	stopped journal
+	// startingLeft is closed when StartLeft is through (nil: it had nothing to do)
+	startingLeft chan struct{}
+
 	mu    sync.Mutex
 	busy  map[string]string
 	lists []listEntry
+}
+
+// New is an agent's volume calls: backups are kept in dir, what must outlive the agent in data.
+func New(d *dockerx.Client, helper, dir, data string) *Volumes {
+	return &Volumes{D: d, Helper: helper, Dir: dir, stopped: journal{path: filepath.Join(data, StoppedFile)}}
 }
 
 type listEntry struct {
@@ -961,11 +974,26 @@ func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, e
 	}
 	L.Stage("Stop containers", "docker stop "+strings.Join(names, " "))
 	for _, c := range running {
-		if err := v.D.JSON(ctx, dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/stop", Kind: "container"}, nil); err != nil && dockerx.Status(err) != 304 {
+		if err := ctx.Err(); err != nil {
 			return stopped, err
 		}
+		now, err := v.look(ctx, c.ID)
+		if err != nil {
+			return stopped, err
+		}
+		if err := v.stopped.change(c.ID, &stoppedContainer{c.ID, c.Name, now.State.StartedAt}); err != nil {
+			return stopped, fmt.Errorf("%s was not stopped: the agent could not note that it has to be started again: %w", c.Name, err)
+		}
 		stopped = append(stopped, c)
+		// Docker goes on with a stop whose caller went away, and a start asked before it is through does nothing: a
+		// cancelled call sees the stop end, then starts the container again
+		if err := v.D.JSON(context.WithoutCancel(ctx), dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/stop", Kind: "container"}, nil); err != nil && dockerx.Status(err) != 304 {
+			return stopped, err
+		}
 		L.Out("Stopped " + c.Name)
+	}
+	if err := ctx.Err(); err != nil {
+		return stopped, err
 	}
 	L.End(true)
 	return stopped, nil
@@ -982,11 +1010,18 @@ func (v *Volumes) startAll(L *Steps, list []user) {
 	L.Stage("Start containers", "docker start "+strings.Join(names, " "))
 	ok := true
 	for _, c := range list {
-		if err := v.D.JSON(context.Background(), dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/start", Kind: "container"}, nil); err != nil && dockerx.Status(err) != 304 {
+		err := v.D.JSON(context.Background(), dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/start", Kind: "container"}, nil)
+		started := err == nil || dockerx.Status(err) == 304
+		if started {
+			L.Out("Started " + c.Name)
+		} else {
 			ok = false
 			L.Err(c.Name + " did not start: " + err.Error())
-		} else {
-			L.Out("Started " + c.Name)
+		}
+		if started || dockerx.IsNotFound(err) {
+			if err := v.stopped.change(c.ID, nil); err != nil {
+				L.Err("Could not take " + c.Name + " off the note of stopped containers: " + err.Error())
+			}
 		}
 	}
 	L.End(ok)
@@ -1454,6 +1489,9 @@ func (v *Volumes) BackupVolume(ctx context.Context, p BackupSpec, emit proc.Emit
 }
 
 func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Steps, t0 int64, stopped *[]user, partFile *string) (*Backup, error) {
+	if err := v.afterLeft(ctx); err != nil {
+		return nil, err
+	}
 	info, err := v.inspectVolume(ctx, name)
 	if err != nil {
 		return nil, err

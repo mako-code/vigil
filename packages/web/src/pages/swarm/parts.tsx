@@ -21,7 +21,7 @@ import type { UpdateItem } from '../../lib/store';
 import { useValue } from '../../lib/signal';
 import { ago, short, tick } from '../../lib/format';
 import type { Icon } from '../../lib/icons';
-import { runEndToast, waitForRun } from '../../components/run';
+import { runEndToast, runWentWell, waitForRun } from '../../components/run';
 import { StateMark } from '../../components/StateMark';
 import { t, locale } from '../../i18n';
 
@@ -100,10 +100,11 @@ export async function runOn<N extends ExecuteName>(
   if (!u) return null;
   try {
     const r = await waitForRun(u.id);
+    runWentWell(name, params);
     if (done) toast.success(done);
     return r;
   } catch (e) {
-    runEndToast(name, e);
+    runEndToast(name, e, params);
     return null;
   }
 }
@@ -168,7 +169,11 @@ export function NameCell({
   );
 }
 
-/** One key figure: its label with an icon, the number (rolling), what it is of, a line under it, and a meter. */
+/**
+ * One key figure: its label with an icon, the number (rolling), what it is of, a line under it, and a meter. Its four
+ * rows share their heights with the figures beside it (subgrid), so a label that wraps (German's are longer) moves every
+ * number in the row down with it, never one alone.
+ */
 export function Figure(p: {
   icon: Icon;
   label: string;
@@ -180,7 +185,7 @@ export function Figure(p: {
   warn?: boolean;
 }) {
   return (
-    <Stat className="grid content-start gap-1.5 p-4">
+    <Stat className="row-span-4 grid-rows-subgrid gap-y-1.5 p-4">
       <StatLabel className="inline-flex items-center gap-1.5">
         <p.icon aria-hidden="true" className="size-4" />
         {p.label}
@@ -193,10 +198,12 @@ export function Figure(p: {
         )}
         {p.unit ? <span className="text-ui text-muted-foreground">{p.unit}</span> : null}
       </span>
-      {p.line ? <span className="text-meta text-muted-foreground">{p.line}</span> : null}
+      {p.line ? <span className="text-meta text-muted-foreground">{p.line}</span> : <span aria-hidden="true" />}
       {p.meter !== undefined ? (
         <Progress value={p.meter * 100} aria-hidden="true" className={cn('mt-1', p.warn && '[--mark:var(--warning)]')} />
-      ) : null}
+      ) : (
+        <span aria-hidden="true" />
+      )}
     </Stat>
   );
 }

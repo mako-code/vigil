@@ -23,7 +23,7 @@ export default {
   'container.backToTheForm': "Zurück zum Formular",
   'container.bulkRemove': "{as, select, title {{n, plural, one {# Container} other {# Container}} entfernen?} other {{n, plural, one {# Container} other {# Container}} entfernen}}",
   'container.busiestNow': "Höchste Last",
-  'container.byCpuOfWhatIs': "nach CPU, unter den angezeigten",
+  'container.byCpuOfWhatIs': "Nach CPU, unter den angezeigten",
   'container.cancel': "Abbrechen",
   'container.cards': "Karten",
   'container.close': "Schließen",

@@ -770,6 +770,7 @@ export async function deleteResource(type: ResourceType, idOrName: string, user:
   await hooksFor(type).deleting?.(r, user);
   core.db.tx(() => {
     core.db.run('DELETE FROM resources WHERE id = ?', r.id);
+    core.db.run('DELETE FROM deploy_history WHERE target_type = ? AND target_id = ?', type, r.id);
     core.db.run('DELETE FROM permissions WHERE resource_type = ? AND resource_id = ?', type, r.id);
   });
   forgetRecent(type, r.id);

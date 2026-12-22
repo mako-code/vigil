@@ -128,7 +128,7 @@ app's, and the root `overrides` pin the docs site's search to it); never add ano
   copy. A new Hub image in a test goes on that list (`images.test.ts` fails otherwise); a test that needs one there
   calls `ensure(image)` from it, never `docker pull`, and never removes one. A test about pulling itself pushes to a
   registry of its own on the dind (registry:2 on a port the dind picks or `runPort`) and sets the policy it tests
-  (`createAgent({ pull_policy })`, or `env: { VIGIL_PULL_POLICY: 'always' }` on `startCore`). A test that makes a
+  (`VIGIL_PULL_POLICY` in the env of the Core or agent it starts: `env: { VIGIL_PULL_POLICY: 'always' }` on `startCore`). A test that makes a
   network removes it (`compose down` for its projects, `network rm` for its own): `scripts/dind-networks.mjs` stops the
   suite job when the dind holds more than 25.
 - The audit log (`audit.ts`) is the security record, apart from Activity: `audit({ action, actor, target, details })` with

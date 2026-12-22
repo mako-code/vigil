@@ -20,6 +20,17 @@ import { containersOf, containerSecrets, guardAppContainers, appSecrets, appServ
 import { core } from './core.ts';
 import { authorizeSandboxStream } from './modules/sandboxes.ts';
 
+/** A stream's end in error: the English words, and Core's code and params when it gave them, so the web says them in
+ * the person's language (as the API's refusals do). */
+function endError(e: unknown): { error: string; code?: string; params?: Record<string, unknown> } {
+  const err = e as { message: string; code?: string; params?: Record<string, unknown> };
+  return { error: err.message, ...(err.code ? { code: err.code } : {}), ...(err.params ? { params: err.params } : {}) };
+}
+
+/** What may wait in memory for a browser to take it: past the first its streams end, past the second its socket does. */
+const STREAM_HELD_MAX = 4 * 1024 * 1024;
+const SOCKET_HELD_MAX = 32 * 1024 * 1024;
+
 type StreamKind =
   | 'container_logs'
   | 'service_logs'
@@ -162,8 +173,19 @@ export function handleBrowserSocket(ws: WebSocket, initial: User, session?: stri
   const asked = new Map<string, StreamReq>();
   /** what each stream was opened with (its agent params), to end it when that changes */
   const openedWith = new Map<string, string>();
+  /** Ends a stream and forgets it. */
+  const drop = (id: string) => {
+    const h = streams.get(id);
+    streams.delete(id);
+    asked.delete(id);
+    openedWith.delete(id);
+    h?.cancel();
+  };
   const send = (m: unknown) => {
-    if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(m));
+    if (ws.readyState !== ws.OPEN) return;
+    // a browser that no longer reads: what waits for it is held in Core's memory. It connects again and reads anew
+    if (ws.bufferedAmount > SOCKET_HELD_MAX) return ws.terminate();
+    ws.send(JSON.stringify(m));
   };
   const seen = new Map<string, { ok: boolean; at: number }>();
   const visible = (type: string, id: string) => {
@@ -245,38 +267,41 @@ export function handleBrowserSocket(ws: WebSocket, initial: User, session?: stri
     if (m === null || typeof m !== 'object') return;
     if (m.t === 'ping') return send({ t: 'pong' });
     if (m.t === 'input') return streams.get(m.id)?.input(m.d);
-    if (m.t === 'close') {
-      streams.get(m.id)?.cancel();
-      streams.delete(m.id);
-      asked.delete(m.id);
-      return;
-    }
+    if (m.t === 'close') return drop(m.id);
     if (m.t !== 'stream') return;
     const req = m;
+    // an id is one stream: the one it named before ends, or it would run on in no list, past the re-check below and
+    // past this socket's close
+    drop(req.id);
     try {
       const now = fresh();
       if (!now) return;
       const { server, method, params, redact } = authorizeStream(now, req.kind, req.params ?? {});
-      openedWith.set(req.id, JSON.stringify(params));
       const peer = agent(server);
       const h = peer.open(method, params, {
         timeout: 0,
-        onEvent: (d) => send({ t: 'data', id: req.id, d: redact.length ? redactDeep(d, redact) : d }),
+        onEvent: (d) => {
+          if (streams.get(req.id) !== h) return;
+          // faster than this connection takes it: the stream ends and says so, and can be opened again
+          if (ws.bufferedAmount > STREAM_HELD_MAX) return end(endError(new HttpError(503, { code: 'err.ws.connectionTooSlow' })));
+          send({ t: 'data', id: req.id, d: redact.length ? redactDeep(d, redact) : d });
+        },
       });
       streams.set(req.id, h);
       asked.set(req.id, req);
-      h.result
-        .then(
-          (r) => send({ t: 'end', id: req.id, r }),
-          (e) => send({ t: 'end', id: req.id, error: (e as Error).message === 'Cancelled' ? undefined : (e as Error).message }),
-        )
-        .finally(() => {
-          streams.delete(req.id);
-          asked.delete(req.id);
-          openedWith.delete(req.id);
-        });
+      openedWith.set(req.id, JSON.stringify(params));
+      // said only while the id is still this stream's: one closed, or replaced, ended already
+      const end = (how: object) => {
+        if (streams.get(req.id) !== h) return;
+        drop(req.id);
+        send({ t: 'end', id: req.id, ...how });
+      };
+      h.result.then(
+        (r) => end({ r }),
+        (e) => end(endError(e)),
+      );
     } catch (e) {
-      send({ t: 'end', id: req.id, error: (e as Error).message });
+      send({ t: 'end', id: req.id, ...endError(e) });
     }
   };
   // an open stream (logs, a shell) ends as soon as the permission that opened it is taken away
@@ -292,11 +317,8 @@ export function handleBrowserSocket(ws: WebSocket, initial: User, session?: stri
         if (openedWith.has(id) && openedWith.get(id) !== JSON.stringify(again.params))
           throw new HttpError(403, { code: 'err.ws.yourPermissionsOnThisChangedOpen' });
       } catch (e) {
-        streams.get(id)?.cancel();
-        streams.delete(id);
-        asked.delete(id);
-        openedWith.delete(id);
-        send({ t: 'end', id, error: (e as Error).message });
+        drop(id);
+        send({ t: 'end', id, ...endError(e) });
       }
     }
   }, 5000);

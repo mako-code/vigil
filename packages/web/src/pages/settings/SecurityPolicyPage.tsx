@@ -553,7 +553,7 @@ function GroupsPick({ options, value, onChange }: { options: Option[]; value: st
   const picked = options.filter((o) => value.includes(o.value));
   if (!canChange) return <span className="text-ui text-foreground">{picked.map((o) => o.label).join(', ') || t('forms.notSet')}</span>;
   return (
-    <div className="w-full max-w-[560px]">
+    <div className="w-full">
       <MultiSelect<Option>
         items={options}
         value={picked}

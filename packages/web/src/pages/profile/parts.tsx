@@ -89,7 +89,7 @@ export function Row({
   className?: string;
 } & Record<`data-${string}`, string | undefined>) {
   return (
-    <li className={cn('flex min-w-0 items-start gap-3 px-4 py-3', className)} {...rest}>
+    <li className={cn('flex min-w-0 items-start gap-3 px-5 py-3', className)} {...rest}>
       <Tile icon={icon} tone={on ? 'mark' : undefined} />
       <div className="grid min-w-0 flex-1 gap-0.5">
         <span className="flex min-w-0 flex-wrap items-center gap-2 text-ui font-medium">

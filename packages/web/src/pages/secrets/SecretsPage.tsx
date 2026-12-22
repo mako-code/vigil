@@ -135,7 +135,11 @@ export function SecretsPage() {
               ? t('secrets.reading')
               : empty
                 ? undefined
-                : t('secrets.folderFacts', { n: list.value.secrets.length, f: list.value.folders.length })
+                : // every secret under this folder, its subfolders' too (as each folder row counts them)
+                  t('secrets.folderFacts', {
+                    n: list.value.secrets.length + list.value.folders.reduce((sum, f) => sum + f.secrets, 0),
+                    f: list.value.folders.length,
+                  })
         }
         actions={
           tab === 'syncs' ? (

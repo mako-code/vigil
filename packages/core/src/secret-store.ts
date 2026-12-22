@@ -763,7 +763,7 @@ function plan(env: SecretEnv, items: Normal[]): { item: Normal; meta: ChangeMeta
   return out;
 }
 
-const summaryOf = (env: SecretEnv, metas: ChangeMeta[], source: ChangeSource) => {
+export const summaryOf = (env: SecretEnv, metas: ChangeMeta[], source: ChangeSource) => {
   const sets = metas.filter((m) => m.kind === 'set');
   const removes = metas.filter((m) => m.kind === 'remove');
   const names = (l: ChangeMeta[]) => {
@@ -801,10 +801,11 @@ function writeItem(env: SecretEnv, item: Normal, by: string, change_id: string, 
     );
     s = secretById(id)!;
   } else if (s.deleted_at) {
-    // a name that was deleted and is set again is the same secret: its history goes on
+    // a name that was deleted and is set again is the same secret: its history goes on, so one that was a secret
+    // stays one (made plain, its old values would be open to whoever may write; UpdateSecretSettings asks for Reveal)
     core.db.run(
       'UPDATE secrets SET deleted_at = NULL, is_secret = ?, updated_at = ? WHERE id = ?',
-      item.is_secret === undefined ? (s.is_secret ? 1 : 0) : item.is_secret ? 1 : 0,
+      s.is_secret || item.is_secret ? 1 : 0,
       at,
       s.id,
     );
@@ -1138,13 +1139,20 @@ export function diffSince(env_id: string, ts: number): StateDiff[] {
   return out.sort((a, b) => secretKey(a.path, a.name).localeCompare(secretKey(b.path, b.name)));
 }
 /** The lines that put an environment back as it was at a moment (each a new version: history is never rewritten). */
-export function restoreItems(env_id: string, ts: number): ChangeItem[] {
+export function restoreItems(env_id: string, ts: number): (ChangeItem & { opens?: boolean })[] {
   const then = stateAt(env_id, ts);
   return diffSince(env_id, ts).map((d) => {
     const target = d.target_type ? { type: d.target_type as 'Server' | 'Swarm', id: d.target_id } : undefined;
     if (d.kind === 'remove') return { path: d.path, name: d.name, target, remove: true };
     const e = then.get(`${d.secret_id}\u0000${d.target_type}\u0000${d.target_id}`)!;
-    return { path: d.path, name: d.name, target, value: openVersion(e.version), is_secret: d.is_secret };
+    return {
+      path: d.path,
+      name: d.name,
+      target,
+      value: openVersion(e.version),
+      is_secret: d.is_secret,
+      opens: !!e.version.sealed && !d.is_secret,
+    };
   });
 }
 

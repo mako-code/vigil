@@ -5,6 +5,7 @@
  * admin without a reveal grant once a secrets password is set: the eye in the field asks for it. A Browser channel's
  * browsers are listed here, with Turn on for this one.
  */
+import { Token } from '../../components/app-parts';
 import { ALERT_TEMPLATE_FIELDS, renderAlertTemplate } from '@vigil/shared';
 import { LOCALE_NAMES } from '@vigil/shared/i18n/locales';
 import { Button } from '@/etro/ui/button';
@@ -39,7 +40,6 @@ function ChannelField({ d, f }: { d: EndpointDraft; f: FieldSpec }) {
         mono={f.mono}
         type={f.secret && !reveal ? 'password' : 'text'}
         reveal={reveal}
-        wide
       />
       {f.secret || f.k === 'url' ? <SecretsUnlock /> : null}
     </>
@@ -128,7 +128,7 @@ export function VariablesNote() {
       <Msg
         k="alerter.everyFieldTakesVariableKeep2"
         values={{
-          code: (inner) => <code className="font-mono text-foreground">{inner}</code>,
+          code: (inner) => <Token className="text-foreground">{inner}</Token>,
           link: (inner) => (
             <A href="/secrets" className="text-mark hover:underline">
               {inner}
@@ -149,7 +149,7 @@ function KindRow({ d }: { d: Draft }) {
   return (
     <FormRow label={t('alerter.endpoint')} description={kindOf(type).line}>
       <Select<Kind> value={type} onValueChange={(v) => v !== null && setType(v)} disabled={!canChange}>
-        <SelectTrigger aria-label={t('alerter.endpoint')} className="w-full max-w-[560px]">
+        <SelectTrigger aria-label={t('alerter.endpoint')} className="w-full">
           <SelectValue>
             {() => (
               <span className="inline-flex items-center gap-2">

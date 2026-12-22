@@ -17,6 +17,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 	"unicode/utf8"
@@ -29,6 +30,9 @@ import (
 )
 
 const historyBytes = 512 * 1024
+
+// inputMax is how much typed and pasted text waits for a program that is not reading it.
+const inputMax = 1024 * 1024
 
 // DefaultShell starts the best shell an image has.
 const DefaultShell = `if command -v bash >/dev/null 2>&1; then exec bash; elif command -v ash >/dev/null 2>&1; then exec ash; else exec sh; fi`
@@ -74,10 +78,73 @@ type message struct {
 	exit *int
 }
 
+// inputQueue is what viewers typed and pasted, in order, until the program takes it. A PTY takes a few KB and then
+// blocks its writer; the goroutine that reads Core's frames writes here instead, so every other call goes on.
+type inputQueue struct {
+	mu      sync.Mutex
+	waiting []string
+	bytes   int
+	closed  bool
+	more    chan struct{}
+}
+
+// push takes d whole, or not at all: false when there is no room for it (or the session ended). It never blocks.
+func (q *inputQueue) push(d string) bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	// one piece larger than the room is still taken when nothing waits before it
+	if q.closed || (q.bytes > 0 && q.bytes+len(d) > inputMax) {
+		return false
+	}
+	q.waiting = append(q.waiting, d)
+	q.bytes += len(d)
+	select {
+	case q.more <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+func (q *inputQueue) close() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if !q.closed {
+		q.closed, q.waiting = true, nil
+		close(q.more)
+	}
+}
+
+func (q *inputQueue) ended() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.closed
+}
+
+// pump writes the queue to w until the queue is closed.
+func (q *inputQueue) pump(w io.Writer) {
+	for range q.more {
+		for {
+			q.mu.Lock()
+			if len(q.waiting) == 0 {
+				q.mu.Unlock()
+				break
+			}
+			d := q.waiting[0]
+			q.waiting = q.waiting[1:]
+			q.mu.Unlock()
+			_, _ = io.WriteString(w, d)
+			q.mu.Lock()
+			q.bytes -= len(d)
+			q.mu.Unlock()
+		}
+	}
+}
+
 type session struct {
 	mu      sync.Mutex
 	info    Info
 	pty     *os.File
+	input   *inputQueue
 	cmd     *exec.Cmd
 	history string
 	viewers map[int]func(message)
@@ -87,12 +154,14 @@ type session struct {
 	done    chan struct{}
 }
 
-func (s *session) view(f func(message)) int {
+// view registers a viewer and answers what came before it: the history, and the exit status of a session that ended.
+// One lock covers both, so all the session prints is either in that history or sent to f, never both or neither.
+func (s *session) view(f func(message)) (id int, history string, exited *int) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.next++
 	s.viewers[s.next] = f
-	return s.next
+	return s.next, s.history, s.exited
 }
 
 func (s *session) unview(id int) {
@@ -101,8 +170,12 @@ func (s *session) unview(id int) {
 	s.mu.Unlock()
 }
 
-func (s *session) send(m message) {
+// send keeps a message (in the history, or as the exit status) and hands it to every viewer there is at that moment.
+func (s *session) send(m message, keep func()) {
 	s.mu.Lock()
+	if keep != nil {
+		keep()
+	}
 	vs := make([]func(message), 0, len(s.viewers))
 	for _, v := range s.viewers {
 		vs = append(vs, v)
@@ -113,11 +186,8 @@ func (s *session) send(m message) {
 	}
 }
 
-func (s *session) write(d string) {
-	if s.pty != nil {
-		_, _ = s.pty.Write([]byte(d))
-	}
-}
+// write queues input for the session; false when it was not taken.
+func (s *session) write(d string) bool { return s.input.push(d) }
 
 func (s *session) resize(cols, rows int) {
 	s.mu.Lock()
@@ -200,7 +270,8 @@ func (t *Terminals) start(name, kind, container, command, file string, args []st
 	if err != nil {
 		return nil, err
 	}
-	s := &session{info: Info{Name: name, Kind: kind, Container: container, Command: command, CreatedAt: proc.Now(), Alive: true}, pty: f, cmd: cmd, viewers: map[int]func(message){}, mark: mark, done: make(chan struct{})}
+	s := &session{info: Info{Name: name, Kind: kind, Container: container, Command: command, CreatedAt: proc.Now(), Alive: true}, pty: f, input: &inputQueue{more: make(chan struct{}, 1)}, cmd: cmd, viewers: map[int]func(message){}, mark: mark, done: make(chan struct{})}
+	go s.input.pump(f)
 	read := make(chan struct{})
 	go func() {
 		defer close(read)
@@ -221,13 +292,12 @@ func (t *Terminals) start(name, kind, container, command, file string, args []st
 				}
 				partial = append([]byte(nil), data[cut:]...)
 				d := strings.ToValidUTF8(string(data[:cut]), "�")
-				s.mu.Lock()
-				s.history += d
-				if len(s.history) > historyBytes {
-					s.history = s.history[len(s.history)-historyBytes:]
-				}
-				s.mu.Unlock()
-				s.send(message{data: &d})
+				s.send(message{data: &d}, func() {
+					s.history += d
+					if len(s.history) > historyBytes {
+						s.history = s.history[len(s.history)-historyBytes:]
+					}
+				})
 			}
 			if err != nil {
 				return
@@ -247,11 +317,11 @@ func (t *Terminals) start(name, kind, container, command, file string, args []st
 				code = ws.ExitStatus()
 			}
 		}
-		s.mu.Lock()
-		s.exited = &code
-		s.info.Alive = false
-		s.mu.Unlock()
-		s.send(message{exit: &code})
+		s.input.close()
+		s.send(message{exit: &code}, func() {
+			s.exited = &code
+			s.info.Alive = false
+		})
 		_ = f.Close()
 		close(s.done)
 	}()
@@ -382,6 +452,7 @@ func (t *Terminals) Delete(name string) error {
 }
 
 func (s *session) stop() {
+	s.input.close()
 	if s.cmd != nil && s.cmd.Process != nil {
 		_ = s.cmd.Process.Signal(syscall.SIGHUP)
 	}
@@ -391,7 +462,7 @@ func (s *session) stop() {
 		code = *s.exited
 	}
 	s.mu.Unlock()
-	s.send(message{exit: &code})
+	s.send(message{exit: &code}, nil)
 	if s.mark != "" && s.info.Container != "" {
 		Reap(s.info.Container, s.mark)
 	}
@@ -432,6 +503,34 @@ type input struct {
 	} `json:"resize"`
 }
 
+// heldOutput is what a session prints while a viewer is still being sent the history.
+type heldOutput struct {
+	mu   sync.Mutex
+	text strings.Builder
+	over bool
+}
+
+// keep holds d; false when the replay is over, or when so much is held that the session has to wait for the viewer.
+func (h *heldOutput) keep(d string) bool {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if h.over || h.text.Len() >= historyBytes {
+		return false
+	}
+	h.text.WriteString(d)
+	return true
+}
+
+// take answers what is held; with nothing left the replay is over and nothing more is held.
+func (h *heldOutput) take() string {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	d := h.text.String()
+	h.text.Reset()
+	h.over = d == ""
+	return d
+}
+
 // Attach streams a session to one viewer until it detaches (the call is cancelled) or the session ends.
 func (t *Terminals) Attach(c *rpc.Call, name string, cols, rows int) (Exit, error) {
 	t.mu.Lock()
@@ -443,49 +542,82 @@ func (t *Terminals) Attach(c *rpc.Call, name string, cols, rows int) (Exit, erro
 	if cols > 0 && rows > 0 {
 		s.resize(cols, rows)
 	}
-	s.mu.Lock()
-	hist := s.history
-	exited := s.exited
-	s.mu.Unlock()
-	if hist != "" {
-		_ = c.Emit(Data{Data: hist, Replay: true})
-	}
+	ended := make(chan int, 1)
+	// turn is held until the replay went out: the session's end waits behind it. What it prints meanwhile is held, not
+	// waited with: a PTY nobody reads stops the program, for every viewer
+	var turn sync.Mutex
+	turn.Lock()
+	var held heldOutput
+	id, hist, exited := s.view(func(m message) {
+		if m.exit != nil {
+			// not waited for here: ending a session does not hang on a viewer whose link is slow
+			go func() {
+				turn.Lock()
+				defer turn.Unlock()
+				select {
+				case ended <- *m.exit:
+				default:
+				}
+			}()
+			return
+		}
+		if m.data == nil || held.keep(*m.data) {
+			return
+		}
+		turn.Lock()
+		defer turn.Unlock()
+		_ = c.Emit(Data{Data: *m.data})
+	})
+	defer s.unview(id)
+	func() {
+		defer turn.Unlock()
+		if hist != "" {
+			_ = c.Emit(Data{Data: hist, Replay: true})
+		}
+		for d := held.take(); d != ""; d = held.take() {
+			_ = c.Emit(Data{Data: d})
+		}
+	}()
 	if exited != nil {
 		e := *exited
 		return Exit{&e}, nil
 	}
-	ended := make(chan int, 1)
-	id := s.view(func(m message) {
-		if m.data != nil {
-			_ = c.Emit(Data{Data: *m.data})
-		}
-		if m.exit != nil {
-			select {
-			case ended <- *m.exit:
-			default:
-			}
-		}
-	})
-	defer s.unview(id)
+	// said from here, not from the reading goroutine: sending can block too
+	full := make(chan struct{}, 1)
+	var told atomic.Bool
 	c.OnInput(func(raw json.RawMessage) {
 		var in input
 		if json.Unmarshal(raw, &in) != nil {
 			return
 		}
 		if in.Data != nil {
-			s.write(*in.Data)
+			if s.write(*in.Data) {
+				told.Store(false)
+			} else if !s.input.ended() && !told.Swap(true) {
+				select {
+				case full <- struct{}{}:
+				default:
+				}
+			}
 		}
 		if in.Resize != nil && in.Resize.Cols > 0 && in.Resize.Rows > 0 {
 			s.resize(int(min(in.Resize.Cols, 1000)), int(min(in.Resize.Rows, 500)))
 		}
 	})
-	select {
-	case code := <-ended:
-		return Exit{&code}, nil
-	case <-c.Ctx.Done():
-		return Exit{}, nil
+	for {
+		select {
+		case code := <-ended:
+			return Exit{&code}, nil
+		case <-c.Ctx.Done():
+			return Exit{}, nil
+		case <-full:
+			_ = c.Emit(Data{Data: inputFull})
+		}
 	}
 }
+
+// inputFull is what a viewer reads in the terminal when input was not taken.
+const inputFull = "\r\n[Vigil: the program is not reading its input and too much is waiting. What you just typed or pasted was left out.]\r\n"
 
 // Run is one command on this host without a TTY: its output streamed as it comes (stderr marked), its exit status.
 func (t *Terminals) Run(c *rpc.Call, command string) (map[string]int, error) {
@@ -500,6 +632,7 @@ func (t *Terminals) Run(c *rpc.Call, command string) (map[string]int, error) {
 	cmd.Env = proc.CleanEnv()
 	out, _ := cmd.StdoutPipe()
 	errp, _ := cmd.StderrPipe()
+	proc.OwnGroup(cmd)
 	if err := cmd.Start(); err != nil {
 		return nil, err
 	}
@@ -523,13 +656,19 @@ func (t *Terminals) Run(c *rpc.Call, command string) (map[string]int, error) {
 	wg.Add(2)
 	go pump(out, false)
 	go pump(errp, true)
+	stopped := make(chan struct{})
 	stop := context.AfterFunc(c.Ctx, func() {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
-		time.AfterFunc(5*time.Second, func() { _ = cmd.Process.Kill() })
+		defer close(stopped)
+		proc.StopGroup(cmd.Process.Pid)
+		// a process that left the group may hold the output open for ever
+		_ = out.Close()
+		_ = errp.Close()
 	})
-	defer stop()
 	wg.Wait()
 	err := cmd.Wait()
+	if !stop() {
+		<-stopped
+	}
 	code := 0
 	var ee *exec.ExitError
 	if errors.As(err, &ee) {
@@ -594,7 +733,7 @@ func (t *Terminals) Execute(c *rpc.Call, name, command string, init *Spec) (map[
 	buf := ""
 	started := false
 	finished := false
-	vid := s.view(func(m message) {
+	vid, _, _ := s.view(func(m message) {
 		mu.Lock()
 		defer mu.Unlock()
 		if finished {
@@ -635,7 +774,9 @@ func (t *Terminals) Execute(c *rpc.Call, name, command string, init *Spec) (map[
 		}
 	})
 	defer s.unview(vid)
-	s.write("printf '%s\\n' '" + start + "'; " + command + "; printf '%s:%s\\n' '" + end + "' \"$?\"\n")
+	if !s.write("printf '%s\\n' '" + start + "'; " + command + "; printf '%s:%s\\n' '" + end + "' \"$?\"\n") {
+		return nil, fmt.Errorf("%s takes no input now: it ended, or its program is not reading what was sent before", name)
+	}
 	select {
 	case code := <-result:
 		return map[string]int{"exit_code": code}, nil

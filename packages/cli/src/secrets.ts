@@ -16,7 +16,7 @@ export interface SecretsCli {
   call<T = any>(
     name: string,
     params?: object,
-  ): Promise<{ ok: true; status: number; data: T } | { ok: false; status: number; error: string }>;
+  ): Promise<{ ok: true; status: number; data: T } | { ok: false; status: number; error: string; code?: string }>;
   die(msg: string, code?: number): never;
   readHidden(prompt: string): Promise<string>;
   /** UnlockSecrets with VIGIL_SECRETS_PASSWORD or a prompt */
@@ -89,10 +89,14 @@ export async function secretsCommand(rest: string[], cli: SecretsCli): Promise<v
   const env = typeof flags.env === 'string' ? flags.env : 'base';
   const path = typeof flags.path === 'string' ? flags.path : '/';
   const at = { path, name, env };
-  /** A call that reads a value: asked again once after the secrets password, when that is what was missing. */
+  /**
+   * A call that reads a value: asked again once after the secrets password, only when Core says that is what was
+   * missing (err.secrets.unlockFirst). A key told it reads only inside its reveal paths is not asked for a password
+   * that cannot help it.
+   */
   const reading = async <T>(call: string, params: object): Promise<T> => {
     let r = await cli.call<T>(call, params);
-    if (!r.ok && r.status === 403 && /secrets password/i.test(r.error) && (await cli.unlock())) r = await cli.call<T>(call, params);
+    if (!r.ok && r.status === 403 && r.code === 'err.secrets.unlockFirst' && (await cli.unlock())) r = await cli.call<T>(call, params);
     if (!r.ok) return die(`${call}: ${r.error}`);
     return r.data;
   };

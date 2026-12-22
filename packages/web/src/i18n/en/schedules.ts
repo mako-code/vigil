@@ -25,7 +25,7 @@ export default {
   'schedules.nothingRunsEveryScheduleOn': "nothing runs: every schedule that is on runs later",
   'schedules.on': "On",
   'schedules.paused': "Paused",
-  'schedules.ranAgo': "ran {ago}",
+  'schedules.ranAgo': "Ran {ago}",
   'schedules.readingTheSchedules': "Reading the schedules…",
   'schedules.schedules': "Schedules",
   'schedules.searchSchedules': "Search schedules",

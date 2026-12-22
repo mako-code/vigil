@@ -58,6 +58,9 @@ func logger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(os.Stdout, o))
 }
 
+// stopWithin is how long the calls still running have to end when the agent is told to stop.
+const stopWithin = 15 * time.Second
+
 func run() int {
 	log := logger()
 	// msb's own store (each sandbox's environment, the terminals' transcripts) is this user's alone
@@ -104,6 +107,9 @@ func run() int {
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGTERM, syscall.SIGINT)
 	defer stop()
+	// when Core dies the log it reads goes with it: a line written then fails, in place of ending the agent before the
+	// running calls put things right (Notify, not Ignore: a child would inherit that)
+	signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE)
 	if cfg.ExitWithStdin {
 		// Core's own agent ends with Core: its stdin is a pipe Core holds, closed when Core goes (however it goes)
 		go func() {
@@ -111,7 +117,17 @@ func run() int {
 			stop()
 		}()
 	}
+	a.StartLeft(ctx)
 	srv := server.New(a, log)
+	// the connections go first: that cancels every running call, and each then has until the end of stopWithin to put
+	// right what it changed
+	settle := func() {
+		end := time.Now().Add(stopWithin)
+		srv.Wait(3 * time.Second)
+		if !a.Wait(time.Until(end)) {
+			log.Warn(fmt.Sprintf("Calls were still running %d s after the agent was told to stop: stopping without them", int(stopWithin.Seconds())))
+		}
+	}
 	var wg sync.WaitGroup
 	failed := make(chan error, 1)
 	listening := false
@@ -148,10 +164,10 @@ func run() int {
 	case err := <-failed:
 		log.Error("The agent cannot listen: " + err.Error())
 		stop()
-		srv.Wait(3 * time.Second)
+		settle()
 		return 1
 	}
-	srv.Wait(3 * time.Second)
+	settle()
 	done := make(chan struct{})
 	go func() { wg.Wait(); close(done) }()
 	select {

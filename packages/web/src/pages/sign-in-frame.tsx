@@ -29,11 +29,12 @@ export function useBrandTitle(brand: string | undefined, step: string) {
 }
 
 /**
- * The ground: the app's own background, flat. One column (narrow for signing in, `wide` for the two-step setup), a
- * little above the middle on a wider screen and from the top on a phone: Core's brand at its head, then the screen. At
- * the foot, quiet, the version Core runs and the credit Etro's licence asks for. The column fades in once as the page
- * first draws (Reduce motion: there at once). Behind it all, while the person keeps the sky on, the night sky turns
- * slowly, centred and reaching past every corner (components/sky; still under Reduce motion).
+ * The ground: the app's own background, flat. One column (narrow for signing in, `wide` for the two-step setup), set
+ * from the top at one height on every screen of a size (Core's own pages, own/OwnPage.tsx, stand at the same one), so
+ * the brand never moves and a column that grows, such as by a refusal's line, grows downward: Core's brand at its
+ * head, then the screen. At the foot, quiet, the version Core runs and the credit Etro's licence asks for. The column
+ * fades in once as the page first draws (Reduce motion: there at once). Behind it all, while the person keeps the sky
+ * on, the night sky turns slowly, centred and reaching past every corner (components/sky; still under Reduce motion).
  */
 export function SignInFrame({ info, wide, children }: { info: AuthInfo; wide?: boolean; children: ReactNode }) {
   return (
@@ -43,7 +44,7 @@ export function SignInFrame({ info, wide, children }: { info: AuthInfo; wide?: b
           <NightSky place="center" />
         </OptionalArt>
       </div>
-      <main className="flex flex-1 items-start justify-center px-4 pt-10 pb-8 sm:items-center sm:px-6 sm:pt-12 sm:pb-24">
+      <main className="flex flex-1 items-start justify-center px-4 pt-10 pb-8 sm:px-6 sm:pt-28 sm:pb-24">
         <div
           className={cn(
             'grid w-full min-w-0 grid-cols-1 content-start gap-8 transition-opacity duration-(--etro-dur-reveal) starting:opacity-0 reduced:transition-none',

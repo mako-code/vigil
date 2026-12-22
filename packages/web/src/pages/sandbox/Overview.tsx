@@ -25,6 +25,7 @@ import {
   TimerIcon,
 } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
+import { stripAnsi } from '@/etro/lib/ansi';
 import { read } from '../../lib/api';
 import { store, useList } from '../../lib/store';
 import { useValue } from '../../lib/signal';
@@ -243,7 +244,7 @@ function LatestOutput(p: { sb: SandboxRecord; running: boolean; state?: string }
           ref={focusWhenScrollable}
           className="focus-visible:focus-ring-inset max-h-80 overflow-auto rounded-lg border border-border bg-muted/40 px-3 py-2 font-mono text-meta leading-relaxed break-all whitespace-pre-wrap text-foreground"
         >
-          {log.value.map((l) => l.text).join('\n')}
+          {log.value.map((l) => stripAnsi(l.text)).join('\n')}
         </pre>
       )}
     </Section>
@@ -326,7 +327,7 @@ function LoadFigures(p: { sb: SandboxRecord; running: boolean; listed: NonNullab
   const net = rates ? splitUnit(rate(rates.rx)) : null;
   return (
     <section aria-labelledby={`load-${p.sb.id}`} className="grid min-w-0 gap-2">
-      <div className="flex flex-wrap items-baseline gap-x-3 px-1">
+      <div className="flex flex-wrap items-baseline gap-x-3">
         <h2 id={`load-${p.sb.id}`} className="text-ui font-medium text-foreground">
           {t('sandbox.load')}
         </h2>
@@ -336,7 +337,6 @@ function LoadFigures(p: { sb: SandboxRecord; running: boolean; listed: NonNullab
         <Figure
           label="CPU"
           icon={GaugeIcon}
-          series="cpu"
           live
           value={cpuNow !== undefined ? pctWords(cpuNow) : '—'}
           meter={cpuNow !== undefined ? Math.min(1, cpuNow / 100) : undefined}
@@ -354,7 +354,6 @@ function LoadFigures(p: { sb: SandboxRecord; running: boolean; listed: NonNullab
         <Figure
           label={t('sandbox.memory')}
           icon={MemoryChipIcon}
-          series="mem"
           live
           value={last ? bytes(last.memory_bytes) : '—'}
           meter={memShare}
@@ -365,7 +364,6 @@ function LoadFigures(p: { sb: SandboxRecord; running: boolean; listed: NonNullab
         <Figure
           label={t('sandbox.network')}
           icon={SwapVerticalIcon}
-          series="net"
           live
           value={net ? net[0] : '—'}
           unit={net ? t('sandbox.splitunitIn', { splitUnit: net[1] }) : undefined}
@@ -389,7 +387,7 @@ function LoadFigures(p: { sb: SandboxRecord; running: boolean; listed: NonNullab
         <Figure
           label={t('sandbox.upFor')}
           icon={TimerIcon}
-          value={<span className="text-title">{last ? uptime(last.uptime_secs) : '—'}</span>}
+          value={<span>{last ? uptime(last.uptime_secs) : '—'}</span>}
           line={t('sandbox.sinceItsLastStart')}
         />
       </Figures>
@@ -403,7 +401,7 @@ function Reach(p: { status: SandboxStatus; links: string[] }) {
   const ports = p.status.ports ?? [];
   const local = ports.find((x) => !x.public);
   const none = !ports.length && !p.links.length;
-  const row = cn('flex min-w-0 items-start gap-3 px-4 py-2.5 text-ui');
+  const row = cn('flex min-w-0 items-start gap-3 px-5 py-2.5 text-ui');
   const link = cn(row, 'hover:bg-accent focus-visible:focus-ring');
   return (
     <Section title={t('sandbox.howToReachIt')} flush={!none}>

@@ -170,9 +170,13 @@ export function VolumeBackupRules({ server, canWrite }: { server: { id: string; 
               {s.dir ? t('volume.thisServerSFolderDir', { dir: s.dir }) : ''}
             </span>
             {canWrite ? (
-              <Button variant="ghost" size="sm" onClick={() => setS3Open(true)}>
-                {s.s3 ? t('volume.changeS3') : t('volume.setUpS3')}
-              </Button>
+              // data-card-actions: the quiet button's padding hangs outside the text edges, so its word ends where the
+              // head's Add rule ends, and starts at the text edge when it wraps under the line
+              <span data-card-actions="" className="flex">
+                <Button variant="ghost" size="sm" onClick={() => setS3Open(true)}>
+                  {s.s3 ? t('volume.changeS3') : t('volume.setUpS3')}
+                </Button>
+              </span>
             ) : null}
           </div>
         </>

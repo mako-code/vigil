@@ -18,7 +18,7 @@
  * focusable, aria-disabled, with its reason on hover and focus (components/why.tsx).
  */
 import { createPortal } from 'react-dom';
-import { useShellApi } from './page';
+import { CardHead, hasBody, useShellApi } from './page';
 import { focusWhenScrollable } from '../lib/scroll-focus';
 import { createContext, useContext, useId, useState, type ReactNode } from 'react';
 import { Button } from '@/etro/ui/button';
@@ -292,9 +292,13 @@ function Fence({ children }: { children?: ReactNode }) {
 }
 
 /**
- * A form section: a card with its title and a line under it, its rows divided by hairlines. On a page the person may
- * only read, the rows here show values, and a page's own controls inside it are disabled (a disabled fieldset reaches
- * every input, select and button inside).
+ * A form section: a card with its title and a line under it, its rows divided by hairlines. Its head is a Section's
+ * (page.tsx `CardHead`: the same offsets, its rule edge to edge), and the hairlines between its rows run edge to edge
+ * too, as a table's rows do in a Section. A body that draws nothing just now (a closed Collapsible's content, which
+ * Etro unmounts) leaves the head alone, unruled (styles/app.css, `data-form-body`), so a collapsed section is never a
+ * rule over nothing; it needs nothing from the page. On a page the person may only read, the rows here show
+ * values, and a page's own controls inside it are disabled (a disabled fieldset reaches every input, select and button
+ * inside).
  */
 export function FormSection(p: {
   title?: ReactNode;
@@ -306,25 +310,29 @@ export function FormSection(p: {
   className?: string;
   id?: string;
 }) {
+  const body = hasBody(p.children);
+  const end =
+    p.aside || p.actions ? (
+      <>
+        {p.aside ? <span className="text-ui text-muted-foreground">{p.aside}</span> : null}
+        {p.actions}
+      </>
+    ) : undefined;
   return (
     <section
       id={p.id}
       data-slot="form-section"
       className={cn('@container min-w-0 rounded-xl border border-border bg-card text-card-foreground', p.className)}
     >
-      {p.title || p.description || p.aside || p.actions ? (
-        <header className="grid gap-0.5 px-5 pt-4 pb-3">
-          <div className="flex min-h-7 items-center gap-3">
-            {p.title ? <h3 className="min-w-0 flex-1 text-title">{p.title}</h3> : <span className="flex-1" />}
-            {p.aside ? <span className="text-ui text-muted-foreground">{p.aside}</span> : null}
-            {p.actions ? <div className="flex items-center gap-2">{p.actions}</div> : null}
-          </div>
-          {p.description ? <p className="max-w-[80ch] text-ui text-muted-foreground">{p.description}</p> : null}
-        </header>
+      {p.title || p.description || end ? <CardHead title={p.title} description={p.description} actions={end} ruled={body} heading /> : null}
+      {body ? (
+        <div
+          data-form-body=""
+          className="grid pb-1 [&>*+*]:border-t [&>*+*]:border-border [&>fieldset>*+*]:border-t [&>fieldset>*+*]:border-border"
+        >
+          <Fence>{p.children}</Fence>
+        </div>
       ) : null}
-      <div className="grid pb-1 [&>*]:border-t [&>*]:border-border [&>fieldset>*]:border-t [&>fieldset>*]:border-border">
-        <Fence>{p.children}</Fence>
-      </div>
     </section>
   );
 }
@@ -343,8 +351,13 @@ const useRowId = () => useContext(RowId);
 
 /**
  * One setting: its label and help in the left third, its control in the right two thirds (one column of controls, never
- * a ragged right edge); under 700 px of card the label over its control. `stack` gives the control the whole column (a
- * code editor, a long list); `dependent` steps in under the row it hangs off.
+ * a ragged right edge); under 700 px of card the label over its control. Every control in the column stops at one cap
+ * (`max-w-2xl`, Tailwind's container token), whatever the row's layout: a field, a select, a code editor, a list of
+ * tags and a block of fields end on the same edge, a narrower control (a switch) before it. `stack` gives each of its
+ * parts a line of its own, as wide as the cap (a code editor, a long list, a block of fields); `dependent` steps in
+ * under the row it hangs off: its label steps in beside a rule, its control stays in the column with the others
+ * (stacked under 700 px, the whole row steps in). A label hyphenates in German alone (a long compound in a narrow
+ * column); help text breaks at spaces in every language, and a long token in it breaks without a hyphen.
  */
 export function FormRow(p: {
   label: ReactNode;
@@ -362,20 +375,33 @@ export function FormRow(p: {
       data-dependent={p.dependent ? '' : undefined}
       className={cn(
         'grid min-w-0 gap-x-8 gap-y-2 px-5 py-3 @[700px]:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]',
-        p.dependent && 'pl-10',
+        p.dependent && '@max-[700px]:ps-10',
         p.className,
       )}
     >
-      <div className={cn('grid content-start gap-0.5 @[700px]:pt-1.5', p.dependent && 'border-l-2 border-border pl-3')}>
-        <label id={`${id}-label`} htmlFor={id} className="text-ui font-medium text-foreground">
+      {/* a long German label breaks at a syllable; help text at spaces (a hyphen inside a name, a command or a
+          placeholder would read as another one); a token too long for the column breaks without a hyphen, never
+          past it */}
+      <div
+        className={cn(
+          'grid min-w-0 content-start gap-0.5 hyphens-manual wrap-break-word @[700px]:pt-1.5',
+          p.dependent && 'border-s-2 border-border ps-3',
+        )}
+      >
+        <label
+          id={`${id}-label`}
+          htmlFor={id}
+          className="text-ui font-medium text-foreground [&:lang(de)]:hyphens-auto [&_:is(code,.font-mono)]:hyphens-manual"
+        >
           {p.label}
         </label>
         {p.description ? <div className="max-w-[60ch] text-ui text-muted-foreground">{p.description}</div> : null}
       </div>
+      {/* loose words in the column (a value, a Mono) are the form's size, as a field's are */}
       <div
         className={cn(
-          'flex min-h-8 min-w-0 flex-wrap items-center gap-2',
-          p.layout !== 'stack' && '[&>[data-slot=input],&>[data-slot=input-frame],&>[data-slot=input-group]]:max-w-[560px]',
+          'flex min-h-8 min-w-0 flex-wrap items-center gap-2 text-ui [&>*]:max-w-2xl',
+          p.layout === 'stack' && 'flex-col items-stretch',
         )}
       >
         <RowId.Provider value={id}>{p.children}</RowId.Provider>
@@ -690,7 +716,7 @@ function RowSelect<T extends string>(p: { value: T; onChange: (v: T) => void; op
   const id = useRowId();
   return (
     <Select<T> items={p.options} value={p.value ?? null} onValueChange={(v) => v !== null && p.onChange(v)}>
-      <SelectTrigger id={id} className="w-full max-w-[560px] min-w-48">
+      <SelectTrigger id={id} className="w-full min-w-48">
         <SelectValue />
       </SelectTrigger>
       <SelectContent>
@@ -735,7 +761,7 @@ export function ListRow(p: {
     );
   return (
     <FormRow label={p.label} description={p.line} dependent={p.dependent}>
-      <div className="grid w-full max-w-[560px] gap-1.5">
+      <div className="grid w-full gap-1.5">
         <RowTags value={value} onChange={(v) => p.d.set(p.k, v)} placeholder={p.placeholder ?? t('parts.addOne')} label={p.label} />
         {offer.length ? (
           <div className="flex flex-wrap gap-1">
@@ -817,7 +843,7 @@ function RowText(p: { value: string; onChange: (v: string) => void; placeholder?
       minRows={2}
       maxRows={8}
       spellCheck={false}
-      className="max-w-[560px] font-mono"
+      className="font-mono"
     />
   );
 }

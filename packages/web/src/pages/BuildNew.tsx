@@ -32,6 +32,7 @@ import {
   Choice,
   Choices,
   FlowMore,
+  FlowGate,
   FlowPage,
   FlowSteps,
   GitSourceView,
@@ -615,7 +616,7 @@ function imageStep(d: BuildDraft): FlowStep {
         <Toggle
           control={<Switch checked={d.buildNow} onCheckedChange={d.setBuildNow} />}
           label={t('build.buildNow')}
-          line={t('build.buildNowLine')}
+          line={t('build.buildNowLine', { button: t('build.build') })}
         />
       </div>
     ),
@@ -697,6 +698,14 @@ function BuildSummary({ d }: { d: BuildDraft }) {
 }
 
 export function BuildNew() {
+  return (
+    <FlowGate type="Build" page={{ title: t('build.newBuild'), sub: t('build.anImageBuiltFromA') }}>
+      <BuildFlow />
+    </FlowGate>
+  );
+}
+
+function BuildFlow() {
   const d = useBuildDraft();
   const { flow } = d;
   return (

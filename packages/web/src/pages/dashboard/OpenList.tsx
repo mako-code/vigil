@@ -9,6 +9,7 @@
  * Actions follow the access level on each list row.
  * ExecButton also hides itself for an execution the person may never start. A row opens what it is about.
  */
+import { cn } from '@/etro/lib/utils';
 import { useState } from 'react';
 import { Button, buttonVariants } from '@/etro/ui/button';
 import { ChevronDownIcon, CommitIcon, DownloadIcon, SyncIcon } from '@/etro/ui/icons';
@@ -83,7 +84,7 @@ export function OpenList({ items, kind }: { items: Attention[]; kind: 'alerts' |
       }
       actions={
         kind === 'alerts' ? (
-          <A href="/alerts" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+          <A href="/alerts" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
             {t('dashboard.allAlerts')}
           </A>
         ) : undefined

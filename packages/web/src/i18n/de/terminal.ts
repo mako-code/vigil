@@ -39,7 +39,7 @@ export default {
   'terminal.itsShellEndsAndIts': "Die Shell wird beendet und ihr Verlauf gelöscht. Programme, die sie im Vordergrund gestartet hat, stoppen.",
   'terminal.kept': "Gespeichert",
   'terminal.keptOnItsServerIt': "Bleibt auf dem Server und läuft weiter, auch wenn du die Seite verlässt – bis du die Sitzung schließt.",
-  'terminal.keptUntilYouCloseIt': "bleibt, bis du es schließt",
+  'terminal.keptUntilYouCloseIt': "Bleibt, bis du es schließt",
   'terminal.mode': "Modus",
   'terminal.name': "Name",
   'terminal.nameDidnTClose': "{name} konnte nicht geschlossen werden",

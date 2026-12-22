@@ -3,9 +3,10 @@
  * vertical nav at a time. "Back to Vigil" at its top goes back to the page the person was on before
  * Settings; then the settings pages this person may open, in their five groups (shell/settings-pages), each with its
  * quiet fact, the current one lit (Etro's SidebarMenuButton glides its tint from row to row). In the drawer under
- * 840 px it is the drawer's content, as the places are.
+ * 840 px it is the drawer's content, as the places are. The current page's row is scrolled into sight when the page
+ * changes (the nearest edge, so a row already in sight stays where it is).
  */
-import { useEffect } from 'react';
+import { useEffect, useRef } from 'react';
 import { SidebarGroup, SidebarGroupLabel, SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/etro/ui/sidebar';
 import { ArrowLeftIcon } from '@/etro/ui/icons';
 import { A, useLocation } from '../lib/router';
@@ -21,12 +22,16 @@ export function SettingsNav({ onGo }: { onGo: () => void }) {
   useValue(store.tags);
   const core = useValue(store.core);
   const back = useValue(outside);
+  const nav = useRef<HTMLElement>(null);
   useEffect(() => {
     refreshFacts();
   }, [pathname]);
+  useEffect(() => {
+    nav.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' });
+  }, [pathname]);
   const name = core?.title ?? 'Vigil'; // i18n-ignore: the product's name
   return (
-    <nav aria-label={t('settings.settingsPages')} data-settings-nav="">
+    <nav ref={nav} aria-label={t('settings.settingsPages')} data-settings-nav="">
       <SidebarGroup className="py-1">
         <SidebarMenu>
           <SidebarMenuItem>

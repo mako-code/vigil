@@ -40,6 +40,8 @@ export interface Col {
   only?: 'card' | 'row';
   /** in a row: after the tags (an app's last deploy) */
   tail?: boolean;
+  /** when rows stack (a phone): no name beside it, it rides at the end of the row's first line (a strip its own label names) */
+  bare?: boolean;
   cell: (r: ListItem, d: ListData) => ReactNode;
 }
 
@@ -99,13 +101,16 @@ const flatSeries = (xs: number[], idle?: number) => {
   return idle !== undefined ? hi < idle : hi - Math.min(...xs) <= Math.max(0.5, hi * 0.03);
 };
 
-/** a figure now and its last minutes as a line (nothing running: a dash) */
+/** where a line or a meter would be when there is no figure: an empty track, so the dash sits where a figure does */
+const NoTrack = () => <span aria-hidden="true" className="block h-px w-full bg-border" />;
+
+/** a figure now and its last minutes as a line (nothing running: a dash at the end of an empty track) */
 function LoadLine({ values, now, text, label }: { values: number[]; now: number | null | undefined; text: string; label: string }) {
   const known = now !== null && now !== undefined;
   return (
     <span className="inline-flex w-full min-w-0 items-center gap-2">
       <span className="min-w-0 flex-1">
-        {values.length > 1 && known ? <Sparkline data={values} label={label} height={18} locale={locale()} /> : null}
+        {values.length > 1 && known ? <Sparkline data={values} label={label} height={18} locale={locale()} /> : known ? null : <NoTrack />}
       </span>
       <span className="shrink-0 tabular-nums">{known ? text : <Dash />}</span>
     </span>
@@ -160,7 +165,7 @@ function Meter({ value, text, title, className }: { value: number | null; text: 
   return (
     <span className={cn('inline-flex w-full min-w-0 items-center gap-2', className)} title={title}>
       <span className="min-w-0 flex-1">
-        {value !== null ? <Progress value={Math.round(value * 100)} aria-label={title ?? String(text)} /> : null}
+        {value !== null ? <Progress value={Math.round(value * 100)} aria-label={title ?? String(text)} /> : <NoTrack />}
       </span>
       <span className="shrink-0 tabular-nums">{text}</span>
     </span>
@@ -321,6 +326,7 @@ const strip = (label: () => string): Col => ({
   },
   px: 132,
   viz: true,
+  bare: true,
   cell: (r, d) => <RunStrip runs={d.activity.runsOf(r.id)} label={`${r.name}, ${lower(label())}`} />,
 });
 const usualCol: Col = {

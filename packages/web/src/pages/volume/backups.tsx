@@ -140,14 +140,16 @@ export function BackupsList(p: {
                       href={`/volume-data/backup/download?${new URLSearchParams({ server: p.server, id: b.id })}`}
                       download=""
                       aria-label={t('volume.downloadTheBackupOfDatetime', { dateTime: dateTime(b.created_at) })}
-                      className={buttonVariants({ variant: 'ghost', size: 'xs' })}
+                      className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}
                     >
                       <DownloadIcon aria-hidden="true" />
                       <span className="max-sm:sr-only">{t('volume.download')}</span>
                     </a>
+                    {/* the row's height, as Restore and Download beside it: Etro has no icon-only button that small */}
                     <Button
                       variant="ghost"
-                      size="icon-sm"
+                      size="xs"
+                      className="aspect-square px-0"
                       aria-label={t('volume.deleteTheBackupOfDatetime', { dateTime: dateTime(b.created_at) })}
                       title={t('volume.deleteTheBackupOfDatetime', { dateTime: dateTime(b.created_at) })}
                       onClick={() => void del(b)}
@@ -161,7 +163,7 @@ export function BackupsList(p: {
           ))}
         </div>
       ) : p.list.value ? (
-        <div className="grid gap-3 px-4 py-4">
+        <div className="grid gap-3 px-5 py-4">
           <p className="max-w-[80ch] text-ui text-muted-foreground">{t('volume.aBackupIsACompressed')}</p>
           {p.onBackUp ? (
             <span>
@@ -217,7 +219,7 @@ export function BackupPlan(p: { server: string; volume: string; settings: Read<V
   return (
     <Section
       title={t('volume.onASchedule')}
-      description={s ? (rules.length ? t('volume.tTakeIt', { n: rules.length }) : t('volume.noRuleTakesIt')) : undefined}
+      description={s && rules.length ? t('volume.tTakeIt', { n: rules.length }) : undefined}
       actions={
         <A href={`/servers/${p.server}?tab=settings`} morph={false} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
           {t('volume.itsServerSRules')}
@@ -256,7 +258,7 @@ export function BackupPlan(p: { server: string; volume: string; settings: Read<V
               />
             ))
           ) : (
-            <p className="px-3 py-2.5 text-ui text-muted-foreground">{t('volume.noRuleBacksVolumeUp', { volume: p.volume })}</p>
+            <p className="px-3.5 py-2.5 text-ui text-muted-foreground">{t('volume.noRuleBacksVolumeUp', { volume: p.volume })}</p>
           )}
           <Row
             lead={

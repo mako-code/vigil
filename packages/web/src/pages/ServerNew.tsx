@@ -11,19 +11,24 @@
  *
  * Someone who may not create servers gets the reason, not a form Core would refuse.
  */
-import { EmptyState, EmptyStateDescription, EmptyStateHeader, EmptyStateMedia, EmptyStateTitle } from '@/etro/ui/empty-state';
 import { Spinner } from '@/etro/ui/spinner';
-import { ContainerIcon, GlobeIcon, KeyIcon, KeyRoundIcon, LinkIcon, ServerIcon, TerminalIcon } from '@/etro/ui/icons';
-import { mayCreate, useUser } from '../lib/store';
-import { FlowPage, FlowSteps, Summary, type SummaryRow } from '../components/NewFlow';
+import { ContainerIcon, GlobeIcon, KeyIcon, KeyRoundIcon, LinkIcon, TerminalIcon } from '@/etro/ui/icons';
+import { FlowGate, FlowPage, FlowSteps, Summary, type SummaryRow } from '../components/NewFlow';
 import { t } from '../i18n';
 import { useConnect, type Connect } from './server-new/draft';
 import { connectSteps, MODE_ICON } from './server-new/steps';
 
 export function ServerNew() {
-  useUser();
-  if (!mayCreate('Server')) return <NotYours />;
-  return <Connecting />;
+  return (
+    <FlowGate
+      type="Server"
+      page={{ title: t('server.connectAServer'), sub: t('server.runVigilSAgentOn') }}
+      title={t('server.youMayNotConnectServers')}
+      why={t('server.askAnAdminToConnect')}
+    >
+      <Connecting />
+    </FlowGate>
+  );
 }
 
 function Connecting() {
@@ -141,22 +146,5 @@ function ConnectSummary({ c }: { c: Connect }) {
         ) : undefined
       }
     />
-  );
-}
-
-/** Someone who may not create servers: why, in place of the flow. */
-function NotYours() {
-  return (
-    <FlowPage type="Server" title={t('server.connectAServer')} sub={t('server.runVigilSAgentOn')}>
-      <EmptyState>
-        <EmptyStateHeader>
-          <EmptyStateMedia>
-            <ServerIcon aria-hidden="true" />
-          </EmptyStateMedia>
-          <EmptyStateTitle>{t('server.youMayNotConnectServers')}</EmptyStateTitle>
-          <EmptyStateDescription>{t('server.askAnAdminToConnect')}</EmptyStateDescription>
-        </EmptyStateHeader>
-      </EmptyState>
-    </FlowPage>
   );
 }

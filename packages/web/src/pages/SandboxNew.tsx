@@ -7,6 +7,7 @@
  * summary's head grows into the sandbox's page. `?server=` and `?image=` (the list's quick boot) choose for you; with
  * both, it opens on the size.
  */
+import { Token } from '../components/app-parts';
 import { useState } from 'react';
 import { Button } from '@/etro/ui/button';
 import { Field, FieldDescription, FieldLabel } from '@/etro/ui/field';
@@ -24,6 +25,7 @@ import {
   Choice,
   Choices,
   FlowMore,
+  FlowGate,
   FlowPage,
   FlowSteps,
   NameField,
@@ -96,6 +98,14 @@ function SwitchRow(p: { on: boolean; onChange: (on: boolean) => void; title: str
 }
 
 export function SandboxNew() {
+  return (
+    <FlowGate type="Sandbox" page={{ title: t('sandbox.newSandbox'), sub: t('sandbox.aMicrovmFromAnyImage') }}>
+      <SandboxFlow />
+    </FlowGate>
+  );
+}
+
+function SandboxFlow() {
   const query = useQuery();
   const [initial] = useState(() => ({ server: query.get('server') ?? '', image: query.get('image') ?? '' }));
   const flow = useFlowRun('Sandbox');
@@ -211,10 +221,7 @@ export function SandboxNew() {
             <span className="grid gap-0.5">
               <span className="font-medium">{t('sandbox.noServerCanRunSandboxes2')}</span>
               <span>
-                <Msg
-                  k="sandbox.aSandboxNeedsAServer"
-                  values={{ MSB_INSTALL, code: (inner) => <code className="font-mono break-all">{inner}</code> }}
-                />
+                <Msg k="sandbox.aSandboxNeedsAServer" values={{ MSB_INSTALL, code: (inner) => <Token>{inner}</Token> }} />
               </span>
             </span>
           </Notice>

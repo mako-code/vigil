@@ -15,6 +15,7 @@
  * Create/Rotate/RemoveSwarmConfig(s), Create/Rotate/RemoveSwarmSecret(s); Vigil's InitSwarm and LeaveSwarm on a
  * server.
  */
+import { redact as redactText } from '@vigil/shared';
 import { redactDeep, searchRedacted } from '../secrets.ts';
 import { swarmServiceSecrets } from './apps.ts';
 import type { AgentMethod, AgentMethods, Log, Resource, SwarmNode, SwarmService, User } from '@vigil/shared';
@@ -418,6 +419,22 @@ export function startSwarmMonitoring() {
   setTimeout(() => allResources('Swarm').forEach((sw) => void refreshSwarm(sw.id)), 1500).unref?.();
 }
 
+/** A swarm config's text travels as base64: hidden as the text it is, or what comes back is neither. */
+function configHidden<T>(r: T, secrets: string[]): T {
+  const spec = (r as { Spec?: { Data?: string } } | undefined)?.Spec;
+  const raw = Buffer.from(spec?.Data ?? '', 'base64');
+  const text = raw.toString('utf8');
+  // bytes that are no text are hidden as they come
+  if (!spec?.Data || !Buffer.from(text, 'utf8').equals(raw)) return redactDeep(r, secrets);
+  const hidden = redactDeep({ ...r, Spec: { ...spec, Data: '' } }, secrets);
+  return { ...hidden, Spec: { ...hidden.Spec, Data: Buffer.from(redactText(text, secrets)).toString('base64') } };
+}
+
+/** What docker shows of one thing on a swarm, with the secrets its apps were started with hidden, as its logs hide them. */
+async function inspected(sw: Resource<'Swarm'>, method: Parameters<typeof onManager>[1], params: object, hide = redactDeep) {
+  return hide(await onManager(sw, method as 'swarm.service.inspect', params as { id: string }), swarmServiceSecrets(sw.id));
+}
+
 export function registerSwarm() {
   // ---------------------------------------------------------------- reads
   read('GetSwarmStatus', async (p: { swarm: string; fresh?: boolean }, ctx) => {
@@ -433,11 +450,11 @@ export function registerSwarm() {
   });
   read('ListSwarmNodes', (p: { swarm: string }, ctx) => onManager(swarmFor(p, ctx.user), 'swarm.nodes', {}));
   read('InspectSwarmNode', (p: { swarm: string; node: string }, ctx) =>
-    onManager(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.node.inspect', { id: need(p.node, 'node') }),
+    inspected(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.node.inspect', { id: need(p.node, 'node') }),
   );
   read('ListSwarmServices', (p: { swarm: string }, ctx) => onManager(swarmFor(p, ctx.user), 'swarm.services', {}));
   read('InspectSwarmService', (p: { swarm: string; service: string }, ctx) =>
-    onManager(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.service.inspect', { id: need(p.service, 'service') }),
+    inspected(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.service.inspect', { id: need(p.service, 'service') }),
   );
   // a service's log read through its swarm hides secrets as an app's own log does, and is searched
   // after they are hidden
@@ -471,19 +488,19 @@ export function registerSwarm() {
     onManager(swarmFor(p, ctx.user), 'swarm.tasks', { service: p.service }),
   );
   read('InspectSwarmTask', (p: { swarm: string; task: string }, ctx) =>
-    onManager(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.task.inspect', { id: need(p.task, 'task') }),
+    inspected(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.task.inspect', { id: need(p.task, 'task') }),
   );
   read('ListSwarmStacks', (p: { swarm: string }, ctx) => onManager(swarmFor(p, ctx.user), 'swarm.stacks', {}));
   read('InspectSwarmStack', (p: { swarm: string; stack: string }, ctx) =>
-    onManager(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.stack.inspect', { name: need(p.stack, 'stack') }),
+    inspected(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.stack.inspect', { name: need(p.stack, 'stack') }),
   );
   read('ListSwarmConfigs', (p: { swarm: string }, ctx) => onManager(swarmFor(p, ctx.user), 'swarm.configs', {}));
   read('InspectSwarmConfig', (p: { swarm: string; config: string }, ctx) =>
-    onManager(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.config.inspect', { id: need(p.config, 'config') }),
+    inspected(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.config.inspect', { id: need(p.config, 'config') }, configHidden),
   );
   read('ListSwarmSecrets', (p: { swarm: string }, ctx) => onManager(swarmFor(p, ctx.user), 'swarm.secrets', {}));
   read('InspectSwarmSecret', (p: { swarm: string; secret: string }, ctx) =>
-    onManager(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.secret.inspect', { id: need(p.secret, 'secret') }),
+    inspected(swarmFor(p, ctx.user, 'View', 'Inspect'), 'swarm.secret.inspect', { id: need(p.secret, 'secret') }),
   );
   read('ListSwarmNetworks', (p: { swarm: string }, ctx) => onManager(swarmFor(p, ctx.user), 'swarm.networks', {}));
   // Vigil: the command a new node runs to join. Workers need Operate on the swarm; managers need Manage.

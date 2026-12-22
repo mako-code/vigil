@@ -137,6 +137,8 @@ export class RpcPeer {
   open(m: string, p: unknown, o?: CallOptions): CallHandle<unknown>;
   open(m: string, p: unknown, o: CallOptions = {}): CallHandle<unknown> {
     const id = this.nextId++;
+    // a run cancelled between two steps: its signal has fired already and will not fire again, so the call never leaves
+    if (o.signal?.aborted) return { result: Promise.reject(new RpcError('Cancelled', 'cancelled')), input: () => {}, cancel: () => {} };
     let settled = false;
     const result = new Promise<unknown>((resolve, reject) => {
       if (this.closed) return reject(new RpcError('Not connected', 'disconnected'));
@@ -174,7 +176,13 @@ export class RpcPeer {
         e.reject(new RpcError('Cancelled', 'cancelled'));
       }
     };
-    o.signal?.addEventListener('abort', cancel, { once: true });
+    if (o.signal) {
+      // a run's signal outlives each of its calls: a finished one lets go of it
+      const { signal } = o;
+      signal.addEventListener('abort', cancel, { once: true });
+      const release = () => signal.removeEventListener('abort', cancel);
+      result.then(release, release);
+    }
     return { result, input: (d) => !settled && this.write({ t: 'in', id, d }), cancel };
   }
 

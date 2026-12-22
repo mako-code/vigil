@@ -422,9 +422,8 @@ function S3Section({ status }: { status: Read<Status> }) {
               <span className="text-meta text-muted-foreground">{t('settings.everyBackupCanAlsoGo')}</span>
             </span>
           </span>
-          <CodeBlock label={t('settings.s3Settings')} className="whitespace-pre-wrap [overflow-wrap:anywhere]">
-            {t('settings.vigilBackupS3BucketVigil')}
-          </CodeBlock>
+          {/* each env line stays whole, as it is copied: a narrow card scrolls the block sideways (CodeBlock) */}
+          <CodeBlock label={t('settings.s3Settings')}>{t('settings.vigilBackupS3BucketVigil')}</CodeBlock>
         </div>
       )}
     </Section>

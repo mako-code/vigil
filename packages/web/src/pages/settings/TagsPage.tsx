@@ -234,6 +234,9 @@ export function TagsPage() {
           columns={[{ label: t('settings.colKind') }, { label: t('settings.colTagged'), num: true }, { label: '', wide: true }]}
           rows={kinds}
           keyOf={(k) => k.type}
+          // on a phone the bar column is gone: the name takes every width the count leaves it ("Benachrichtigungskanäle"
+          // whole), and is cut only when even that is too narrow
+          className="max-sm:[&_tbody_td:first-child]:w-full max-sm:[&_tbody_td:nth-child(2)]:whitespace-nowrap"
           cells={(k) => [
             <A href={`/${SLUG[k.type]}`} morph={false} className="rounded-sm outline-none hover:underline focus-visible:focus-ring">
               <NameCell lead={<Tile icon={TYPE_ICON[k.type]} size="sm" tone={k.tagged ? 'mark' : undefined} />} name={kindNames(k.type)} />

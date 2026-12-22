@@ -205,12 +205,10 @@ export function EncryptionSection({ k, onKeysChanged }: { k: BackupKey; onKeysCh
                 ] as [ReactNode, ReactNode][])
               : []),
             ...(st.old.length
-              ? ([
-                  [
-                    t('settings.keptForOlderBackups'),
-                    <span className="font-mono text-[0.95em]">{list(st.old.map((o) => o.fingerprint))}</span>,
-                  ],
-                ] as [ReactNode, ReactNode][])
+              ? ([[t('settings.keptForOlderBackups'), <span className="font-mono">{list(st.old.map((o) => o.fingerprint))}</span>]] as [
+                  ReactNode,
+                  ReactNode,
+                ][])
               : []),
           ]}
         />

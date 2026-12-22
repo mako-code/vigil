@@ -70,7 +70,7 @@ export interface FigureProps {
   extra?: ReactNode;
   /** beside its words at the end (a ring, a few bars) */
   trailing?: ReactNode;
-  /** its chart series: its icon and chart in the series' colour */
+  /** its chart series (marked on the card as `data-series`): the series' colour is its chart's only, its icon stays quiet */
   series?: 'cpu' | 'mem' | 'net';
   /** a reading that comes and goes: the first arrives, later ones roll */
   live?: boolean;
@@ -87,7 +87,6 @@ const split = (v: string) => {
   const m = /^(\d[\d.,:]*)(%|\s+(.+))?$/.exec(v.trim());
   return m ? { n: m[1]!, unit: m[2] === '%' ? '%' : m[3] } : null;
 };
-const SERIES_INK = { cpu: 'text-chart-1', mem: 'text-chart-2', net: 'text-chart-3' } as const;
 const PART_INK = {
   live: 'bg-foreground',
   warn: 'bg-warning',
@@ -127,13 +126,7 @@ export function Figure(p: FigureProps) {
                 aria-hidden="true"
                 className={cn(
                   'size-4 shrink-0',
-                  tone === 'fail'
-                    ? 'text-destructive-text'
-                    : tone === 'warn'
-                      ? 'text-warning-text'
-                      : p.series
-                        ? SERIES_INK[p.series]
-                        : undefined,
+                  tone === 'fail' ? 'text-destructive-text' : tone === 'warn' ? 'text-warning-text' : 'text-muted-foreground',
                 )}
               />
             ) : null}

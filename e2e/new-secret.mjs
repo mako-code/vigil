@@ -6,6 +6,21 @@ import { checkInBrowsers } from './browser-core.mjs';
 const slot = (p) => p.locator('[data-page-slot]');
 const dialog = (p) => p.locator('[data-new-secret-dialog]');
 
+/** Escape with something typed asks first: Keep editing keeps it all, Leave without saving drops it. */
+async function escapeTyped(page, form) {
+  const question = page.getByRole('alertdialog');
+  for (const leave of [false, true]) {
+    await page.keyboard.press('Escape');
+    await question.waitFor();
+    await question
+      .getByRole('button', { name: leave ? /^(Leave without saving|Ohne Speichern verlassen)$/ : /^(Keep editing|Weiter bearbeiten)$/ })
+      .click();
+    await question.waitFor({ state: 'hidden' });
+    if (!leave) assert.ok(await form.isVisible(), 'the dialog stays open with what was typed');
+  }
+  await form.waitFor({ state: 'hidden' });
+}
+
 /** Each field gets its own line on a phone, even after Generate replaces the field with a longer message. */
 async function newSecretOnPhone(page, lang, shots) {
   await slot(page).locator('[data-new-secret]').first().click();
@@ -50,8 +65,7 @@ async function newSecretOnPhone(page, lang, shots) {
       if (generating) await base.getByRole('button', { name: lang === 'de' ? 'Eingeben' : 'Type' }).click();
     }
   }
-  await page.keyboard.press('Escape');
-  await form.waitFor({ state: 'hidden' });
+  await escapeTyped(page, form);
   await page.setViewportSize({ width: 390, height: 900 });
 }
 
@@ -68,6 +82,16 @@ await checkInBrowsers({ approveSignUps: true, env: { VIGIL_LOCAL_AGENT: 'false' 
     await page.goto(core.url + '/secrets');
     await newSecretOnPhone(page, lang, shots);
     console.log('ok', lang, 'typed and generated values at 320px and 390px');
+    // Import: an empty one closes at once, a pasted file is asked about
+    const pasted = page.locator('[data-import-dialog]');
+    await slot(page).locator('[data-import]').first().click();
+    await pasted.waitFor();
+    await page.keyboard.press('Escape');
+    await pasted.waitFor({ state: 'hidden' });
+    await slot(page).locator('[data-import]').first().click();
+    await pasted.getByRole('textbox', { name: /\.env/ }).fill('A=1\nB=2\n');
+    await escapeTyped(page, pasted);
+    console.log('ok', lang, 'Escape asks before a pasted file is gone');
   }
   const writes = [];
   page.on('request', (req) => {
@@ -118,8 +142,7 @@ await checkInBrowsers({ approveSignUps: true, env: { VIGIL_LOCAL_AGENT: 'false' 
   await page.goto(core.url + '/secrets');
   await start('PARTIAL_CLOSE');
   await field('stage').fill('discard-this');
-  await page.keyboard.press('Escape');
-  await form.waitFor({ state: 'hidden' });
+  await escapeTyped(page, form);
   await slot(page).getByText('PARTIAL_CLOSE', { exact: true }).first().waitFor();
   await slot(page).locator('[data-new-secret]').first().click();
   assert.equal(await field('stage').inputValue(), '');

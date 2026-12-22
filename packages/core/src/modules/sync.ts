@@ -354,8 +354,11 @@ function scopeTarget(scope: string): { type: 'Server' | 'Swarm'; id: string } | 
 }
 /** A non-admin sees plain values only, ones they may read in their environment, and a server's own only as its reader. */
 function varVisible(v: VarDecl, user: User): boolean {
+  return user.admin || user.super_admin || (!v.is_secret && varListed(v, user));
+}
+/** May this person know of it: View on it in its environment, and on the server or swarm it is for. */
+function varListed(v: VarDecl, user: User): boolean {
   if (user.admin || user.super_admin) return true;
-  if (v.is_secret) return false;
   const env = findEnv(v.env || 'base');
   if (!env || !canSecret(user, env, secretKey(v.path, v.name), 'View')) return false;
   return !v.scope_target || can(user, v.scope_target, 'View');
@@ -1302,6 +1305,14 @@ interface Fetched {
   logs: Log[];
 }
 
+/** Reads one path. One that holds no blueprint file, where leaving out deletes, is an error: a disk that is not mounted reads as an empty folder. */
+async function declaring(deletes: boolean, path: string, files: FileContents[], errors: FileContents[], read: () => Promise<void> | void) {
+  const before = files.length + errors.length;
+  await read();
+  if (deletes && files.length + errors.length === before)
+    errors.push({ path, contents: 'No blueprint file is there, so nothing is deleted' });
+}
+
 /** The sync's files from its source. Git syncs are fetched only when `fetch` (else the last fetched files). */
 async function fetchSource(sync: Resource<'Blueprint'>, fetch: boolean, signal?: AbortSignal, ref?: DeployRef): Promise<Fetched> {
   const c = sync.config;
@@ -1313,7 +1324,8 @@ async function fetchSource(sync: Resource<'Blueprint'>, fetch: boolean, signal?:
     const files: FileContents[] = [];
     const errors: FileContents[] = [];
     const base = hostBase(sync);
-    for (const p of c.paths.length ? c.paths : [base]) readHostTree(base, p, files, errors, walked);
+    for (const p of c.paths.length ? c.paths : [base])
+      await declaring(c.delete, p, files, errors, () => readHostTree(base, p, files, errors, walked));
     return { files, errors, walked, logs: [] };
   }
   const info = sync.info as BlueprintInfo & { walked?: string[] };
@@ -1342,7 +1354,7 @@ async function fetchSource(sync: Resource<'Blueprint'>, fetch: boolean, signal?:
     );
   const files: FileContents[] = [];
   const errors: FileContents[] = [];
-  for (const p of paths) await readAgentTree(server, dir, p, files, errors, walked);
+  for (const p of paths) await declaring(c.delete, p, files, errors, () => readAgentTree(server, dir, p, files, errors, walked));
   return { files, errors, walked, hash: g.hash, message: g.message, logs: g.logs };
 }
 
@@ -1388,11 +1400,15 @@ function planFiles(
   return { plan, problems: plan.problems, usernames };
 }
 
+/** The blueprint with its deletes off: for files that were read in part, where what is missing may still be declared. */
+const keepsAll = (sync: Resource<'Blueprint'>, f: Fetched | undefined): Resource<'Blueprint'> =>
+  f?.errors.length ? { ...sync, config: { ...sync.config, delete: false } } : sync;
+
 async function compute(sync: Resource<'Blueprint'>, fetch: boolean, signal?: AbortSignal, ref?: DeployRef): Promise<Computed> {
   let fetched: Fetched | undefined;
   try {
     fetched = await fetchSource(sync, fetch, signal, ref);
-    const r = planFiles(sync, fetched.files, fetched.walked);
+    const r = planFiles(keepsAll(sync, fetched), fetched.files, fetched.walked);
     // the blueprint's own files, read and understood, say who they name now; ones that were not leave what was known
     // (a name stays reserved while its blueprint cannot be read). Files someone only sends to be planned never get here
     if (r.usernames && !fetched.errors.length) rememberBlueprintUsernames(sync.id, r.usernames);
@@ -2038,10 +2054,9 @@ export function registerSync() {
       if (p.include_secrets) {
         // the secrets these resources use (a secret's value is never written)
         const text = docs.join('\n');
+        const named = new Set(referencedVariables(text));
         const used = currentVariables().filter(
-          (v) =>
-            new Set(referencedVariables(text)).has(v.name) ||
-            (new Set(referencedVariables(text)).has(secretKey(v.path, v.name)) && varVisible(v, ctx.user)),
+          (v) => (named.has(v.name) || named.has(secretKey(v.path, v.name))) && varListed(v, ctx.user),
         );
         for (const v of used) docs.push(yamlDocument(secretDoc(v)));
       }
@@ -2171,11 +2186,15 @@ export function registerSync() {
       throw new Error(r.error ?? 'Nothing to read');
     }
     const plan = r.plan;
+    const unread = r.fetched?.errors ?? [];
+    for (const e of unread) ctx.update.err(`${e.path}: ${e.contents}`);
+    if (unread.length && s.config.delete)
+      ctx.update.err('Not every path could be read, so nothing is deleted: what is missing may be declared there.');
     ctx.update.out(
       `${r.fetched?.files.length ?? 0} file${r.fetched?.files.length === 1 ? '' : 's'}${r.fetched?.hash ? ` at ${r.fetched.hash.slice(0, 8)}` : ''}: ${plan.resource_changes.length} resource changes, ${plan.secret_changes.length} secret changes, ${plan.group_changes.length} user group changes, ${plan.deploys.length} to deploy`,
     );
     for (const w of plan.problems) ctx.update.err(`warning: ${problemText(w)}`);
-    ctx.update.end(true);
+    ctx.update.end(!unread.length);
     const n = plan.ops.length + plan.varOps.length + plan.groupOps.length + plan.deploys.length;
     if (!n)
       ctx.update.push({
@@ -2187,7 +2206,7 @@ export function registerSync() {
         start_ts: now(),
         end_ts: now(),
       });
-    const failures = n ? await applyPlan(s, plan, ctx, { type: p.resource_type, names: p.resources }) : 0;
+    const failures = n ? await applyPlan(keepsAll(s, r.fetched), plan, ctx, { type: p.resource_type, names: p.resources }) : 0;
     const after = getResource('Blueprint', s.id);
     updateInfo('Blueprint', s.id, {
       last_synced_at: now(),
@@ -2197,6 +2216,7 @@ export function registerSync() {
     if (r.fetched?.hash) ctx.update.update.commit_hash = r.fetched.hash;
     await refresh(after.id, false);
     if (failures) throw new Error(`${failures} change${failures === 1 ? '' : 's'} did not apply`);
+    if (unread.length) throw new Error(`Applied what could be read; ${unread.map((e) => e.path).join(', ')} could not be`);
   });
   // writing a sync's files or committing it changes what it declares: admins only, like editing it, refused before a
   // run is recorded

@@ -262,8 +262,10 @@ function effectiveSecretPermission(user: User, env: GrantEnvironment, key: strin
   const ks = user.key_scope;
   if (!ks) return e;
   if (ks.access !== 'Manage') e.level = minLevel(e.level, ks.access === 'View' ? 'View' : 'Operate');
-  // a key reveals inside its own reveal paths, and never more than its person may. One without any: only its
-  // person's whole self (Manage, on all resources), which then needs the secrets password like the person does
+  // a key reveals inside its own reveal paths, and never more than its person may. One without any reveals nothing
+  // but an admin's whole key (Manage, on all resources), which is that admin and needs the secrets password as the
+  // admin does; a non-admin's whole key keeps Reveal here but never reads a value (secrets-lock.ts
+  // readsOnlyInRevealPaths: RevealSecret and CreateSecretShare refuse it, requireReveal)
   if (ks.reveal_paths?.length) e.reveal = e.reveal && ks.reveal_paths.some((p) => secretPatternMatches(p, env, key));
   else if (limitedKey(user)) e.reveal = false;
   return e;

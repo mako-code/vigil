@@ -739,7 +739,8 @@ async function boot(dataDir: string): Promise<ChildProcess> {
   });
   proc.stdout!.on('data', (d) => (out += d));
   proc.stderr!.on('data', (d) => (out += d));
-  for (let i = 0; i < 100; i++) {
+  // as long as startCore waits (helpers.ts): a cold start beside a busy suite takes longer than 10 s
+  for (let i = 0; i < 300; i++) {
     try {
       if ((await fetch(`http://127.0.0.1:${v.port}/health`)).ok) return proc;
     } catch {}

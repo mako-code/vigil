@@ -10,7 +10,7 @@ Mark an environment **protected** when a wrong value there would hurt: usually P
 vigil write UpdateSecretEnvironment '{"env": "production", "protected": true}'
 ```
 
-In the app, an admin opens the environment, turns on **Protected** on its **Settings** tab, and presses **Save**. A protected environment shows **Protected** in its header, and a lock beside its name on a secret's page.
+In the app, an admin or someone whose role [manages secret environments](/security/users#capabilities) opens the environment, turns on **Protected** on its **Settings** tab, and presses **Save**. A protected environment shows **Protected** in its header, and a lock beside its name on a secret's page.
 
 Three things change.
 

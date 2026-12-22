@@ -193,13 +193,14 @@ function Grid({
   let row = 0;
   return (
     <>
-      <Table caption={label} data-permission-matrix="" onKeyDown={moveInGrid}>
+      {/* flush in its card, as the other tables in a card: no box of its own inside the card's */}
+      <Table caption={label} data-permission-matrix="" onKeyDown={moveInGrid} containerClassName="rounded-none border-0 bg-transparent">
         <TableHeader>
           <TableRow>
             <TableHead className={cn('align-bottom', sticky)}>{t('settings.resources')}</TableHead>
             {COLS.map((c) => (
-              <TableHead key={c.id} className="min-w-20 align-bottom whitespace-normal max-md:min-w-16" title={colHint(c)}>
-                <span className="grid gap-0.5 py-1">
+              <TableHead key={c.id} className="min-w-20 align-top text-center whitespace-normal max-md:min-w-16" title={colHint(c)}>
+                <span className="grid justify-items-center gap-0.5 py-1">
                   <span className="text-ui font-medium text-foreground">{colWord(c)}</span>
                   {compact ? null : <span className="text-meta font-normal text-muted-foreground max-md:hidden">{colHint(c)}</span>}
                 </span>
@@ -250,7 +251,7 @@ function Grid({
                   const was = saved[it];
                   return (
                     <TableRow key={it} data-type={it}>
-                      <TableHead scope="row" className={cn('pl-9! max-md:pl-6! [tbody_&]:font-normal', sticky)}>
+                      <TableHead scope="row" className={cn('pl-9! [tbody_&]:font-normal', sticky)}>
                         {kindNames(it)}
                       </TableHead>
                       {COLS.map((c, ci) => {
@@ -293,7 +294,7 @@ function Grid({
       {/* on a phone the heads say their word only: what each column means is said under the grid, at full width */}
       <dl
         data-grid-legend=""
-        className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-border px-4 py-3 text-meta md:hidden"
+        className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1.5 border-t border-border px-5 py-3 text-meta md:hidden"
       >
         {COLS.map((c) => (
           <div key={c.id} className="contents">
@@ -367,19 +368,22 @@ export function TypeMatrix(p: {
   };
   return (
     <>
-      {p.lockedWhy ? <p className="px-4 pt-3 text-ui text-muted-foreground">{p.lockedWhy}</p> : null}
+      {p.lockedWhy ? <p className="px-5 pt-3 text-ui text-muted-foreground">{p.lockedWhy}</p> : null}
       <Grid label={p.label} value={value} saved={saved.all} onChange={change} lockedWhy={p.lockedWhy} compact={p.compact} />
       {p.onSave ? (
-        <SaveBar
-          dirty={changed.length > 0}
-          count={changed.length}
-          review={<GrantReview changed={changed} saved={saved.all} value={value} />}
-          onReset={d.reset}
-          conflict={d.conflictBar}
-          onSave={async () => {
-            await p.onSave!(changed.map((it) => [it, value[it] ?? { level: 'None', specific: [] }]));
-          }}
-        />
+        // at rest the bar sits inside the card it saves, clear of its edge
+        <div className="pb-4">
+          <SaveBar
+            dirty={changed.length > 0}
+            count={changed.length}
+            review={<GrantReview changed={changed} saved={saved.all} value={value} />}
+            onReset={d.reset}
+            conflict={d.conflictBar}
+            onSave={async () => {
+              await p.onSave!(changed.map((it) => [it, value[it] ?? { level: 'None', specific: [] }]));
+            }}
+          />
+        </div>
       ) : null}
     </>
   );
@@ -428,7 +432,7 @@ export function ResourceGrants({ target, disabled }: { target: UserTarget; disab
             <FaultNotice of={r} />
           </div>
         ) : !r.value ? (
-          <p role="status" className="px-4 py-3 text-ui text-muted-foreground">
+          <p role="status" className="px-5 py-3 text-ui text-muted-foreground">
             {t('settings.readingGrants')}
           </p>
         ) : rows.length ? (
@@ -441,6 +445,8 @@ export function ResourceGrants({ target, disabled }: { target: UserTarget; disab
                 <Row
                   key={g.id}
                   data-row={g.id}
+                  // the name and its type are short: they give way (down to 8rem) so the level and the toggles share their line
+                  className="[&>span:nth-child(2)]:basis-32"
                   lead={<RowTile icon={TYPE_ICON[it.type]} />}
                   title={
                     pattern ? (
@@ -505,14 +511,15 @@ export function ResourceGrants({ target, disabled }: { target: UserTarget; disab
             })}
           </RowList>
         ) : null}
-        <AddGrant
-          open={adding}
-          onClose={() => setAdding(false)}
-          onAdd={async (rt, perm) => {
-            if (await set(rt, perm)) setAdding(false);
-          }}
-        />
       </Section>
+      {/* outside the card: a card with no grants is its header alone */}
+      <AddGrant
+        open={adding}
+        onClose={() => setAdding(false)}
+        onAdd={async (rt, perm) => {
+          if (await set(rt, perm)) setAdding(false);
+        }}
+      />
       {!r.fault && paths.length > 0 && <SecretPathGrants grants={paths} />}
     </>
   );
@@ -715,7 +722,7 @@ export function ThroughGroups({ user, groups }: { user: Person; groups: Group[] 
               <A
                 href={`/settings/groups/${g.id}`}
                 data-morph-key={g.id}
-                className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring"
+                className="flex min-w-0 items-center gap-3 px-5 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring"
               >
                 <RowTile icon={GroupIcon} />
                 <span className="grid min-w-0 flex-1 gap-0.5">

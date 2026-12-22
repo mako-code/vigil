@@ -238,7 +238,9 @@ test('E: an HTTP and a TCP check of an nginx: CheckFailing opens after its retri
   assert.ok(raw.points.some((p: any) => p.ok) && raw.points.some((p: any) => !p.ok), 'passes and failures kept');
   const hourly = await v.read('GetCheckHistory', { app: d.id, name: 'web', hours: 72 });
   assert.equal(hourly.resolution, 'hour');
-  assert.ok(hourly.points[0].n >= raw.points.length - 1);
+  // (two rows when the run went over a full hour)
+  const kept = hourly.points.reduce((n: number, p: { n: number }) => n + p.n, 0);
+  assert.ok(kept >= raw.points.length - 1, `${kept} of ${raw.points.length}`);
   // every check the caller may read, for a dashboard
   const all = await v.read<any[]>('ListChecks', {});
   assert.ok(all.some((x) => x.target.id === d.id && x.name === 'web' && x.target_name === `${P}nginx`));

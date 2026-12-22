@@ -103,7 +103,7 @@ export function RunsOnRow(p: { d: { draft: Record<string, any>; set: (k: string,
             p.d.set('build_machine', v.startsWith('machine:') ? v.slice(8) : '');
           }}
         >
-          <SelectTrigger aria-label={t('build.runsOn')} className="w-full max-w-[560px] min-w-48">
+          <SelectTrigger aria-label={t('build.runsOn')} className="w-full min-w-48">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>

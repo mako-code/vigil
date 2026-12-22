@@ -10,11 +10,11 @@ A **maintenance window** is a time when you expect trouble: a server's planned r
 
 | On | Keeps quiet |
 |---|---|
-| A **server** | the alerts about that server, and its apps and sandboxes |
+| A **server** | the alerts about that server, and its apps, builds and sandboxes |
 | A **swarm** | the alerts about that swarm and the apps on it |
 | A **notification channel** | everything that notification channel would send |
 
-Add one in the Settings of the server, swarm or notification channel. A server with a window open now says **In a maintenance window** in its header; a swarm shows it on its Settings tab.
+Add one in the Settings of the server, swarm or notification channel. A server, swarm or notification channel with a window open now says **In a maintenance window** in its header.
 
 ## A window
 
@@ -63,6 +63,7 @@ config:
 
 - Alerts **open and resolve** as usual, and show on the Alerts page: you can see what happened during the window.
 - Uptime checks keep running; deploys, schedules and auto updates are not held.
+- A server's windows work the other way for [upgrading its agent](/operations/upgrading#maintenance-windows): it is upgraded only inside one, unless you upgrade it now anyway.
 - **Send a test** on a notification channel in a window says so, and sends nothing.
 
 ## Related

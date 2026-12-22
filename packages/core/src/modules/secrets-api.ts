@@ -19,13 +19,14 @@
  * `ListSecrets` is another call (diagnostics.ts: the names of Core's own and an agent's own secrets), so the list of
  * stored ones is ListStoredSecrets. An environment is named by its slug; `base` (or none) is the base one.
  */
-import { breakGlassOf, holdProtection, noteBypass } from '../approvals.ts';
+import { holdProtection, noteBypass, ownBreakGlass } from '../approvals.ts';
 import { hasCapability } from '../roles.ts';
 import type { PermissionLevel, ResourceTarget, ResourceType, SecretGenerator, SecretRotation, User } from '@vigil/shared';
 import {
   BASE_ENV,
   parseSecretPattern,
   PERMISSION_LEVELS,
+  secretPatternMatches,
   secretKey,
   secretSearchPaths,
   SECRETS_TYPE,
@@ -88,6 +89,7 @@ import {
   secretOf,
   secretsPolicy,
   setSecretKind,
+  summaryOf,
   setSecretsPolicy,
   submitChange,
   updateEnv,
@@ -103,7 +105,7 @@ import {
   type VersionRow,
 } from '../secret-store.ts';
 import { changedSecrets, Interpolator, secretContext, type SecretsOf } from '../secrets.ts';
-import { neverReveals, revealUnlocked, secretsPasswordSet } from '../secrets-lock.ts';
+import { neverReveals, readsOnlyInRevealPaths, revealUnlocked, secretsPasswordSet } from '../secrets-lock.ts';
 import { recordWrite } from '../updates.ts';
 import { noteEndedShares } from './secret-shares.ts';
 import { getUser, HttpError, SYSTEM_USER } from '../users.ts';
@@ -198,7 +200,7 @@ function mostIn(user: User, env: SecretEnv, grants: SecretGrant[]): { level: Per
   // a key does no more than it was made for
   const ks = user.key_scope;
   if (ks && ks.access === 'View' && rank(level) > rank('View')) level = 'View';
-  if (neverReveals(user) || (ks && !ks.reveal_paths?.length && ks.access !== 'Manage')) reveal = false;
+  if (neverReveals(user) || (ks && !ks.reveal_paths?.length && readsOnlyInRevealPaths(user))) reveal = false;
   return { level, reveal };
 }
 
@@ -222,6 +224,13 @@ const targetName = (type: string, id: string) =>
 /** May this session read a value it holds Reveal on: a key inside its own reveal paths, anyone else once unlocked. */
 export function requireReveal(user: User, env: SecretEnv, key: string) {
   if (neverReveals(user)) throw new HttpError(403, { code: 'err.secrets.neverHere' });
+  // a key that reads only inside its reveal paths is told so, not to enter a secrets password that cannot help it
+  const ks = user.key_scope;
+  if (ks && !ks.ci && (ks.reveal_paths?.length || readsOnlyInRevealPaths(user))) {
+    if (!ks.reveal_paths?.length) throw new HttpError(403, { code: 'err.secrets.keyHasNoRevealPaths', params: { key, env: env.name } });
+    if (!ks.reveal_paths.some((p) => secretPatternMatches(p, env, key)))
+      throw new HttpError(403, { code: 'err.secrets.outsideKeyRevealPaths', params: { key, env: env.name } });
+  }
   if (!secretsPermission(user, env, key).reveal)
     throw new HttpError(403, { code: 'err.secrets.youNeedReveal', params: { key, env: env.name } });
   // a key's reveal paths were given by someone who had unlocked: the key itself needs no secrets password
@@ -241,7 +250,7 @@ function versionOut(v: VersionRow, s: SecretRow, author: (id: string) => string)
     change_id: v.change_id,
     ...(v.target_type ? { target: { type: v.target_type, id: v.target_id }, target_name: targetName(v.target_type, v.target_id) } : {}),
     // a plain value is shown to whoever may read it; a secret's never is, here
-    ...(!s.is_secret && !v.removed ? { value: v.value } : {}),
+    ...(!s.is_secret && !v.sealed && !v.removed ? { value: v.value } : {}),
   };
 }
 
@@ -324,6 +333,8 @@ function changesOut(changes: ChangeRow[], user: User, envs: SecretEnv[]) {
   const byId = new Map(envs.map((e) => [e.id, e]));
   return changes.map((c) => {
     const env = byId.get(c.env_id);
+    // an environment that is gone has nobody's grants to ask: its names are the admins'
+    const shown = c.items.filter((i) => (env ? canRead(env, secretKey(i.path, i.name)) : isAdmin(user)));
     return {
       id: c.id,
       ts: c.ts,
@@ -332,7 +343,8 @@ function changesOut(changes: ChangeRow[], user: User, envs: SecretEnv[]) {
       env: env?.slug ?? c.env_id,
       // '' once the environment is gone: the UI says so in the reader's language
       env_name: env?.name ?? '',
-      summary: c.summary,
+      // the words name only what the reader may see
+      summary: shown.length === c.items.length || !env ? c.summary : summaryOf(env, shown, c.source),
       status: c.status,
       ...noteOf(c),
       source: c.source,
@@ -340,20 +352,16 @@ function changesOut(changes: ChangeRow[], user: User, envs: SecretEnv[]) {
       applied_at: c.applied_at,
       applied_by: c.applied_by ? author(c.applied_by) : '',
       ...(c.status === 'pending' ? { draft_digest: c.draft_digest } : {}),
-      items: c.items
-        .filter((i) => !env || canRead(env, secretKey(i.path, i.name)))
-        .map((i) => ({
-          path: i.path,
-          name: i.name,
-          key: secretKey(i.path, i.name),
-          kind: i.kind,
-          version: i.version,
-          prev_version: i.prev_version,
-          digest: short(i.digest),
-          ...(i.target_type
-            ? { target: { type: i.target_type, id: i.target_id }, target_name: targetName(i.target_type, i.target_id) }
-            : {}),
-        })),
+      items: shown.map((i) => ({
+        path: i.path,
+        name: i.name,
+        key: secretKey(i.path, i.name),
+        kind: i.kind,
+        version: i.version,
+        prev_version: i.prev_version,
+        digest: short(i.digest),
+        ...(i.target_type ? { target: { type: i.target_type, id: i.target_id }, target_name: targetName(i.target_type, i.target_id) } : {}),
+      })),
     };
   });
 }
@@ -604,7 +612,14 @@ function effectiveValues(user: User, env: SecretEnv, path: string, o: { inherit:
     const text = ip.text(secretRef(name));
     if (!ip.used.get(name)?.secret_id) continue;
     for (const [ref, u] of ip.used) {
-      if (!u.secret_id || checked.has(ref)) continue;
+      if (checked.has(ref)) continue;
+      // one of Core's own secrets inside a value (by its key, `/NAME`): read out as a base secret of that name is
+      if (u.source === 'core' && ref.startsWith('/')) {
+        checked.add(ref);
+        requireReveal(user, envs.get(BASE_ENV)!, ref);
+        secretNames.add(ref);
+      }
+      if (!u.secret_id) continue;
       checked.add(ref);
       const s = secretById(u.secret_id)!;
       const holder = envs.get(u.env_id)!;
@@ -620,6 +635,12 @@ function effectiveValues(user: User, env: SecretEnv, path: string, o: { inherit:
   return { values, secret, secretNames: [...secretNames], skipped: [...ip.missing] };
 }
 
+/** The environments that hold a value of a secret, now or in its history. */
+const envsWithValues = (s: SecretRow): SecretEnv[] => {
+  const ids = new Set(listVersions(s.id).flatMap((v) => (v.removed ? [] : [v.env_id])));
+  return listEnvs().filter((e) => ids.has(e.id));
+};
+
 /**
  * Deleting or moving a secret takes its value out of every environment at once, with no draft to approve.
  * Where one of them is protected that is nobody's to do alone, an admin's neither: only inside their break-glass
@@ -627,7 +648,7 @@ function effectiveValues(user: User, env: SecretEnv, path: string, o: { inherit:
  */
 function passProtected(user: User, guarded: SecretEnv[], key: string, operation: string) {
   if (!guarded.length) return;
-  const bg = breakGlassOf(user);
+  const bg = ownBreakGlass(user);
   if (!bg)
     throw new HttpError(409, { code: 'err.secrets.removeProtectedFirst', params: { key, envs: guarded.map((e) => e.name).join(', ') } });
   for (const e of guarded) noteBypass(bg, user, { type: 'SecretEnvironment', id: e.id, name: e.name }, operation, { names: [key] });
@@ -712,7 +733,8 @@ function registerEnvironments() {
       return { id: e.id, slug: e.slug, name: e.name, protected: e.protected, position: e.position };
     },
     {
-      summary: 'Make a secret environment with its own data key. Admins only.',
+      summary:
+        'Make a secret environment with its own data key. Admins, or a role that manages secret environments (`secrets.environments.manage`).',
       params: { name: 'string', slug: 'string?', protected: 'boolean?' },
     },
   );
@@ -764,7 +786,7 @@ function registerEnvironments() {
     },
     {
       summary:
-        'Rename, reorder, protect or unprotect a secret environment. Unprotecting one answers 202 with `approval_request`: someone else decides it under its approval policy (the admins when it has none), or an admin does it inside a break-glass window. Admins only.',
+        'Rename, reorder, protect or unprotect a secret environment. Unprotecting one answers 202 with `approval_request`: someone else decides it under its approval policy (the admins when it has none), or an admin does it inside a break-glass window. Admins, or a role that manages secret environments (`secrets.environments.manage`).',
       params: { env: 'string', name: 'string?', protected: 'boolean?', position: 'number?' },
     },
   );
@@ -808,7 +830,7 @@ function registerEnvironments() {
     },
     {
       summary:
-        'Delete a secret environment and destroy its data key: every value it held is unreadable from then on. `confirm` is its slug. A protected one answers 202 with `approval_request`: someone else decides it, as for unprotecting it. Admins only.',
+        'Delete a secret environment and destroy its data key: every value it held is unreadable from then on. `confirm` is its slug. A protected one answers 202 with `approval_request`: someone else decides it, as for unprotecting it. Admins, or a role that manages secret environments (`secrets.environments.manage`).',
       params: { env: 'string', confirm: 'string' },
     },
   );
@@ -1100,6 +1122,12 @@ function registerSecretValues() {
         requireSecret(ctx.user, e, from, 'Manage');
         requireSecret(ctx.user, e, to, 'Manage');
       }
+      // its history goes with it: a place where the mover holds Reveal gives them no value they may not read here
+      const versions = listVersions(s.id).filter((v) => !v.removed);
+      for (const e of envsWithValues(s)) {
+        const sealed = s.is_secret || versions.some((v) => v.env_id === e.id && v.sealed);
+        if (sealed && secretsPermission(ctx.user, e, to).reveal) requireReveal(ctx.user, e, from);
+      }
       const guarded = holding.filter((e) => e.protected);
       passProtected(ctx.user, guarded, from, 'MoveSecret');
       moveSecret(s, to_path, to_name);
@@ -1154,9 +1182,11 @@ function registerSecretValues() {
       if (generator) said.push(`generator ${generator.kind}`);
       if (p.description !== undefined) said.push('description');
       if (p.is_secret !== undefined && !!p.is_secret !== s.is_secret) {
-        for (const e of holding) requireSecret(ctx.user, e, key, 'Manage');
+        // every version changes with it, those of an environment that has no value now too
+        const every = envsWithValues(s);
+        for (const e of every) requireSecret(ctx.user, e, key, 'Manage');
         // a plain value is shown to everyone who may read it: making a secret plain is reading it
-        if (!p.is_secret) for (const e of holding) requireReveal(ctx.user, e, key);
+        if (!p.is_secret) for (const e of every) requireReveal(ctx.user, e, key);
         setSecretKind(s, !!p.is_secret);
         said.push(p.is_secret ? 'now a secret (its values are sealed)' : 'now plain (its values are shown)');
         if (!p.is_secret)
@@ -1224,15 +1254,18 @@ function registerReadingOne() {
         throw new HttpError(404, { code: 'err.secrets.noSecret', params: { key } });
       if (target && !isAdmin(ctx.user) && !can(ctx.user, { type: target.type, id: target.id }, 'View'))
         throw new HttpError(404, { code: 'err.noTypeId', params: { type: target.type, id: target.id } });
+      requireSecret(ctx.user, env, key, 'View');
       if (s.is_secret) requireReveal(ctx.user, env, key);
-      else requireSecret(ctx.user, env, key, 'View');
       const v =
         p.version !== undefined
           ? versionOf(s.id, env.id, Number(p.version), target?.type ?? '', target?.id ?? '')
           : currentVersion(s.id, env.id, target?.type ?? '', target?.id ?? '');
       if (!v || v.removed) throw new HttpError(404, { code: 'err.secrets.noValueThere', params: { key, env: env.name } });
+      // a version sealed while the name was a secret stays one, whatever the name is now
+      const sealed = s.is_secret || !!v.sealed;
+      if (sealed) requireReveal(ctx.user, env, key);
       const value = openVersion(v);
-      if (s.is_secret) {
+      if (sealed) {
         // a write: a run that names it, and the audit event beside it (who, which, from where; never the value)
         const summary = `${ctx.user.username} read ${key} in ${env.name}${target ? ` for ${target.type.toLowerCase()} ${target.name}` : ''} (version ${v.version})${ctx.user.key_scope ? ` with the API key ${ctx.user.key_scope.name}` : ''}`;
         const done = recordWrite('RevealSecret', SYS, ctx.user, summary);
@@ -1316,7 +1349,7 @@ function registerHistory() {
       let values;
       if (p.values) {
         // values only for who may read them, and each such read is recorded
-        if (s.is_secret) {
+        if (s.is_secret || a.sealed || b.sealed) {
           requireReveal(ctx.user, env, key);
           audit({
             type: 'secret.revealed',
@@ -1359,6 +1392,8 @@ function registerHistory() {
       const target = targetOf(p.target);
       const v = versionOf(s.id, env.id, Number(p.to_version), target?.type ?? '', target?.id ?? '');
       if (!v) throw new HttpError(404, { code: 'err.secrets.noVersion', params: { key, version: String(p.to_version) } });
+      // put back into a name that is plain now, a sealed value would be shown
+      if (v.sealed && !s.is_secret) requireReveal(ctx.user, env, key);
       const item: ChangeItem = {
         path: s.path,
         name: s.name,
@@ -1412,6 +1447,7 @@ function registerHistory() {
         const target = i.target_type ? { target: { type: i.target_type, id: i.target_id } } : {};
         const s = secretById(i.secret_id);
         const at = s ? { path: s.path, name: s.name } : { path: i.path, name: i.name };
+        if (prev?.sealed && s && !s.is_secret) requireReveal(ctx.user, env, keyOfSecret(s));
         return prev && !prev.removed ? { ...at, ...target, value: openVersion(prev) } : { ...at, ...target, remove: true };
       });
       requireWriteAll(ctx.user, env, items);
@@ -1523,6 +1559,8 @@ function registerHistory() {
       const items = restoreItems(env.id, ts);
       if (!items.length) return { status: 'unchanged', change_id: null };
       requireWriteAll(ctx.user, env, items);
+      // put back into a name that is plain now, a sealed value would be shown
+      for (const i of items) if (i.opens) requireReveal(ctx.user, env, secretKey(i.path, i.name));
       const note: ChangeNote = { code: 'restore', at: ts, ...(p.snapshot ? { snapshot: label } : {}) };
       return resultOut(submitChange({ env, items, user: ctx.user, source: 'restore', comment: p.comment, note }), ctx.user);
     },

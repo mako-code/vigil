@@ -11,6 +11,7 @@
  * Overview (sandbox/Overview), Logs, Terminal (sandbox/Shell, fetched with xterm when the tab opens), Run
  * (sandbox/RunCommand), Runs, Inspect (for those with Inspect), Settings (sandbox/Settings).
  */
+import { cn } from '@/etro/lib/utils';
 import { lazyTranslated } from '../i18n/lazy';
 import { TerminalBoundary } from '../components/LazyTerminal';
 import { Badge } from '@/etro/ui/badge';
@@ -37,6 +38,7 @@ import { useRead } from '../lib/reads';
 import { A, setQuery, useTab } from '../lib/router';
 import { runExecution } from '../lib/run';
 import { useLacksExecute } from '../lib/access';
+import { useMediaQuery } from '../lib/media';
 import { saidOr } from '../lib/alert-said';
 import { hrefOf } from '../lib/paths';
 import { ago, tick } from '../lib/format';
@@ -58,6 +60,7 @@ import { RunCommand } from './sandbox/RunCommand';
 import { Settings } from './sandbox/Settings';
 import { MOVING, UP, type SandboxRecord } from './sandbox/shape';
 import { t } from '../i18n';
+import { NotHere } from './NotFound';
 
 /** the shell and its terminal (xterm) come in a chunk of their own, fetched when the Terminal tab opens */
 const SandboxShell = lazyTranslated(() => import('./sandbox/Shell').then((m) => ({ default: m.SandboxShell })));
@@ -135,47 +138,100 @@ export function SandboxPage({ id }: { id: string }) {
       ];
 
   const up = UP.includes(state ?? '') || state === 'Stopping';
+  // on a phone the quieter actions fold into More, with their words: the header keeps Deploy and More (as a service's)
+  const fold = useMediaQuery('(max-width: 39.99rem)') && !lacks('DeploySandbox', { sandbox: sid });
+  const stopOff = moving && state !== 'Stopping';
+  const startOff = !deployed || moving;
+  const restartOff = !deployed || (moving && state !== 'Restarting');
+  const folded: OwnItem[] = !fold
+    ? []
+    : [
+        ...(up
+          ? lacks('StopSandbox', { sandbox: sid })
+            ? []
+            : [
+                {
+                  label: t('sandbox.stop'),
+                  icon: StopIcon,
+                  disabled: stopOff,
+                  why: stopOff ? busyWhy : undefined,
+                  onSelect: () =>
+                    void stopAsk().then((ok) => {
+                      if (ok) void runExecution('StopSandbox', { sandbox: sid }, name);
+                    }),
+                },
+              ]
+          : lacks('StartSandbox', { sandbox: sid })
+            ? []
+            : [
+                {
+                  label: t('sandbox.start'),
+                  icon: PlayIcon,
+                  disabled: startOff,
+                  why: startOff ? busyWhy : undefined,
+                  onSelect: () => void runExecution('StartSandbox', { sandbox: sid }, name),
+                },
+              ]),
+        ...(lacks('RestartSandbox', { sandbox: sid })
+          ? []
+          : [
+              {
+                label: t('sandbox.restart'),
+                icon: RefreshIcon,
+                disabled: restartOff,
+                why: restartOff ? busyWhy : undefined,
+                onSelect: () => void runExecution('RestartSandbox', { sandbox: sid }, name),
+              },
+            ]),
+        { label: '', separator: true },
+      ];
   const actions = sb ? (
     <>
-      {up ? (
+      {fold ? null : up ? (
         // keyed: Start in its place is another button, with no seal of Stop's
         <ExecButton
+          size="default"
           key="stop"
           name="StopSandbox"
           params={{ sandbox: sb.id }}
           label={t('sandbox.stop')}
           icon={<StopIcon aria-hidden="true" />}
-          disabled={moving && state !== 'Stopping'}
+          disabled={stopOff}
           why={busyWhy}
           confirm={stopAsk}
         />
       ) : (
         <ExecButton
+          size="default"
           key="start"
           name="StartSandbox"
           params={{ sandbox: sb.id }}
           label={t('sandbox.start')}
           icon={<PlayIcon aria-hidden="true" />}
-          disabled={!deployed || moving}
+          disabled={startOff}
+          why={busyWhy}
+        />
+      )}
+      {fold ? null : (
+        <ExecButton
+          size="default"
+          name="RestartSandbox"
+          params={{ sandbox: sb.id }}
+          label={t('sandbox.restart')}
+          icon={<RefreshIcon aria-hidden="true" />}
+          disabled={restartOff}
           why={busyWhy}
         />
       )}
       <ExecButton
-        name="RestartSandbox"
-        params={{ sandbox: sb.id }}
-        label={t('sandbox.restart')}
-        icon={<RefreshIcon aria-hidden="true" />}
-        disabled={!deployed || (moving && state !== 'Restarting')}
-        why={busyWhy}
-      />
-      <ExecButton
+        size="default"
         name="DeploySandbox"
         params={{ sandbox: sb.id }}
         label={deployed ? t('sandbox.redeploy') : t('sandbox.deploy')}
         icon={<RocketIcon aria-hidden="true" />}
         variant="default"
       />
-      <ResourceMoreButton type="Sandbox" resource={sb} items={moreItems} deleteBody={t('sandbox.theSandboxGoesAndIts')} />
+      <ResourceMoreButton type="Sandbox" resource={sb} items={[...folded, ...moreItems]} deleteBody={t('sandbox.theSandboxGoesAndIts')} />
     </>
   ) : undefined;
 
@@ -375,6 +431,7 @@ export function SandboxPage({ id }: { id: string }) {
     );
   else if (tab === 'settings') body = <Settings sb={sb} save={r.save} />;
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the header is drawn at once from the list and never replaced: a row flying into it needs it to stay */}
@@ -402,7 +459,7 @@ export function SandboxPage({ id }: { id: string }) {
 function SandboxRuns({ id, name }: { id: string; name: string }) {
   const history = useTargetRuns('Sandbox', id);
   const { runs } = history;
-  const linkCls = buttonVariants({ variant: 'ghost', size: 'xs' });
+  const linkCls = cn(buttonVariants({ variant: 'ghost', size: 'xs' }));
   return (
     <div className="grid min-w-0 gap-5">
       {runs.length ? (

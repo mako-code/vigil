@@ -1988,7 +1988,7 @@ One config, inspected.
 | `swarm` | string | required |
 | `config` | string | required |
 
-Returns an object.
+Returns `SwarmInspection`.
 
 ```http
 POST /api/v1/InspectSwarmConfig
@@ -2024,7 +2024,7 @@ One secret's metadata.
 | `swarm` | string | required |
 | `secret` | string | required |
 
-Returns an object.
+Returns `SwarmInspection`.
 
 ```http
 POST /api/v1/InspectSwarmSecret
@@ -2060,7 +2060,7 @@ One swarm stack's services.
 | `swarm` | string | required |
 | `stack` | string | required |
 
-Returns `{ services: SwarmService[], tasks: SwarmTask[] }`.
+Returns `SwarmInspection`.
 
 ```http
 POST /api/v1/InspectSwarmStack
@@ -2078,7 +2078,7 @@ One task, inspected.
 | `swarm` | string | required |
 | `task` | string | required |
 
-Returns an object.
+Returns `SwarmInspection`.
 
 ```http
 POST /api/v1/InspectSwarmTask

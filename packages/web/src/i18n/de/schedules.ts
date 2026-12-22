@@ -27,7 +27,7 @@ export default {
   'schedules.nothingRunsEveryScheduleOn': "nichts geplant: Alle eingeschalteten Schedules laufen erst später",
   'schedules.on': "An",
   'schedules.paused': "Pausiert",
-  'schedules.ranAgo': "lief {ago}",
+  'schedules.ranAgo': "Lief {ago}",
   'schedules.readingTheSchedules': "Schedules werden geladen…",
   'schedules.schedules': "Schedules",
   'schedules.searchSchedules': "Schedules durchsuchen",

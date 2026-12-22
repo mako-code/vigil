@@ -189,10 +189,12 @@ function Rules() {
                       <span className="grid justify-items-start gap-1">
                         <span>
                           <Mono>{s.receive_key.key_id}</Mono>{' '}
-                          <span className="text-muted-foreground">{t('citrust.keySince', { when: ago(s.receive_key.created_at) })}</span>
+                          <span className="whitespace-nowrap text-muted-foreground">
+                            {t('citrust.keySince', { when: ago(s.receive_key.created_at) })}
+                          </span>
                         </span>
                         <span>
-                          <Button variant="ghost" size="xs" onClick={() => void rotate()}>
+                          <Button variant="ghost" size="xs" className="-ms-2" onClick={() => void rotate()}>
                             <RefreshIcon aria-hidden="true" />
                             {t('citrust.rotateKey')}
                           </Button>
@@ -217,7 +219,7 @@ function Rules() {
       <ItemTable<CiTrustRule>
         label={t('citrust.rules')}
         title={t('citrust.rules')}
-        facts={rules.value ? (all.length ? t('citrust.ruleCount', { n: all.length }) : t('settings.noneYet2')) : undefined}
+        facts={rules.value && all.length ? t('citrust.ruleCount', { n: all.length }) : undefined}
         columns={[
           { label: t('citrust.colRule') },
           { label: t('citrust.colGrants') },

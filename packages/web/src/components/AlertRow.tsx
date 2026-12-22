@@ -256,11 +256,12 @@ export function AlertRow(p: AlertRowProps) {
     <span className="grid min-w-0 flex-1 gap-0.5">
       {title}
       {meta.length ? (
-        <span className="flex min-w-0 flex-wrap items-center gap-x-2 text-meta text-muted-foreground">
+        // one line: the cause gives way (it truncates, its whole words on hover), so a separator never starts a line
+        <span className="flex min-w-0 items-center gap-x-2 text-meta text-muted-foreground">
           {meta.flatMap((m, i) =>
             i
               ? [
-                  <span key={`dot${i}`} aria-hidden="true">
+                  <span key={`dot${i}`} aria-hidden="true" className="shrink-0">
                     ·
                   </span>,
                   m,
@@ -281,7 +282,8 @@ export function AlertRow(p: AlertRowProps) {
       <div
         onClick={onRow}
         className={cn(
-          'flex min-w-0 items-center gap-3 px-4 py-2.5',
+          // on a phone the actions take their own row under the words, so the cause keeps the width
+          'flex min-w-0 items-center gap-3 px-5 py-2.5 max-sm:flex-wrap max-sm:gap-y-1',
           p.pick && 'cursor-pointer hover:bg-accent/50',
           p.open && 'bg-accent/40',
         )}
@@ -316,9 +318,9 @@ export function AlertRow(p: AlertRowProps) {
             {words(<span className="min-w-0 font-medium text-foreground">{p.title}</span>)}
           </a>
         )}
-        {p.actions ? <span className="flex shrink-0 items-center gap-1">{p.actions}</span> : null}
+        {p.actions ? <span className="flex shrink-0 items-center gap-1 max-sm:basis-full max-sm:ps-11">{p.actions}</span> : null}
       </div>
-      {p.open && p.children ? <div className="min-w-0 px-4 pt-1 pb-4 sm:pl-15">{p.children}</div> : null}
+      {p.open && p.children ? <div className="min-w-0 px-5 pt-1 pb-4 sm:pl-15">{p.children}</div> : null}
     </li>
   );
 }

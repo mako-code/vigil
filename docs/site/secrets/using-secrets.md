@@ -29,11 +29,12 @@ In YAML, a reference is plain text in a block (`url: ${{ secrets.SLACK }}`). Ins
 For each name, the first of these that has a value wins:
 
 1. **Core's own secrets**: `VIGIL_SECRET_<NAME>` in Core's environment ([Security › Vault key and secrets password](/security/secrets#secrets-that-never-enter-the-database)). You need Use on `base:/<NAME>` for it, as for a base value.
-2. **The value for the server or swarm** the work runs on.
-3. **The value in the resource's environment.**
-4. **The base value.**
+2. **A value a CI job handed to this one deploy** ([values for one deploy](/cicd/ci-trust#values-for-one-deploy)). It is not stored unless the CI rule says where to keep it.
+3. **The value for the server or swarm** the work runs on.
+4. **The value in the resource's environment.**
+5. **The base value.**
 
-In a [protected environment](./approvals) steps 2 and 3 swap, and the folder search changes with them: **the environment's own value wins**, from the nearest folder where the environment has one. Only a name the environment sets nowhere on the way up is then looked up as above (the server's value, then the base value). A value for a server and a base value are both kept in the base environment, where nothing waits for approval, so neither can take the place of a value someone approved.
+In a [protected environment](./approvals) steps 3 and 4 swap, and the folder search changes with them: **the environment's own value wins**, from the nearest folder where the environment has one. Only a name the environment sets nowhere on the way up is then looked up as above (the server's value, then the base value). A value for a server and a base value are both kept in the base environment, where nothing waits for approval, so neither can take the place of a value someone approved.
 
 `DB_URL` is approved in Production at `/shop`. Someone later sets a base value `/shop/web/DB_URL`, or a value of `DB_URL` for the server `prod-1`. An app in Production with the folder `/shop/web` on `prod-1` still gets the approved one.
 

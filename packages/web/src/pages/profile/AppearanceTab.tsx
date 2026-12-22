@@ -35,7 +35,7 @@ import { choice, chooseLanguage, LOCALES, t } from '../../i18n';
 /** A setting's row: what it is and a line on it, its control beside them (under them on a narrow screen). */
 function PrefRow({ label, line, id, children }: { label: string; line?: string; id: string; children: ReactNode }) {
   return (
-    <div className="grid gap-x-8 gap-y-2 border-b border-border py-3 first:pt-0 last:border-b-0 last:pb-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
+    <div className="grid gap-x-8 gap-y-2 border-b border-border px-5 py-3 last:border-b-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-center">
       <div className="grid min-w-0 gap-0.5">
         <span id={id} className="text-ui font-medium">
           {label}
@@ -59,7 +59,7 @@ export function AppearanceTab() {
   const pick = usePickPair();
   return (
     <div className="grid max-w-[60rem] gap-5">
-      <Section title={t('settings.inThisBrowser')}>
+      <Section title={t('settings.inThisBrowser')} flush>
         <PrefRow id="ap-language" label={t('settings.language')} line={t('settings.languageLine')}>
           <SegmentedControl<string>
             aria-labelledby="ap-language"

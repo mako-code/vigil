@@ -199,6 +199,9 @@ export interface RolledBack {
   history_id?: string;
   /** what it went back to, in words */
   to: string;
+  /** when that release was deployed, and its ref: an alert says both in its reader's language */
+  at?: number;
+  ref?: string;
   ok: boolean;
   /** who put it back: Core (a redeploy), the agent (the old container) or the swarm */
   by: 'core' | 'agent' | 'swarm';
@@ -269,6 +272,8 @@ function onDeployDone(u: Run) {
     ref: od.ref?.name ?? null,
     rolled_back: rolledBack,
     rolled_back_to: od.rolled_back?.to ?? null,
+    rolled_back_at: od.rolled_back?.at ?? null,
+    rolled_back_ref: od.rolled_back?.ref ?? null,
     via: viaOf(u),
     state,
   });

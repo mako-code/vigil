@@ -79,6 +79,22 @@ func Note(stage, t string, success bool) Log {
 	return l
 }
 
+// Tell streams a log that is already whole, as one that ran would have come: a step only the answer holds moves every
+// step after it by one for whoever follows the run.
+func Tell(emit Emit, l Log) Log {
+	if emit != nil {
+		emit(StageEvent(l.Stage, l.Command))
+		if l.Stdout != "" {
+			emit(OutEvent(l.Stdout + "\n"))
+		}
+		if l.Stderr != "" {
+			emit(ErrEvent(l.Stderr + "\n"))
+		}
+		emit(EndEvent(l.Success))
+	}
+	return l
+}
+
 // CleanEnv is the process environment without Vigil's own settings and secrets (VIGIL_*), for every child.
 func CleanEnv() []string {
 	var out []string
@@ -135,7 +151,7 @@ type Options struct {
 	Cwd   string
 	Env   map[string]string
 	Emit  Emit
-	// Ctx stops the command (SIGTERM, then SIGKILL 5 s later) when it ends
+	// Ctx stops the command and all it started (SIGTERM, then SIGKILL 5 s later) when it ends
 	Ctx    context.Context
 	Redact []string
 	// Display is what the log shows as the command (the joined argv by default)
@@ -239,6 +255,30 @@ func (p *pump) result() string {
 	return s
 }
 
+// grace is how long a stopped command has to end by itself before it is killed.
+const grace = 5 * time.Second
+
+// OwnGroup has a command start in a process group of its own, so StopGroup reaches what it starts too: a signal to
+// `sh` alone leaves the command it runs going on the host.
+func OwnGroup(cmd *exec.Cmd) { cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true} }
+
+// StopGroup ends a group OwnGroup made (pid is its first process): SIGTERM, then SIGKILL to what is left 5 s later. It
+// answers when none of it runs any more. The number stays the group's while a process is in it, so it is asked again
+// and again, not kept for later: 5 s after the last one ended it may be another program's.
+func StopGroup(pid int) {
+	if syscall.Kill(-pid, syscall.SIGTERM) != nil {
+		return
+	}
+	for end := time.Now().Add(grace); time.Now().Before(end); {
+		time.Sleep(20 * time.Millisecond)
+		// macOS says EPERM, not ESRCH, of a group whose last process has ended and is not yet waited for
+		if syscall.Kill(-pid, 0) != nil {
+			return
+		}
+	}
+	_ = syscall.Kill(-pid, syscall.SIGKILL)
+}
+
 // Run runs a command and answers its Log. It never fails: what went wrong is in the Log.
 func Run(name string, args []string, o Options) Log {
 	command := o.Display
@@ -273,13 +313,30 @@ func Run(name string, args []string, o Options) Log {
 	if o.Input != nil {
 		cmd.Stdin = strings.NewReader(*o.Input)
 	}
-	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) }
-	cmd.WaitDelay = 5 * time.Second
+	OwnGroup(cmd)
+	var stopped chan struct{}
+	cmd.Cancel = func() error {
+		stopped = make(chan struct{})
+		go func() {
+			defer close(stopped)
+			StopGroup(cmd.Process.Pid)
+		}()
+		return nil
+	}
+	cmd.WaitDelay = grace
 	err := cmd.Run()
+	if stopped != nil {
+		// a cancelled step is over when nothing of it still writes to the checkout or talks to Docker
+		<-stopped
+	}
 	out.flush()
 	errp.flush()
 	stdout, stderr := out.result(), errp.result()
 	aborted := ctx.Err() != nil
+	if errors.Is(err, exec.ErrWaitDelay) && !aborted && cmd.ProcessState.Success() {
+		// the command did its work; something it left in the background only held its output open
+		err = nil
+	}
 	var exitErr *exec.ExitError
 	if err != nil && !errors.As(err, &exitErr) && !aborted {
 		stderr += text.Redact(err.Error()+"\n", o.Redact)

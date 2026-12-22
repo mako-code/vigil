@@ -369,7 +369,8 @@ function alerterWants(a: NotificationChannel, alert: Alert): boolean {
  */
 async function deliver(alert: Alert, only?: Set<string>) {
   try {
-    const holdable = !alert.resolved && !EVENT_ALERT_TYPES.has(alert.type);
+    // a resolution (`only`: who was told it opened) is held too: dropped, a pager would stay open for good
+    const holdable = (!alert.resolved || !!only) && !EVENT_ALERT_TYPES.has(alert.type);
     const always = TO_EVERY_CHANNEL.has(alert.type);
     if (alert.type !== 'Test' && !always && targetInMaintenance(alert.target)) {
       if (holdable) hold(alert.id, '*');
@@ -393,21 +394,23 @@ async function deliver(alert: Alert, only?: Set<string>) {
 const hold = (alert_id: string, alerter_id: string) =>
   core.db.run('INSERT OR IGNORE INTO alert_held (alert_id, alerter_id, ts) VALUES (?, ?, ?)', alert_id, alerter_id, Date.now());
 
-/** Alerts held by a window that has ended go out now, if they are still open. */
+/** Alerts held by a window that has ended go out now: ones still open, and the end of ones that were sent before it. */
 function flushHeld() {
   const rows = core.db.all<{ alert_id: string; alerter_id: string }>('SELECT alert_id, alerter_id FROM alert_held');
   for (const r of rows) {
     const drop = () => core.db.run('DELETE FROM alert_held WHERE alert_id = ? AND alerter_id = ?', r.alert_id, r.alerter_id);
     const row = core.db.get<AlertRow>('SELECT * FROM alerts WHERE id = ?', r.alert_id);
-    if (!row || row.resolved) {
+    if (!row) {
       drop();
       continue;
     }
-    const alert = rowToAlert(row);
+    const kept = rowToAlert(row);
+    const alert: Alert = kept.resolved ? { ...kept, level: 'Ok' } : kept;
     if (r.alerter_id === '*') {
       if (targetInMaintenance(alert.target)) continue;
       drop();
-      void deliver(alert);
+      if (alert.resolved) deliverResolution(kept);
+      else void deliver(alert);
       continue;
     }
     const a = findResource('NotificationChannel', r.alerter_id);
@@ -652,7 +655,14 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
           : [
               words,
               d.rolled_back
-                ? `${d.rolled_back_to ? L('alert.backOnRolledBackTo', { rolled_back_to: d.rolled_back_to }) : L('alert.thePreviousReleaseIsBack')}`
+                ? d.rolled_back_at
+                  ? L('alert.backOnTheDeployOf', {
+                      when: `${new Date(Number(d.rolled_back_at)).toISOString().slice(0, 16).replace('T', ' ')} UTC`,
+                      ref: d.rolled_back_ref || 'none',
+                    })
+                  : d.rolled_back_to
+                    ? L('alert.backOnRolledBackTo', { rolled_back_to: d.rolled_back_to })
+                    : L('alert.thePreviousReleaseIsBack')
                 : st,
               d.via && d.via !== 'manual' ? L('alert.startedByAV', { via: d.via }) : '',
               place,
@@ -1490,6 +1500,10 @@ function serverBase(s: Resource<'Server'>): Data {
 
 function checkResources(s: Resource<'Server'>, snap: ServerSnapshot) {
   const st = snap.stats;
+  // no longer measured: what was open closes quietly, rather than stand for a reading nobody takes
+  if (!s.config.collect_stats)
+    for (const type of ['ServerCpu', 'ServerMem', 'ServerDisk'] as const)
+      resolveAlert({ type: 'Server', id: s.id }, type, undefined, { send: false });
   if (!st || !s.config.enabled) return;
   const c = s.config;
   metric(s, 'ServerCpu', '', health(st.cpu_perc, c.cpu_warn_at, c.cpu_critical_at), c.alert_cpu, {
@@ -1629,7 +1643,9 @@ function onContainers(server_id: string, before: ContainerListItem[], after: Con
 // ---------------------------------------------------------------- updates, image updates, auto updates
 const seenDone = new Set<string>();
 const autoStart = new Map<string, { images: string[] }>();
-const imageAlerted = new Set<string>();
+/** the image updates already said, kept in the store: a restart does not say them again */
+let imageAlerted: Set<string> | undefined;
+const IMAGE_ALERTED = 'image_updates_alerted';
 
 function remember(set: Set<string>, id: string) {
   set.add(id);
@@ -1703,12 +1719,14 @@ function onResourceInfo(type: ResourceType, id: string, info: Record<string, unk
     if (!s) return;
     const services = (info.services_with_update as string[] | undefined) ?? [];
     const prefix = `App:${id}:`;
-    if (!info.update_available || !services.length) {
-      for (const k of [...imageAlerted]) if (k.startsWith(prefix)) imageAlerted.delete(k);
-      return;
-    }
-    for (const k of [...imageAlerted])
-      if (k.startsWith(prefix) && !services.includes(k.slice(prefix.length).split('|')[0]!)) imageAlerted.delete(k);
+    const said = (imageAlerted ??= new Set(core.db.kvGet<string[]>(IMAGE_ALERTED) ?? []));
+    const keep = () => core.db.kvSet(IMAGE_ALERTED, [...said]);
+    const over = [...said].filter(
+      (k) => k.startsWith(prefix) && (!info.update_available || !services.includes(k.slice(prefix.length).split('|')[0]!)),
+    );
+    for (const k of over) said.delete(k);
+    if (over.length) keep();
+    if (!info.update_available || !services.length) return;
     // follow_tags: a newer tag Vigil cannot set itself is alerted even when the app updates itself (it never will)
     const tags = (info.tag_updates as { service: string; from: string; to: string; apply?: string; why?: string }[] | undefined) ?? [];
     const deployed = (s.info as AppInfo).deployed_services ?? [];
@@ -1719,8 +1737,9 @@ function onResourceInfo(type: ResourceType, id: string, info: Record<string, unk
       if (s.config.auto_update && !waits && !(t && !t.apply)) continue;
       // a tag that moves on again is news again
       const k = `${prefix}${svc}|${t?.to ?? ''}`;
-      if (imageAlerted.has(k)) continue;
-      imageAlerted.add(k);
+      if (said.has(k)) continue;
+      said.add(k);
+      keep();
       raiseAlert({ type: 'App', id }, 'AppImageUpdateAvailable', 'Ok', {
         ...placeOf(s),
         service: svc,
@@ -2241,8 +2260,9 @@ export function startAlertMonitoring() {
     if (core.config.keep_alerts_for_days <= 0) return;
     const cutoff = Date.now() - core.config.keep_alerts_for_days * 86_400_000;
     try {
-      core.db.run('DELETE FROM alerts WHERE resolved = 1 AND ts < ?', cutoff);
-      core.db.run('DELETE FROM alert_deliveries WHERE ts < ?', cutoff);
+      // by when it ended; an open one keeps its deliveries, which say who is to hear that it ended
+      core.db.run('DELETE FROM alerts WHERE resolved = 1 AND COALESCE(resolved_ts, ts) < ?', cutoff);
+      core.db.run('DELETE FROM alert_deliveries WHERE ts < ? AND alert_id NOT IN (SELECT id FROM alerts)', cutoff);
     } catch (e) {
       log.error('alert retention failed', e);
     }

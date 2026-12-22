@@ -8,7 +8,7 @@ A **check** keeps asking whether what an app serves still answers: an HTTP reque
 
 ## Adding a check
 
-An app's **Settings** → **Checks** → add one. An app has at most 20.
+An app's **Settings** tab → **Checks** → **Add a check**. An app has at most 20.
 
 ```yaml
 kind: App
@@ -49,13 +49,13 @@ A check's address may use plain values as `${{ secrets.NAME }}`, never a secret:
 ## What it raises
 
 - **CheckFailing** (Critical) opens when a check fails more times in a row than its retries forgive. One alert per app names every check of it that is down, and resolves when the last one passes.
-- **CertificateExpiring** opens when an https check's certificate ends within `tls_warn_days` (Critical under three days, or past its end), and resolves once a fresh certificate is seen.
+- **CertificateExpiring** opens when an https check's certificate ends within `tls_warn_days` (Warning; Critical under three days, or past its end), and resolves once a fresh certificate is seen.
 
 An app's **Alert when its state changes** switch keeps both quiet, and its server's [maintenance windows](./maintenance) hold their sending.
 
 ## Results
 
-An app's Overview shows each check's state, its last answer and time, and its recent results. Every result is kept for 48 hours, and hourly totals for 90 days (`GetCheckHistory`). **Run checks** (`RunCheck`) probes them now.
+An app's Overview shows each check's state, its last answer and time, and its recent results. Every result is kept for 48 hours, and hourly totals for 90 days (`GetCheckHistory`). **Run now** beside a check probes it at once (`RunCheck`; without a `name`, it probes every check of the app).
 
 ```sh
 vigil read ListChecks '{"app": "shop"}'
@@ -66,10 +66,10 @@ vigil run RunCheck shop
 
 A check shows **Held**, with why, and probes nothing, when:
 
-- the app was never deployed, or was last stopped, paused or destroyed;
-- whoever last saved it no longer has **Attach** on its server (a check is that person's text, run on that server). Someone with Attach saves it again to start it.
+- the app was never deployed, or was last stopped, paused or destroyed (**Run now** still probes it, since you asked);
+- whoever last saved it no longer has **Attach** on its server, or its swarm (a check is that person's text, run on that server). Someone with Attach saves it again to start it.
 
-Checks start a few seconds apart, never all at once after Core restarts, and at most 10 probes a second go to one server.
+After Core restarts, checks start spread over their first interval (15 seconds at most), never all at once, and at most 10 probes a second go to one server.
 
 ## Related
 

@@ -80,8 +80,9 @@ function Figure({
           {label}
         </A>
       </StatLabel>
-      {/* the number, and its parts beside it: two short lines sit in the number's height */}
-      <div className="flex min-w-0 items-end gap-3">
+      {/* the number, and its parts beside it: two short lines sit in the number's height, a third runs below it, so
+          every figure's number in the row stays on one line */}
+      <div className="flex min-w-0 items-start gap-3">
         <span className="flex shrink-0 items-baseline gap-1.5">
           {value === undefined ? (
             <span className="text-display text-2xl text-muted-foreground" aria-hidden="true">
@@ -93,7 +94,7 @@ function Figure({
           {unit ? <span className="text-ui text-muted-foreground">{unit}</span> : null}
         </span>
         {shown.length || sub ? (
-          <p className="flex min-w-0 flex-wrap items-center gap-x-2.5 pb-1 text-meta leading-4">
+          <p className="flex min-w-0 flex-wrap items-center gap-x-2.5 pt-0.5 text-meta leading-4">
             {shown.map((p) => (
               // the calm parts make way on a phone: what is wrong stays
               <span key={p.tone} data-part={p.tone} className={cn('inline-flex items-center gap-1', !p.href && 'max-sm:hidden')}>

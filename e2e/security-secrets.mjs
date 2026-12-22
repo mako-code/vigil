@@ -18,10 +18,8 @@
 // Change, a new sync made and removed (which asks first). --docs (with --throwaway) also writes the user docs'
 // screenshots (docs/site/public/shots/secrets-{light,dark}.jpg and secret-sync-{light,dark}.jpg, 1440 × 900):
 //   npx vite build --outDir /tmp/secrets-dist --emptyOutDir      (from packages/web)
-//   VIGIL_WEB_DIR=/tmp/secrets-dist node e2e/ci-sync-seed.mjs 18489 &     (it serves the fake GitHub: leave it running)
-//   node e2e/security-secrets.mjs http://127.0.0.1:18489 http://127.0.0.1:18489 <out dir> --throwaway --docs
-// then stop the seed with SIGINT (Ctrl-C), which removes its Core's data. Not with the seed's --then: that blocks the
-// seed's process while the command runs, and its fake GitHub with it, so every call to GitHub times out.
+//   VIGIL_WEB_DIR=/tmp/secrets-dist node e2e/ci-sync-seed.mjs 18489 --then 'node e2e/security-secrets.mjs "$CORE" --throwaway --docs'
+// The seed serves its fake GitHub while the suite runs and removes its Core's data afterwards.
 //
 //   node e2e/security-secrets.mjs <core> [<ui>] [<out dir>] [--throwaway] [--docs]
 // <ui> is where the page is served: Core itself once the web is built into it (the default), or a Vite dev server that

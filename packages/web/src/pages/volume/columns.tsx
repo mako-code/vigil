@@ -2,7 +2,8 @@
  * Browsing folders as columns (a volume's files, a backup's): each column lists the folder chosen in the one before it,
  * a file chosen shows in the last column, and while nothing is chosen the last column shows `idle`. Up and Down move
  * within a column, Right opens a folder, Left goes back to the one above. The columns run to the card's width and
- * scroll sideways once they need more (the deepest stays in view).
+ * scroll sideways once they need more (the deepest stays in view). On a phone each column is the strip's width, one in
+ * view at a time, and a swipe moves a whole column (the trail above goes back too).
  *
  *   const f = useFolders((dir) => read(…).then((r) => r.entries))   folders read as they are opened, kept by path
  *   <FolderTrail top={name} path={here} onGo={…} label={…} />       where the browser is, each part a way back
@@ -85,6 +86,9 @@ function columnsOf(root: ColNode[], path: string[]) {
   return { columns, chosen };
 }
 
+/** the last column's room: what is chosen, or the idle words; on a phone a whole column like the others */
+const PANE = 'min-w-72 flex-1 overflow-y-auto p-3 max-sm:w-full max-sm:min-w-0 max-sm:shrink-0 max-sm:snap-start';
+
 export function ColumnBrowser(p: {
   label: string;
   root: ColNode[];
@@ -99,11 +103,12 @@ export function ColumnBrowser(p: {
   const { columns, chosen } = columnsOf(p.root, p.path);
   const last = chosen[chosen.length - 1];
   const box = useRef<HTMLDivElement>(null);
-  // the deepest column stays in view
+  // the deepest column stays in view; at the top, nothing chosen yet, the top column is where it starts (a narrow
+  // card would otherwise open on the idle column with a sliver of the top's)
   const deepest = chosen.map((n) => n.id).join('\n');
   useEffect(() => {
     const el = box.current;
-    if (el) el.scrollLeft = el.scrollWidth;
+    if (el) el.scrollLeft = deepest ? el.scrollWidth : 0;
   }, [deepest]);
 
   const focusAt = (col: number, idx: number) =>
@@ -140,16 +145,20 @@ export function ColumnBrowser(p: {
       role="group"
       aria-label={p.label}
       // columns side by side are the way through the folders: the strip scrolls sideways once they need more than the
-      // card, with the next column in sight at its edge (e2e/route-clip.mjs leaves it alone for that reason)
+      // card, with the next column in sight at its edge (e2e/route-clip.mjs leaves it alone for that reason); on a
+      // phone, where two never fit, one column at a time, snapped whole
       data-scrolls-sideways=""
-      className={cn('flex h-[26rem] min-w-0 overflow-x-auto rounded-lg border border-border bg-background/40', p.className)}
+      className={cn(
+        'flex h-[26rem] min-w-0 overflow-x-auto rounded-lg border border-border bg-background/40 max-sm:snap-x max-sm:snap-mandatory',
+        p.className,
+      )}
     >
       {columns.map((c, col) => (
         <div
           key={c.parent?.id ?? '/'}
           role="list"
           aria-label={c.parent?.label ?? p.label}
-          className="flex w-60 shrink-0 flex-col gap-px overflow-y-auto border-e border-border p-1.5"
+          className="flex w-60 shrink-0 flex-col gap-px overflow-y-auto border-e border-border p-1.5 max-sm:w-full max-sm:snap-start"
         >
           {c.nodes === null ? (
             <p role="status" className="px-2 py-1.5 text-ui text-muted-foreground">
@@ -191,11 +200,11 @@ export function ColumnBrowser(p: {
         </div>
       ))}
       {last && last.kids === undefined && p.preview ? (
-        <div className="min-w-72 flex-1 overflow-y-auto p-3">{p.preview(last)}</div>
+        <div className={PANE}>{p.preview(last)}</div>
       ) : !last && p.idle ? (
-        <div className="min-w-72 flex-1 overflow-y-auto p-3">{p.idle}</div>
+        <div className={PANE}>{p.idle}</div>
       ) : (
-        <div className="min-w-8 flex-1" />
+        <div className="min-w-8 flex-1 max-sm:hidden" />
       )}
     </div>
   );

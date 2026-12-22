@@ -88,7 +88,7 @@ export function ContainerInspect(p: { value: any; server?: string; loading?: boo
     [
       t('parts.command'),
       cmd ? (
-        <code className="font-mono text-meta break-all" title={cmd}>
+        <code className="font-mono text-meta wrap-break-word" title={cmd}>
           {cmd}
         </code>
       ) : (
@@ -128,7 +128,7 @@ export function ContainerInspect(p: { value: any; server?: string; loading?: boo
           <Facts rows={rows.filter(([, x]) => x !== undefined && x !== '')} />
         </div>
       </Section>
-      <Section title={t('parts.networks')} description={nets.length ? String(nets.length) : t('parts.noneFacts')} flush>
+      <Section title={t('parts.networks')} description={nets.length ? t('count.network', { n: nets.length }) : undefined} flush>
         {nets.length ? (
           <div className="grid divide-y divide-border">
             {nets.map(([name, n]) => (
@@ -150,7 +150,7 @@ export function ContainerInspect(p: { value: any; server?: string; loading?: boo
           <p className="px-5 py-4 text-ui text-muted-foreground">{t('parts.onNoNetwork')}</p>
         )}
       </Section>
-      <Section title={t('parts.mounts')} description={mounts.length ? String(mounts.length) : t('parts.noneFacts')} flush>
+      <Section title={t('parts.mounts')} description={mounts.length ? t('count.mount', { n: mounts.length }) : undefined} flush>
         {mounts.length ? (
           <div className="grid divide-y divide-border">
             {mounts.map((m, i) => {

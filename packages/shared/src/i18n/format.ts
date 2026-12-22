@@ -49,14 +49,24 @@ export interface Formatters {
   uptime(seconds: number | undefined): string;
   /** a time against now → "just now", "5 minutes ago", "in 2 hours" / "vor 5 Minuten"; a week on, its date */
   ago(ts: number | undefined, now?: number): string;
-  /** "18:40:12" / "6:40:12 PM" */
+  /** "18:40:12" / "18:40:12", on the 24-hour clock in every language */
   clock(ts: number): string;
-  /** "23 Nov, 18:40" / "23. Nov., 18:40" */
+  /** "Nov 23, 18:40" / "23. Nov., 18:40", on the 24-hour clock in every language */
   dateTime(ts: number): string;
-  /** "11/23/2026, 6:40 PM" / "23.11.2026, 18:40" */
+  /** "11/23/2026, 18:40" / "23.11.2026, 18:40", on the 24-hour clock in every language */
   dateTimeFull(ts: number): string;
+  /**
+   * a time in a time zone (the browser's when none is given or the one given is unknown), on the 24-hour clock in
+   * every language: "18:40"; with `weekday` "Mon 18:40" / "Mo., 18:40"; with `day` too "Mon, Nov 23, 18:40" /
+   * "Mo., 23. Nov., 18:40"
+   */
+  zoned(ts: number, o?: { zone?: string; weekday?: boolean; day?: boolean }): string;
   /** "Nov 23, 2026" / "23. Nov. 2026" */
   date(ts: number): string;
+  /** "Nov 23" / "23. Nov.": a day and its month, no year */
+  dayMonth(ts: number): string;
+  /** a day's name, whole: "Monday" / "Montag" (in a time zone when one is given and known, else the browser's) */
+  weekday(ts: number, zone?: string): string;
   /** ["A","B","C"] → "A, B, and C" / "A, B und C"; `or` for a choice */
   list(items: string[], kind?: 'and' | 'or'): string;
   /** the plural category of a count ("one", "other", …) */
@@ -80,11 +90,47 @@ export function formatters(locale: Locale): Formatters {
   const rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
   const pr = new Intl.PluralRules(locale);
   const lists = { and: new Intl.ListFormat(locale, { type: 'conjunction' }), or: new Intl.ListFormat(locale, { type: 'disjunction' }) };
-  // a run's and a log's clock: to the second, on the 24-hour clock in every language (as the logs' own timestamps)
-  const clockF = new Intl.DateTimeFormat(locale, { hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23' });
-  const dtF = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
-  const fullF = new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  // every time is on the 24-hour clock in every language (as the logs' own timestamps); a date keeps its language's order
+  const hm = { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } as const;
+  // a run's and a log's clock: to the second
+  const clockF = new Intl.DateTimeFormat(locale, { ...hm, second: '2-digit' });
+  const dtF = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', ...hm });
+  const fullF = new Intl.DateTimeFormat(locale, { day: '2-digit', month: '2-digit', year: 'numeric', ...hm });
+  const zonedF = new Map<string, Intl.DateTimeFormat>();
+  const zonedFormat = (zone: string | undefined, weekday: boolean, day: boolean) => {
+    const k = `${zone ?? ''}|${weekday}|${day}`;
+    let z = zonedF.get(k);
+    if (!z) {
+      const o: Intl.DateTimeFormatOptions = {
+        ...hm,
+        ...(weekday ? { weekday: 'short' } : {}),
+        ...(day ? { day: 'numeric', month: 'short' } : {}),
+      };
+      try {
+        z = new Intl.DateTimeFormat(locale, { ...o, timeZone: zone });
+      } catch {
+        // a zone this browser does not know: the browser's own
+        z = new Intl.DateTimeFormat(locale, o);
+      }
+      zonedF.set(k, z);
+    }
+    return z;
+  };
   const dateF = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short', year: 'numeric' });
+  const weekdayF = new Map<string, Intl.DateTimeFormat>();
+  const weekdayFormat = (zone: string | undefined) => {
+    const k = zone ?? '';
+    let z = weekdayF.get(k);
+    if (!z) {
+      try {
+        z = new Intl.DateTimeFormat(locale, { weekday: 'long', timeZone: zone });
+      } catch {
+        z = new Intl.DateTimeFormat(locale, { weekday: 'long' });
+      }
+      weekdayF.set(k, z);
+    }
+    return z;
+  };
   const dateThisYear = new Intl.DateTimeFormat(locale, { day: 'numeric', month: 'short' });
   const unit = (v: string, u: string) => `${v}${NBSP}${u}`;
   const fixed = (n: number, d: number) => num(d, d).format(n);
@@ -161,7 +207,10 @@ export function formatters(locale: Locale): Formatters {
     clock: (ts) => clockF.format(ts),
     dateTime: (ts) => dtF.format(ts),
     dateTimeFull: (ts) => fullF.format(ts),
+    zoned: (ts, o) => zonedFormat(o?.zone || undefined, !!(o?.weekday || o?.day), !!o?.day).format(ts),
     date: (ts) => dateF.format(ts),
+    dayMonth: (ts) => dateThisYear.format(ts),
+    weekday: (ts, zone) => weekdayFormat(zone || undefined).format(ts),
     list: (items, kind = 'and') => lists[kind].format(items),
     plural: (n) => pr.select(n),
   };

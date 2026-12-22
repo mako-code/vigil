@@ -56,6 +56,7 @@ Inside a window, an auto update deploys as soon as a newer image is found (after
 
 - Make each window at least as long as the time between two checks (five minutes unless `VIGIL_RESOURCE_POLL_INTERVAL_S` says otherwise), or a check may never fall inside it.
 - A window turned off counts as none; with every window off (or none at all), an auto update deploys whenever it finds a newer image.
+- An app you stopped or destroyed is not updated by itself: an update would start it again. Its next deploy brings the newer image.
 - A window holds auto updates only. A deploy you run, a push or a schedule deploys whenever it runs.
 
 ## Following newer tags

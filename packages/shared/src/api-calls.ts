@@ -1781,7 +1781,7 @@ export interface Reads {
       swarm: string;
       config: string;
     };
-    result: Record<string, unknown>;
+    result: SwarmInspection;
   };
   InspectSwarmNode: {
     params: {
@@ -1795,7 +1795,7 @@ export interface Reads {
       swarm: string;
       secret: string;
     };
-    result: Record<string, unknown>;
+    result: SwarmInspection;
   };
   InspectSwarmService: {
     params: {
@@ -1809,17 +1809,14 @@ export interface Reads {
       swarm: string;
       stack: string;
     };
-    result: {
-      services: SwarmService[];
-      tasks: SwarmTask[];
-    };
+    result: SwarmInspection;
   };
   InspectSwarmTask: {
     params: {
       swarm: string;
       task: string;
     };
-    result: Record<string, unknown>;
+    result: SwarmInspection;
   };
   InspectVolume: {
     params: {
@@ -1982,6 +1979,7 @@ export interface Reads {
       operator?: string;
       image?: string;
       digest?: string;
+      version?: string;
       files: FileContents[];
       environment: string;
       commit?: string;
@@ -4713,7 +4711,7 @@ export interface Writes {
       change_id: string | null;
     };
   };
-  /** Make a secret environment with its own data key. Admins only. */
+  /** Make a secret environment with its own data key. Admins, or a role that manages secret environments (`secrets.environments.manage`). */
   CreateSecretEnvironment: {
     params: {
       name?: string | null;
@@ -5254,7 +5252,7 @@ export interface Writes {
     };
     result: App;
   };
-  /** Remove a target's approval policy. An app is then no longer protected, and requests that waited on it are withdrawn. Where the policy protects something now, removing it answers 202 with `approval_request`: someone else decides it under the policy as it is, or you remove it inside a break-glass window. Admins only. */
+  /** Remove a target's approval policy. An app is then no longer protected, and requests that waited on it are withdrawn. Where the policy protects something now, removing it answers 202 with `approval_request`: someone else decides it under the policy as it is, or you remove it inside a break-glass window. Admins only; for a secret environment also a role that manages secret environments (`secrets.environments.manage`). */
   DeleteApprovalPolicy: {
     params: {
       target?: unknown;
@@ -5369,7 +5367,7 @@ export interface Writes {
       ok: true;
     };
   };
-  /** Delete a secret environment and destroy its data key: every value it held is unreadable from then on. `confirm` is its slug. A protected one answers 202 with `approval_request`: someone else decides it, as for unprotecting it. Admins only. */
+  /** Delete a secret environment and destroy its data key: every value it held is unreadable from then on. `confirm` is its slug. A protected one answers 202 with `approval_request`: someone else decides it, as for unprotecting it. Admins, or a role that manages secret environments (`secrets.environments.manage`). */
   DeleteSecretEnvironment: {
     params: {
       env?: string | null;
@@ -6420,7 +6418,7 @@ export interface Writes {
       run_id: string;
     };
   };
-  /** Protect an app (what the policy covers then waits for approval), or say who approves a protected secret environment's changes. `approver_groups`: Vigil groups whose members decide (none: whoever holds Manage on the app; for a secret environment the admins). `required`: how many must approve (1 to 5). `covers` (an app): deploy, destroy, config; deploy and destroy when not said. A first policy, and a change that only tightens one, applies at once. A change that weakens the protection in force (fewer approvals, less covered, other approvers) answers 202 with `approval_request`: someone else decides it under the policy as it is, or you make it inside a break-glass window. Admins only. */
+  /** Protect an app (what the policy covers then waits for approval), or say who approves a protected secret environment's changes. `approver_groups`: Vigil groups whose members decide (none: whoever holds Manage on the app; for a secret environment the admins). `required`: how many must approve (1 to 5). `covers` (an app): deploy, destroy, config; deploy and destroy when not said. A first policy, and a change that only tightens one, applies at once. A change that weakens the protection in force (fewer approvals, less covered, other approvers) answers 202 with `approval_request`: someone else decides it under the policy as it is, or you make it inside a break-glass window. Admins only; for a secret environment also a role that manages secret environments (`secrets.environments.manage`). */
   SetApprovalPolicy: {
     params: {
       target?: unknown;
@@ -7464,7 +7462,7 @@ export interface Writes {
     };
     result: ScimConnection;
   };
-  /** Rename, reorder, protect or unprotect a secret environment. Unprotecting one answers 202 with `approval_request`: someone else decides it under its approval policy (the admins when it has none), or an admin does it inside a break-glass window. Admins only. */
+  /** Rename, reorder, protect or unprotect a secret environment. Unprotecting one answers 202 with `approval_request`: someone else decides it under its approval policy (the admins when it has none), or an admin does it inside a break-glass window. Admins, or a role that manages secret environments (`secrets.environments.manage`). */
   UpdateSecretEnvironment: {
     params: {
       env?: string | null;
@@ -7745,6 +7743,8 @@ export interface Writes {
   UpdateUserPassword: {
     params: {
       current?: string | null;
+      code?: string | null;
+      assertion?: unknown;
       password: string;
     };
     result: {
@@ -8848,6 +8848,8 @@ type AppInfo = ResourceSaveInfo & {
   missing_files?: string[];
   deployed_project_name?: string;
   deployed_dir?: string;
+  changed_at?: number;
+  deployed_change?: number;
   deployed_commit?: string;
   deployed_commit_message?: string;
   deployed_files?: FileContents[];
@@ -9842,6 +9844,10 @@ type Log = {
   code?: string;
   params?: Record<string, unknown>;
   step?: string;
+  cut?: {
+    out?: number;
+    err?: number;
+  };
 };
 type LogLine = {
   ts?: number;

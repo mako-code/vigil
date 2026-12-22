@@ -66,12 +66,14 @@ import {
   type RolledBack,
 } from './deploy-safety.ts';
 import { parse as parseYaml } from 'yaml';
-import { holdAppWrite } from '../approvals.ts';
+import { holdAppWrite, policyFor } from '../approvals.ts';
 import {
   ApprovalPending,
   AUTO_UPDATE,
   CI_HOOK,
   cancelRunning,
+  LIFECYCLE,
+  markBusy,
   execute,
   manyOrOne,
   manyTargets,
@@ -92,6 +94,7 @@ import {
   allResources,
   attachStillHolds,
   checkKeySave,
+  quietField,
   createResource,
   defineResourceType,
   findResource,
@@ -121,7 +124,7 @@ import { sanitize } from './resources-api.ts';
 import { redactDeep, registryForImage, searchRedacted } from '../secrets.ts';
 import { buildImageOf } from './builds.ts';
 import { handOver, serviceFromInspect } from './app-adopt.ts';
-import { HttpError, SYSTEM_USER } from '../users.ts';
+import { HttpError } from '../users.ts';
 import { bus } from '../bus.ts';
 import { agentSecretNames } from './servers.ts';
 import { swarmManagerId } from './swarm.ts';
@@ -274,7 +277,12 @@ function managerHolds(s: App, server: Resource<'Server'>) {
   });
 }
 
-function serverOf(s: App, user?: User) {
+/**
+ * The server an app's work goes to, its last saver still holding Attach there: its config names folders, files and a
+ * wrapper command on that host, so nothing of it is read or run there for someone who may not deploy to it.
+ * `docker: true` is for a read of the app's own containers alone, which uses none of those.
+ */
+export function serverOf(s: App, o: { docker?: boolean } = {}) {
   const id = appServerId(s);
   if (!id) {
     const swarm = s.config.swarm_id ? findResource('Swarm', s.config.swarm_id) : undefined;
@@ -288,9 +296,8 @@ function serverOf(s: App, user?: User) {
   const server = getResource('Server', id);
   // a swarm app that names no server works on the manager it resolved to, for every call that reaches it
   managerHolds(s, server);
-  // the grant that let it be attached (its last saver's) must still hold when it runs: on its server, on its swarm
-  //
-  if (user) {
+  // the grant that let it be attached (its last saver's) must still hold: on its server, on its swarm
+  if (!o.docker) {
     if (s.config.server_id) attachStillHolds(s, { type: 'Server', id: server.id }, server.name);
     const swarm = s.config.swarm_id ? findResource('Swarm', s.config.swarm_id) : undefined;
     if (swarm) attachStillHolds(s, { type: 'Swarm', id: swarm.id }, swarm.name);
@@ -429,7 +436,7 @@ async function swarmAppLogs(
   timestamps: boolean | undefined,
   timeout: number,
 ): Promise<LogLine[]> {
-  const server = serverOf(s).id;
+  const server = serverOf(s, { docker: true }).id;
   const project = projectName(s);
   const live = await agent(server).call('swarm.stack.inspect', { name: project }, { timeout: 30_000 });
   const short = (n: string) => (n.startsWith(`${project}_`) ? n.slice(project.length + 1) : n);
@@ -484,53 +491,76 @@ function appState(s: App): AppState {
   return 'Unhealthy';
 }
 
+/** A deleted app's containers and the folders Vigil made for it. */
+async function takeDown(s: App) {
+  const server = appServerId(s);
+  swarmApps.delete(s.id);
+  if (!server || !isConnected(server)) return;
+  // whoever saved it last may no longer deploy there: its containers go by their project alone, and neither its wrapper
+  // runs nor a folder its config names is touched
+  let holds = true;
+  try {
+    serverOf(s);
+  } catch {
+    holds = false;
+  }
+  if (s.info.deployed_project_name) {
+    try {
+      if (s.config.swarm_id) await agent(server).call('swarm.stack.remove', { names: [projectName(s)] }, { timeout: 180_000 });
+      else if (holds && !unapproved(s)) {
+        const spec = { ...composeSpec(s, interpolatorFor(s)), write: undefined, command: 'down' as const, args: ['--remove-orphans'] };
+        await agent(server).call('compose.run', spec, { timeout: 180_000 });
+      } else await byProject(server, projectName(s), 'down', ['--remove-orphans'], undefined, { timeout: 180_000 });
+    } catch (e) {
+      log.error(`Destroying ${s.name}'s containers failed`, e);
+    }
+  }
+  // its scratch folders (a check of its latest files, its checkout) go with it: they held interpolated text
+  for (const dir of [`.cache/validate/${s.id}`, `.cache/apps/${s.id}`])
+    await agent(server)
+      .call('files.remove', { dir }, { timeout: 60_000 })
+      .catch(() => {});
+  // in a folder that stays (files on the host, a clone path), the env file Vigil wrote there from its environment goes
+  if (holds && (s.config.source === 'host' || s.config.checkout_dir) && s.config.environment.trim()) {
+    try {
+      await agent(server).call('files.remove', { dir: appDirs(s).dir, path: s.config.env_file || '.env' }, { timeout: 60_000 });
+    } catch {
+      // the folder goes with the app below; a .env left in it goes with it
+    }
+  }
+  // only the folder Vigil chose (never files on the host, never a clone path someone set), and only when no other
+  // app on that server comes to the same folder
+  if (s.config.source === 'host' || s.config.checkout_dir) return;
+  const folder = `apps/${slugify(s.name)}`;
+  const shared = allResources('App').some(
+    (o) =>
+      o.id !== s.id &&
+      appServerId(o) === server &&
+      o.config.source !== 'host' &&
+      (o.config.checkout_dir || `apps/${slugify(o.name)}`) === folder,
+  );
+  if (shared) return;
+  await agent(server)
+    .call('files.remove', { dir: folder }, { timeout: 60_000 })
+    .catch((e) => log.error(`Removing ${s.name}'s folder failed`, e));
+}
+
 defineResourceType('App', {
   state: appState,
   // deleting an app destroys its containers, then removes the folder Vigil made for it (its files or its clone, so a
   // new app of the same name starts clean); best effort when its server is reachable. Named volumes are data: kept.
   deleting: async (s) => {
-    const server = appServerId(s);
-    swarmApps.delete(s.id);
-    if (!server || !isConnected(server)) return;
-    if (s.info.deployed_project_name) {
-      try {
-        if (s.config.swarm_id) await agent(server).call('swarm.stack.remove', { names: [projectName(s)] }, { timeout: 180_000 });
-        else {
-          const spec = { ...composeSpec(s, interpolatorFor(s)), write: undefined, command: 'down' as const, args: ['--remove-orphans'] };
-          await agent(server).call('compose.run', spec, { timeout: 180_000 });
-        }
-      } catch (e) {
-        log.error(`Destroying ${s.name}'s containers failed`, e);
-      }
+    // not from under a run that is changing its containers: they would be left with nobody to take them down
+    const conflict = Object.keys(busyFor({ type: 'App', id: s.id })).find((w) => LIFECYCLE.has(w));
+    if (conflict) throw new HttpError(409, { code: 'err.api.typeNameIsConflict', params: { type: 'App', name: s.name, conflict } });
+    // held until it is gone: a deploy that started meanwhile would bring up containers for an app nobody has
+    const target = { type: 'App', id: s.id } as const;
+    markBusy(target, 'destroying', true);
+    try {
+      await takeDown(s);
+    } finally {
+      markBusy(target, 'destroying', false);
     }
-    // its scratch folders (a check of its latest files, its checkout) go with it: they held interpolated text
-    for (const dir of [`.cache/validate/${s.id}`, `.cache/apps/${s.id}`])
-      await agent(server)
-        .call('files.remove', { dir }, { timeout: 60_000 })
-        .catch(() => {});
-    // in a folder that stays (files on the host, a clone path), the env file Vigil wrote there from its environment goes
-    if ((s.config.source === 'host' || s.config.checkout_dir) && s.config.environment.trim()) {
-      try {
-        await agent(server).call('files.remove', { dir: appDirs(s).dir, path: s.config.env_file || '.env' }, { timeout: 60_000 });
-      } catch {
-        // the folder goes with the app below; a .env left in it goes with it
-      }
-    }
-    // only the folder Vigil chose (never files on the host, never a clone path someone set), and only when no other
-    // app on that server comes to the same folder
-    if (s.config.source === 'host' || s.config.checkout_dir) return;
-    const folder = `apps/${slugify(s.name)}`;
-    const shared = allResources('App').some(
-      (o) =>
-        o.id !== s.id &&
-        appServerId(o) === server &&
-        o.config.source !== 'host' &&
-        (o.config.checkout_dir || `apps/${slugify(o.name)}`) === folder,
-    );
-    if (shared) return;
-    await agent(server)
-      .call('files.remove', { dir: folder }, { timeout: 60_000 })
-      .catch((e) => log.error(`Removing ${s.name}'s folder failed`, e));
   },
   listInfo: (s) => {
     const info = s.info;
@@ -587,13 +617,125 @@ defineResourceType('App', {
   },
 });
 
+/**
+ * A compose app's logs. Compose reads the app's files for them; where those may not be read now (its last saver holds
+ * no Attach there, a change waits for approval) each of its containers is asked, as the live log is.
+ */
+async function appLogs(
+  s: App,
+  services: string[] | undefined,
+  o: { tail: number; timestamps?: boolean },
+  timeout: number,
+): Promise<LogLine[]> {
+  const ip = interpolator(s);
+  let server: string | undefined;
+  try {
+    if (!unapproved(s)) server = serverOf(s).id;
+  } catch {
+    // by its containers, below
+  }
+  if (server)
+    return redactDeep(
+      await agent(server).call('compose.logs', { ...composeSpec(s, ip, services), write: undefined, ...o }, { timeout }),
+      ip.redactList(),
+    );
+  const on = serverOf(s, { docker: true }).id;
+  const mine = containersOf(s).filter((c) => !services?.length || services.includes(c.service ?? c.name));
+  const lists = await Promise.all(
+    mine.map(async (c) => {
+      const lines = await agent(on).call(
+        'docker.container.logs',
+        { name: c.name, tail: o.tail, timestamps: o.timestamps ?? true },
+        { timeout },
+      );
+      return lines.map((l) => ({ ...l, source: c.service ?? c.name }));
+    }),
+  );
+  return redactDeep(
+    lists.flat().sort((a, b) => (a.ts ?? 0) - (b.ts ?? 0)),
+    [...appSecrets(s), ...everySecretValue()],
+  );
+}
+
 // ------------------------------------------------------------------ building the agent's spec
 /**
  * The agent's spec for an app. `env: 'deploy'` (a deploy) refuses an env text that cannot be written whole (a secret
  * compose would cut); any other call (stop, destroy, logs, exec…) then keeps the env file the last deploy
  * wrote instead (an app is never locked out of being stopped or read by its env).
  */
-function composeSpec(s: App, ip: Interpolator, services?: string[], held?: string[], o: { env?: 'deploy' | 'keep' } = {}): ComposeSpec {
+const LIFECYCLE_RUNS = JSON.stringify(['DeployApp', 'StartApp', 'RestartApp', 'RollbackApp', 'StopApp', 'DestroyApp']);
+/** The last run that brought an app up or took it down and went well; `down`: it was taken down on purpose. */
+export function lastLifecycle(app_id: string): { operation: string; down: boolean } | undefined {
+  const last = core.db.get<{ operation: string }>(
+    "SELECT operation FROM runs WHERE target_type = 'App' AND target_id = ? AND success = 1 AND status = 'Complete' AND operation IN (SELECT value FROM json_each(?)) ORDER BY start_ts DESC, rowid DESC LIMIT 1",
+    app_id,
+    LIFECYCLE_RUNS,
+  );
+  return last && { ...last, down: last.operation === 'StopApp' || last.operation === 'DestroyApp' };
+}
+
+/** What of an app's config decides what runs, for `asDeployed`: links and alert settings do not. */
+const runsOf = (c: App['config']) => JSON.stringify(Object.entries(c).filter(([k]) => !quietField(k)));
+/**
+ * Whether the saved config and files are the ones the last deploy ran. Every save that changes what runs moves
+ * `changed_at`, and a deploy that went well notes the one it ran. An app deployed before Core kept these counts as
+ * changed when it was saved after its last deploy.
+ */
+function asDeployed(s: App): boolean {
+  const i = getResource('App', s.id).info;
+  if (!i.deployed_project_name || !i.last_deployed_at) return false;
+  if (i.deployed_change === undefined) return !i.changed_at && s.updated_at <= i.last_deployed_at;
+  return i.deployed_change === (i.changed_at ?? 0);
+}
+/** Someone changed what an app runs (its config, or a file of it). */
+const noteChange = (id: string) =>
+  updateInfo('App', id, { changed_at: Math.max(Date.now(), (getResource('App', id).info.changed_at ?? 0) + 1) });
+/**
+ * Whether an app's deploys wait for approval and what is saved is not what was approved. Until a deploy brings it,
+ * nothing else uses it: not its files (compose runs their hooks), its env file nor its wrapper.
+ */
+const unapproved = (s: App) => !!policyFor({ type: 'App', id: s.id })?.covers.includes('deploy') && !asDeployed(s);
+
+const BY_PROJECT = {
+  start: 'Start',
+  stop: 'Stop',
+  restart: 'Restart',
+  pause: 'Pause',
+  unpause: 'Unpause',
+  down: 'Compose down',
+} as const;
+/** `docker compose` on a project by its name alone: its containers as they are, with no file, wrapper or hook read. */
+function byProject(
+  server: string,
+  project: string,
+  command: keyof typeof BY_PROJECT,
+  args: string[],
+  services: string[] | undefined,
+  o: { timeout: number; signal?: AbortSignal; onEvent?: ExecuteContext['update']['onStream'] },
+): Promise<Log> {
+  if (!/^[a-z0-9][a-z0-9_-]*$/.test(project))
+    throw new HttpError(400, { code: 'err.apps.projectIsNotAComposeProject', params: { project } });
+  checkServices(services);
+  const safe = args.filter((a) => a === '--remove-orphans' || a === '-t' || /^\d+$/.test(a));
+  return agent(server).call(
+    'command.run',
+    {
+      cwd: '.cache/compose-down',
+      mkdir: true,
+      command: ['docker', 'compose', '-p', project, command, ...safe, ...(services ?? [])].join(' '),
+      stage: BY_PROJECT[command],
+    },
+    o,
+  );
+}
+
+function composeSpec(
+  s: App,
+  ip: Interpolator,
+  services?: string[],
+  held?: string[],
+  o: { env?: 'deploy' | 'keep'; run?: boolean } = {},
+): ComposeSpec {
   const { dir } = appDirs(s);
   // compose reads both files, so a secret's `$` is written `$$` there (the agent does the same for its own).
   // `docker stack deploy` reads an env_file literally (no `$$`, quotes kept): a swarm app's env file stays plain.
@@ -610,7 +752,8 @@ function composeSpec(s: App, ip: Interpolator, services?: string[], held?: strin
   const hasEnv = env === undefined ? !!s.config.environment.trim() : !!env.trim();
   const envFiles = [...(hasEnv ? [s.config.env_file || '.env'] : []), ...s.config.env_files.map((f) => f.path)];
   // the wrapper is a shell's text too: its secrets are the wrapped process's environment
-  const wrapper = s.config.command_wrapper ? ip.forCommand(s.config.command_wrapper, true) : undefined;
+  const wrapped = !!s.config.command_wrapper && (o.env === 'deploy' || !!o.run || !unapproved(s));
+  const wrapper = wrapped ? ip.forCommand(s.config.command_wrapper, true) : undefined;
   return {
     project: projectName(s),
     dir,
@@ -803,6 +946,8 @@ type AppHistory = {
   operator?: string;
   image?: string;
   digest?: string;
+  /** an app of a Build: the version it ran */
+  version?: string;
   files: FileContents[];
   environment: string;
   commit?: string;
@@ -837,19 +982,39 @@ function rollbackWhere(s: App): { type: 'Server' | 'Swarm'; id: string; name: st
 /** Whether a deploy got as far as starting containers on its project (the agent's stages in compose.ts deployApp). */
 const reachedProject = (logs: { stage: string }[]) => logs.some((l) => l.stage === 'Compose up' || l.stage === 'Deploy swarm app');
 
+/** What is still to update once these services were deployed (none named: every one of them). */
+function updatesLeft(info: AppInfo, services: string[] | undefined): Partial<AppInfo> {
+  const stays = (name: string) => !!services?.length && !services.includes(name);
+  const left = (info.services_with_update ?? []).filter(stays);
+  return {
+    update_available: left.length > 0,
+    services_with_update: left,
+    digest_services: (info.digest_services ?? []).filter(stays),
+    tag_updates: (info.tag_updates ?? []).filter((t) => stays(t.service)),
+    release_notes: Object.fromEntries(Object.entries(info.release_notes ?? {}).filter(([k]) => stays(k))),
+  };
+}
+
 async function deploy(
   s: App,
   ctx: ExecuteContext,
   services?: string[],
   extra: {
-    rollback?: { files: FileContents[]; environment: string; commit?: string; author: HistoryAuthor; images?: Record<string, string> };
+    rollback?: {
+      files: FileContents[];
+      environment: string;
+      commit?: string;
+      author: HistoryAuthor;
+      images?: Record<string, string>;
+      version?: string;
+    };
     forceRecreate?: boolean;
     ref?: DeployRef;
     noAutoRollback?: boolean;
     images?: Record<string, string>;
   } = {},
 ) {
-  const server = serverOf(s, ctx.user);
+  const server = serverOf(s);
   checkServices(services);
   if (s.config.swarm_id && services?.length) {
     // docker stack deploy has no per-service form: the whole app is deployed, and the swarm rolls only the services
@@ -865,6 +1030,8 @@ async function deploy(
     });
     services = undefined;
   }
+  const saved = getResource('App', s.id);
+  const [change, savedRuns] = [saved.info.changed_at ?? 0, runsOf(saved.config)];
   const ip = interpolator(s);
   const held: string[] = [];
   const spec: AppDeploySpec = {
@@ -975,7 +1142,17 @@ async function deploy(
   // an auto update or a CI's call is about a newer image under the same tag: pulled whatever the host's pull policy
   // (images a CI named by digest never move: the server's pull policy decides, as for any deploy)
   if ((ctx.parent === AUTO_UPDATE || ctx.parent === CI_HOOK) && !allByDigest(Object.values(extra.images ?? {}))) spec.force_pull = true;
-  const run = () => agent(server.id).call('compose.deploy', spec, { timeout: 0, signal: ctx.signal, onEvent: ctx.update.onStream });
+  // the folder stays the app's own from its first deploy: a rename keeps using it (nothing left behind; relative bind
+  // mounts of running containers keep their files)
+  const dirPin = s.config.source !== 'host' && !s.config.checkout_dir && !s.info.deployed_dir ? { deployed_dir: appBase(s) } : {};
+  // from the moment compose brings it up the project is the app's: a deploy that is cancelled or loses its server from
+  // then on leaves containers its delete must find
+  const owned = (e: Parameters<typeof ctx.update.onStream>[0]) => {
+    if (e.kind === 'stage' && reachedProject([{ stage: e.stage ?? '' }]) && !getResource('App', s.id).info.deployed_project_name)
+      updateInfo('App', s.id, { deployed_project_name: spec.project, ...dirPin });
+    ctx.update.onStream(e);
+  };
+  const run = () => agent(server.id).call('compose.deploy', spec, { timeout: 0, signal: ctx.signal, onEvent: owned });
   // adopted from a container: the first deploy sets it aside, and removes it (or puts it back) after
   const adopted = s.info.adopted_container;
   let r: Awaited<ReturnType<typeof run>>;
@@ -1001,9 +1178,6 @@ async function deploy(
   // compose up (or the swarm's app deploy) ran on the project with this app's files: what it started is the
   // app's own from now on, whether or not the deploy then passed. A first deploy that fails Verify (a migration that
   // exits 1) leaves the services that run behind; they are the app's, never "Down" (and deleting it takes them down)
-  // the folder stays the app's own from its first deploy: a rename keeps using it (nothing left behind; relative bind
-  // mounts of running containers keep their files)
-  const dirPin = s.config.source !== 'host' && !s.config.checkout_dir && !s.info.deployed_dir ? { deployed_dir: appBase(s) } : {};
   if (!ok && !s.info.deployed_project_name && reachedProject(r.logs))
     updateInfo('App', s.id, { deployed_project_name: spec.project, ...dirPin });
   // what was deployed, as written (never the interpolated text: secrets stay out of app info)
@@ -1026,6 +1200,8 @@ async function deploy(
       deployed_file_digests: digests,
       latest_file_digests: digests,
       deployed_project_name: spec.project,
+      // a release put back, or a version chosen for this once, is not what is saved
+      deployed_change: runsOf(s.config) === savedRuns ? change : -1,
       deployed_commit: r.hash,
       deployed_commit_message: r.message,
       deployed_files: deployed,
@@ -1040,6 +1216,8 @@ async function deploy(
     // an image app of a Build: the version it runs now
     const built = s.config.source === 'image' && s.config.service.build_id ? imageOfApp(s) : undefined;
     if (built?.version) info.deployed_version = versionString(built.version);
+    // back on an earlier release: the version that one ran (unknown for one kept before versions were noted)
+    if (extra.rollback && s.config.service.build_id) info.deployed_version = extra.rollback.version;
     // an image app: the image it ran, and its digest when the registry gave one (a promotion takes exactly that)
     const ran = built ?? (s.config.source === 'image' ? imageOfApp(s) : undefined);
     const digest = ran ? await runDigest(server.id, ran.image) : undefined;
@@ -1049,11 +1227,7 @@ async function deploy(
     updateInfo('App', s.id, {
       ...info,
       ...dirPin,
-      update_available: false,
-      services_with_update: [],
-      digest_services: [],
-      tag_updates: [],
-      release_notes: {},
+      ...updatesLeft(getResource('App', s.id).info, services),
     });
     core.db.run(
       'INSERT INTO deploy_history (id, target_type, target_id, ts, run_id, data) VALUES (?, ?, ?, ?, ?, ?)',
@@ -1071,6 +1245,7 @@ async function deploy(
         message: r.message,
         services: r.services,
         operator: ctx.user.username,
+        ...(info.deployed_version ? { version: info.deployed_version } : {}),
         ...(ran ? { image: ran.image, ...(digest ? { digest } : {}) } : {}),
         ...(extra.ref ? { ref: extra.ref } : {}),
         ...((extra.rollback ? extra.rollback.images : extra.images)
@@ -1117,7 +1292,7 @@ async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: str
     return;
   }
   const d = json<AppHistory>(h.data, { files: [], environment: '' });
-  const to = `the deploy of ${new Date(h.ts).toISOString().slice(0, 16).replace('T', ' ')}${d.ref || d.commit ? ` (${refLine(d.ref, d.commit)})` : ''}`;
+  const to = `the deploy of ${new Date(h.ts).toISOString().slice(0, 16).replace('T', ' ')} UTC${d.ref || d.commit ? ` (${refLine(d.ref, d.commit)})` : ''}`;
   // an earlier saver's files go back only on their author's authority, never on today's runner's
   const now = getResource('App', s.id);
   const refused = rollbackRefused(now, d, rollbackWhere(now), ctx.user);
@@ -1134,7 +1309,16 @@ async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: str
     say(`The roll back did not run: ${(e as Error).message}`, false);
   }
   const ok = ctx.update.update.logs.slice(mark).every((l) => l.success);
-  noteOnUpdate(ctx.update, { rolled_back: { history_id: h.id, to, ok, by: 'core' } satisfies RolledBack });
+  noteOnUpdate(ctx.update, {
+    rolled_back: {
+      history_id: h.id,
+      to,
+      at: h.ts,
+      ref: d.ref || d.commit ? refLine(d.ref, d.commit) : undefined,
+      ok,
+      by: 'core',
+    } satisfies RolledBack,
+  });
   if (ok) say(`Rolled back: ${to} is running again. This run stays failed.`);
   else say(`The roll back to ${to} failed too.`, false);
 }
@@ -1156,6 +1340,7 @@ function rollbackTo(s: App, d: AppHistory, ctx: ExecuteContext, o: { nested?: bo
       commit: d.commit,
       author: { author_id: d.author_id, author: d.author },
       images: d.images,
+      version: d.version,
     },
     ref: d.ref,
     noAutoRollback: o.nested,
@@ -1169,7 +1354,7 @@ async function pullCheckout(s: App, ctx: ExecuteContext): Promise<string | undef
   const git = gitOf(s, held);
   const dirs = appDirs(s);
   if (!git || !dirs.checkout) return undefined;
-  const server = serverOf(s, ctx.user);
+  const server = serverOf(s);
   sayWithheld(ctx, held, s);
   const mark = ctx.update.mark();
   const g = await agent(server.id).call(
@@ -1234,9 +1419,25 @@ async function lifecycle(
   services?: string[],
   args: string[] = [],
 ) {
-  const server = serverOf(s, ctx.user);
+  const server = serverOf(s);
   checkServices(services);
   if (s.config.swarm_id) return swarmLifecycle(s, server.id, ctx, command, services);
+  if (unapproved(s)) {
+    // a pull reads the images to pull from the saved files; the deploy that brings them pulls too
+    if (command === 'pull') throw new HttpError(409, { code: 'err.apps.pullWaitsForTheDeploy', params: { name: s.name } });
+    const m = ctx.update.mark();
+    const l = await byProject(server.id, projectName(s), command, args, services, {
+      timeout: 0,
+      signal: ctx.signal,
+      onEvent: ctx.update.onStream,
+    });
+    const why =
+      'A change saved since the last deploy waits for approval, so this acted on the containers without reading the app’s files: no stop or start hook ran.';
+    ctx.update.settle(m, [{ ...l, stdout: `${why}\n${l.stdout}` }]);
+    await refreshContainers(server.id);
+    if (command === 'down' && !services?.length && l.success) updateInfo('App', s.id, { deployed_services: [] });
+    return;
+  }
   const ip = interpolator(s);
   // an app written here has its files written first (a pull or start before any deploy needs them)
   const isUi = writtenHere(s);
@@ -1266,18 +1467,12 @@ async function lifecycle(
         start_ts: Date.now(),
         end_ts: Date.now(),
       });
-      const safeArgs = args.filter((a) => a === '--remove-orphans' || a === '-t' || /^\d+$/.test(a));
       const m2 = ctx.update.mark();
-      const log = await agent(server.id).call(
-        'command.run',
-        {
-          cwd: '.cache/compose-down',
-          mkdir: true,
-          command: ['docker', 'compose', '-p', project, 'down', ...safeArgs].join(' '),
-          stage: 'Compose down',
-        },
-        { timeout: 0, signal: ctx.signal, onEvent: ctx.update.onStream },
-      );
+      const log = await byProject(server.id, project, 'down', args, undefined, {
+        timeout: 0,
+        signal: ctx.signal,
+        onEvent: ctx.update.onStream,
+      });
       ctx.update.settle(m2, [log]);
       // what failed before is told, and the take-down by project answers for the run
       if (log.success)
@@ -1330,12 +1525,12 @@ const appParam = (p: { app?: string }) => getResource('App', String(p.app ?? '')
 /** Read the latest files from the source (UI, host or git) without deploying. */
 async function refreshAppCache(s: App) {
   const info: Partial<AppInfo> = {};
-  // a swarm app that names no server reads its files on the manager only when its saver may (managerHolds)
+  // its files are read on its server only while its last saver may deploy there (serverOf)
   let server = appServerId(s);
   let refused: string | undefined;
-  if (server && !s.config.server_id) {
+  if (server) {
     try {
-      managerHolds(s, getResource('Server', server));
+      serverOf(s);
     } catch (e) {
       refused = (e as Error).message;
       server = undefined;
@@ -1498,7 +1693,8 @@ export async function checkAppForUpdate(s: App, o: { fresh?: boolean } = {}): Pr
         checkErrors[svc.service_name] = asRefusal(e, 'CheckAppForUpdate').message;
         return null;
       });
-    if (r?.update_available) out.push(svc.service_name);
+    // no answer is no news: what the last check that got one found stands, and so does when it was first seen
+    if (r ? r.update_available : info.digest_services?.includes(svc.service_name)) out.push(svc.service_name);
     const rule = appFollowRule(s.config.follow_tags, svc.service_name);
     if (rule) {
       // Core reads the repository's tags itself. with the app's registry account only when a deploy
@@ -1517,7 +1713,11 @@ export async function checkAppForUpdate(s: App, o: { fresh?: boolean } = {}): Pr
           rule,
           ...planAppTag({ ui: isUi, files, environment: s.config.environment, service: svc.service_name, from: f.from, to: f.to }),
         });
-      else if (f.error) tagErrors[svc.service_name] = f.error;
+      else if (f.error) {
+        tagErrors[svc.service_name] = f.error;
+        const known = info.tag_updates?.find((t) => t.service === svc.service_name && t.image === svc.image);
+        if (known) tagUpdates.push(known);
+      }
     }
     if (r?.update_available || tagUpdates.some((t) => t.service === svc.service_name)) {
       const n = await releaseNotesOf(server, svc.image);
@@ -1564,7 +1764,7 @@ const tagRuleOf = (s: App) =>
  */
 function updateCheckHeld(s: App): string | null {
   try {
-    serverOf(s, SYSTEM_USER);
+    serverOf(s);
     return null;
   } catch (e) {
     return (e as Error).message;
@@ -1577,7 +1777,7 @@ function updateCheckHeld(s: App): string | null {
  * rules someone with Manage saved. Who saved the app stays who saved it.
  */
 async function moveAppTags(s: App, services: string[], ctx: ExecuteContext): Promise<App> {
-  serverOf(s, ctx.user);
+  serverOf(s);
   const info = s.info;
   const isUi = writtenHere(s);
   let text = composeText(s);
@@ -1849,6 +2049,9 @@ async function adoptContainer(server: Resource<'Server'>, container: string, giv
 
 export function registerApps() {
   onSave('App', (next, prev) => guardAppSlots(next, prev));
+  onSave('App', (next, prev) => {
+    if (prev && runsOf(next.config) !== runsOf(prev.config)) noteChange(prev.id);
+  });
   // an app deployed before Core kept its folder keeps the one it has now (apps/<its name's slug>), so a rename
   // after this does not leave it behind
   for (const s of allResources('App')) {
@@ -1934,13 +2137,17 @@ export function registerApps() {
       if (s.config.swarm_id) throw new HttpError(400, { code: 'err.apps.nameRunsOnASwarmWhere2', params: { name: s.name } });
       // a service is a name, never a flag; the work lands on the server, so its saver's Attach must still hold there
       if (!p.service) throw new HttpError(400, { code: 'err.apps.nameTheServiceToRun' });
-      // a command of the caller's own is a shell's worth: a Manage key's only (the service's own command runs)
-      if (p.command !== undefined && String(p.command).trim()) refuseKeyShell(ctx.user, "a shell is a Manage key's only");
       checkServices([p.service]);
-      const server = serverOf(s, ctx.user);
+      const server = serverOf(s);
       const ip = interpolator(s);
       const held: string[] = [];
-      const spec = { ...composeSpec(s, ip, undefined, held), write: undefined, service: p.service, command: p.command, detach: p.detach };
+      const spec = {
+        ...composeSpec(s, ip, undefined, held, { run: true }),
+        write: undefined,
+        service: p.service,
+        command: p.command,
+        detach: p.detach,
+      };
       sayWithheld(ctx, held, s);
       const mark = ctx.update.mark();
       ctx.update.settle(mark, [
@@ -1948,9 +2155,12 @@ export function registerApps() {
       ]);
     },
     {
-      // a key's shell refusal comes before the run starts (no failed run is recorded for it)
-      check: (p: { command?: string }, ctx) => {
-        if (p.command !== undefined && String(p.command).trim()) refuseKeyShell(ctx.user, "a shell is a Manage key's only");
+      // a command of the caller's own is a shell in the service's container: Terminal, as RunSandboxCommand asks, and a
+      // Manage key's only. Without one the service's own command runs (Operate). Refused before the run starts
+      check: (p: { app: string; command?: string }, ctx) => {
+        if (ctx.user.id === 'System' || p.command === undefined || !String(p.command).trim()) return;
+        refuseKeyShell(ctx.user, "a shell is a Manage key's only");
+        require_(ctx.user, { type: 'App', id: appParam(p).id }, 'Operate', 'Terminal');
       },
     },
   );
@@ -2046,7 +2256,11 @@ export function registerApps() {
     if (s.config.swarm_id) throw new HttpError(400, { code: 'err.apps.nameRunsOnASwarmIts', params: { name: s.name } });
     const cs = containersOf(s).filter((c) => c.state === 'running');
     if (!cs.length) return [];
-    const stats = await agent(serverOf(s).id).call('docker.container.stats', { names: cs.map((c) => c.name) }, { timeout: 30_000 });
+    const stats = await agent(serverOf(s, { docker: true }).id).call(
+      'docker.container.stats',
+      { names: cs.map((c) => c.name) },
+      { timeout: 30_000 },
+    );
     return stats.flatMap((x) => {
       const c = cs.find((y) => y.name === x.name);
       return c ? [{ ...x, service: c.service ?? c.name }] : [];
@@ -2057,27 +2271,17 @@ export function registerApps() {
     checkServices(p.services);
     const tail = Math.min(p.tail ?? 300, 10_000);
     if (s.config.swarm_id) return swarmAppLogs(s, p.services, tail, p.timestamps, 60_000);
-    const ip = interpolator(s);
-    const spec = { ...composeSpec(s, ip, p.services), write: undefined, tail, timestamps: p.timestamps };
-    return redactDeep(await agent(serverOf(s).id).call('compose.logs', spec, { timeout: 60_000 }), ip.redactList());
+    return appLogs(s, p.services, { tail, timestamps: p.timestamps }, 60_000);
   });
   read(
     'SearchAppLog',
     async (p: { app: string; services?: string[]; terms: string[]; combinator?: 'And' | 'Or'; invert?: boolean }, ctx) => {
       const s = readable(p, ctx.user, 'Logs');
       checkServices(p.services);
-      const ip = interpolator(s);
       // secrets are hidden before the search, so a term cannot find out what one is
       const lines = s.config.swarm_id
         ? await swarmAppLogs(s, p.services, 50_000, true, 120_000)
-        : redactDeep(
-            await agent(serverOf(s).id).call(
-              'compose.logs',
-              { ...composeSpec(s, ip, p.services), write: undefined, tail: 50_000 },
-              { timeout: 120_000 },
-            ),
-            ip.redactList(),
-          );
+        : await appLogs(s, p.services, { tail: 50_000 }, 120_000);
       return searchRedacted(lines, [], p.terms, p.combinator, p.invert);
     },
   );
@@ -2085,14 +2289,18 @@ export function registerApps() {
   read('InspectAppSwarm', async (p: { app: string }, ctx) => {
     const s = readable(p, ctx.user, 'Inspect');
     if (!s.config.swarm_id) throw new HttpError(400, { code: 'err.apps.nameIsNotDeployedToA', params: { name: s.name } });
-    const r = await agent(serverOf(s).id).call('swarm.stack.inspect', { name: projectName(s) }, { timeout: 30_000 });
+    const r = await agent(serverOf(s, { docker: true }).id).call('swarm.stack.inspect', { name: projectName(s) }, { timeout: 30_000 });
     return redactDeep(r, appSecrets(s));
   });
   read('InspectAppSwarmService', async (p: { app: string; service: string }, ctx) => {
     const s = readable(p, ctx.user, 'Inspect');
     if (!s.config.swarm_id) throw new HttpError(400, { code: 'err.apps.nameIsNotDeployedToA', params: { name: s.name } });
     checkServices([p.service]);
-    const r = await agent(serverOf(s).id).call('swarm.service.inspect', { id: `${projectName(s)}_${p.service}` }, { timeout: 30_000 });
+    const r = await agent(serverOf(s, { docker: true }).id).call(
+      'swarm.service.inspect',
+      { id: `${projectName(s)}_${p.service}` },
+      { timeout: 30_000 },
+    );
     // a name prefix is not ownership ("db_main" also names app "app_db"'s service "main"): only a service
     // carrying this app's namespace is its own
     if (r?.Spec?.Labels?.['com.docker.stack.namespace'] !== projectName(s))
@@ -2104,7 +2312,7 @@ export function registerApps() {
     const c = containersOf(s).find((x) => x.service === p.service);
     if (!c) throw new HttpError(404, { code: 'err.apps.serviceHasNoContainer', params: { service: p.service } });
     // what the container was started with holds the app's secrets resolved: never sent on as they are
-    return agent(serverOf(s).id)
+    return agent(serverOf(s, { docker: true }).id)
       .call('docker.container.inspect', { name: c.name })
       .then((r) => redactDeep(r, [...appSecrets(s), ...everySecretValue()]));
   });
@@ -2206,6 +2414,7 @@ export function registerApps() {
       recordWrite('WriteAppFile', { type: 'App', id: s.id }, ctx.user, log.stdout);
       // a file write decides what runs, as a config change does: the writer becomes the saver
       noteSave(s, ctx.user);
+      noteChange(s.id);
     } else {
       const held: string[] = [];
       const git = gitOf(s, held)!;
@@ -2230,6 +2439,7 @@ export function registerApps() {
         commit_hash: r.hash,
       });
       noteSave(s, ctx.user);
+      noteChange(s.id);
     }
     return sanitize(await refreshAppCache(getResource('App', s.id)), ctx.user);
   });
@@ -2396,6 +2606,8 @@ export async function pollAppsForUpdates() {
     if (!s) return;
     const services = await checkAppForUpdate(s).catch(() => [] as string[]);
     if (!services.length || !s.config.auto_update) return noteWindow(s, false);
+    // someone stopped it: an update would start it again. The newer image is brought by its next deploy
+    if (lastLifecycle(s.id)?.down && !containersOf(s).some((c) => c.state === 'running')) return noteWindow(s, false);
     const now = getResource('App', s.id).info;
     const firstSeen = now.first_seen_update ?? Date.now();
     if (s.config.auto_update_delay_minutes && Date.now() - firstSeen < s.config.auto_update_delay_minutes * 60_000) return;
@@ -2407,7 +2619,9 @@ export async function pollAppsForUpdates() {
     // a newer tag Vigil cannot set (written in a git or on-host compose file) is reported and alerted, never applied:
     // redeploying the service would run the same tag
     const follow = (now.tag_updates ?? []).filter((t) => t.apply && !skip.includes(t.service)).map((t) => t.service);
-    const moving = services.filter((x) => (now.digest_services ?? services).includes(x) || follow.includes(x));
+    // one the registry did not answer for just now is known from an earlier check: it waits until it answers again
+    const silent = new Set([...Object.keys(now.check_errors ?? {}), ...Object.keys(now.tag_errors ?? {})]);
+    const moving = services.filter((x) => !silent.has(x) && ((now.digest_services ?? services).includes(x) || follow.includes(x)));
     if (!moving.length) return;
     const targets = s.config.auto_update_scope === 'all' ? undefined : moving.filter((x) => !skip.includes(x));
     if (targets && !targets.length) return;
@@ -2478,7 +2692,7 @@ async function appScanGate(
   return scanGate(
     {
       target: { type: 'App', id: s.id },
-      server_id: images.length ? serverOf(s, ctx.user).id : '',
+      server_id: images.length ? serverOf(s).id : '',
       images,
       kind: o.kind,
       rerun: o.rerun,

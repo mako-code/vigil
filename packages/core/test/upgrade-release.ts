@@ -45,6 +45,15 @@ export function registryHosts(): { here: string; dind: string } {
           .trim()
           .split(/\s+/)[0] ?? '';
     } catch {}
+    // its own address where this machine routes to it, else the name a Docker in a VM gives it (scripts/local-lib.mjs)
+    ip =
+      [ip, 'vigil-dev-dind.orb.local'].find((addr) => {
+        try {
+          return addr && !!execFileSync('curl', ['-fsS', '-m', '3', `http://${addr}:2375/_ping`], { stdio: ['ignore', 'pipe', 'ignore'] });
+        } catch {
+          return false;
+        }
+      }) ?? ip;
   }
   return { here: `${ip || '127.0.0.1'}:9389`, dind: 'localhost:9389' };
 }

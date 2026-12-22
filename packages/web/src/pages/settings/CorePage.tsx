@@ -57,8 +57,6 @@ const CHANGES = {
 /** a link that opens Vigil's documentation beside the app */
 const doc = { target: '_blank', rel: 'noopener' } as const;
 const linkClass = 'text-mark underline-offset-2 hover:underline focus-visible:focus-ring rounded-sm';
-/** an address or a key in a narrow column: set from its start, broken anywhere rather than overflowing */
-const wrap = 'text-left break-normal [overflow-wrap:anywhere]';
 
 /** an upgrade from one version to the other crosses a major version (or a minor one before 1.0) */
 const crossing = (from?: string, to?: string) => {
@@ -217,9 +215,7 @@ function Versions({ status, checked }: { status: Read<UpgradeStatus>; checked: s
           <FormRow label={t('settings.newestCore')}>{value(ch!.core?.latest ?? t('settings.noneFoundYet'))}</FormRow>
           <FormRow label={t('settings.newestAgent')}>{value(ch!.agent?.latest ?? t('settings.noneFoundYet'))}</FormRow>
           <FormRow label={t('settings.releaseChannel')}>
-            <Mono copy={ch!.core_image} className={wrap}>
-              {ch!.core_image}
-            </Mono>
+            <Mono copy={ch!.core_image}>{ch!.core_image}</Mono>
           </FormRow>
           <FormRow label={t('settings.lastCheck')}>
             <span className={ch!.error ? 'py-1.5 text-ui text-warning-text' : 'py-1.5 text-ui text-foreground'}>
@@ -366,12 +362,11 @@ function UpgradeSettings({
         d={d}
         k="allow_unsigned"
         label={t('settings.allowUnsignedImages')}
-        line={t('settings.offAnImageWithoutA', {
-          v:
-            status.key && 'hint' in status.key && status.key.hint
-              ? t('settings.theReleaseKeySlice', { slice: status.key.hint.slice(0, 12) })
-              : t('settings.theReleaseKey'),
-        })}
+        line={
+          status.key && 'hint' in status.key && status.key.hint
+            ? t('settings.unsignedLineKey', { slice: status.key.hint.slice(0, 12) })
+            : t('settings.unsignedLine')
+        }
       />
       <Asking />
     </FormSection>
@@ -438,24 +433,9 @@ function Identity({ info }: { info: Read<CoreInfo> }) {
         <Facts
           className="grid-cols-1 gap-y-1 sm:grid-cols-[minmax(7rem,9.5rem)_minmax(0,1fr)] sm:gap-y-2 [&_dt:not(:first-child)]:max-sm:pt-2"
           rows={[
-            [
-              t('settings.publicAddress'),
-              <Mono copy={i.public_url} className={wrap}>
-                {i.public_url}
-              </Mono>,
-            ],
-            [
-              t('settings.webhookBase'),
-              <Mono copy={i.webhook_base_url} className={wrap}>
-                {i.webhook_base_url}
-              </Mono>,
-            ],
-            [
-              t('settings.keyFingerprint'),
-              <Mono copy={i.public_key} className={wrap}>
-                {i.fingerprint}
-              </Mono>,
-            ],
+            [t('settings.publicAddress'), <Mono copy={i.public_url}>{i.public_url}</Mono>],
+            [t('settings.webhookBase'), <Mono copy={i.webhook_base_url}>{i.webhook_base_url}</Mono>],
+            [t('settings.keyFingerprint'), <Mono copy={i.public_key}>{i.fingerprint}</Mono>],
             [t('settings.checksServersEvery'), fmt().span(i.monitoring_interval_s)],
             [t('settings.pollsResourcesEvery'), fmt().span(i.resource_poll_interval_s)],
             [t('settings.everyoneReadsEverything'), i.everyone_views ? t('settings.yesTransparentMode') : t('settings.no')],
@@ -500,11 +480,7 @@ function Tailscale({ info, status }: { info: Read<CoreInfo>; status: NonNullable
         <p role="status" className={state === 'failed' || state === 'missing' ? 'text-destructive-text' : 'text-muted-foreground'}>
           {line}
         </p>
-        {url ? (
-          <Mono copy={url} className={wrap}>
-            {url}
-          </Mono>
-        ) : null}
+        {url ? <Mono copy={url}>{url}</Mono> : null}
         {url && info.value?.public_url.replace(/\/+$/, '') !== url ? (
           <p className="text-muted-foreground">{t('settings.tailMismatch')}</p>
         ) : null}
@@ -537,7 +513,6 @@ const UPKEEP = [
     title: () => t('settings.rotateCoreSKey'),
     line: () => t('settings.coreMakesANewKey'),
     label: () => t('settings.rotateCoreSKey'),
-    danger: true,
     ask: () => ({
       title: t('settings.rotateCoreSKey2'),
       body: t('settings.agentsThatAreOfflineNow'),
@@ -587,7 +562,7 @@ function Upkeep({ onDone }: { onDone: () => void }) {
               name={x.name}
               params={{}}
               label={x.label()}
-              variant={'danger' in x ? 'destructive' : 'outline'}
+              variant="outline"
               confirm={() => ask(x.ask())}
               onStarted={(r) => void waitForRun(r.id).then(onDone, onDone)}
             />

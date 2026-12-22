@@ -171,6 +171,15 @@ type Config = { default?: string; profiles: Record<string, Profile> };
 const argv = process.argv.slice(2);
 const flags: Record<string, string | boolean> = {};
 const args: string[] = [];
+/** every option some command takes: one that none does is a slip of the hand, never passed over in silence */
+const KNOWN_FLAGS = new Set(
+  `access address admin allow-http audience blueprint clear-admin-networks code comment commit container covers data-dir decidable
+  dry-run env expires fingerprint folder follow format from groups hand-over help hours if-changed image images insecure into key
+  key-file markdown-file masked mine name no-inherit no-tty no-wait oidc only output password-stdin path pattern plain profile
+  project quiet recursive ref required resources revoke-keys rule run secret server sign-in skip source-key split status stdin tags
+  target timeout to url values version wait wait-approval yes`.split(/\s+/),
+);
+const unknownFlags: string[] = [];
 /** what follows a bare `--`: a command of the person's own (`vigil secrets run -- npm start`), never read as flags */
 let command: string[] = [];
 for (let i = 0; i < argv.length; i++) {
@@ -180,7 +189,10 @@ for (let i = 0; i < argv.length; i++) {
     break;
   }
   if (a.startsWith('--')) {
-    const [k, v] = a.slice(2).split('=');
+    const at = a.indexOf('=');
+    const k = at < 0 ? a.slice(2) : a.slice(2, at);
+    const v = at < 0 ? undefined : a.slice(at + 1);
+    if (!KNOWN_FLAGS.has(k)) unknownFlags.push(k);
     if (v !== undefined) flags[k] = v;
     else if (
       [
@@ -216,6 +228,7 @@ for (let i = 0; i < argv.length; i++) {
   else if (a === '-o') flags.o = argv[++i] ?? '';
   else if (a === '-n') flags.n = argv[++i] ?? '20';
   else if (a === '-h') flags.help = true;
+  else if (/^-[a-z]$/i.test(a)) unknownFlags.push(a);
   else args.push(a);
 }
 
@@ -350,6 +363,7 @@ function readHidden(prompt: string, out: NodeJS.WriteStream = process.stderr): P
     };
     (process.stdin as unknown as { ref?: () => void }).ref?.();
     process.stdin.on('data', on);
+    process.stdin.resume();
   });
 }
 
@@ -896,30 +910,65 @@ async function appCommand(verb: string, args: string[]): Promise<void> {
         for (const l of lines) console.log(`${l.source ? c.dim(`${clean(l.source)} | `) : ''}${clean(l.text)}`);
         return;
       }
-      const p = profile();
       const services = await api<any[]>('ListAppServices', { app: s.id });
-      const ws = new WebSocket(`${p.url.replace(/^http/, 'ws')}/ws`, { headers: { 'x-api-key': p.key, 'x-api-secret': p.secret } });
-      ws.on('open', () => {
-        for (const svc of services.filter((x) => x.container))
-          ws.send(
-            JSON.stringify({
-              t: 'stream',
-              id: svc.service,
-              kind: 'container_logs',
-              params: { app: s.id, container: svc.container.name, tail: 50 },
-            }),
-          );
-      });
-      ws.on('message', (raw) => {
-        const m = JSON.parse(String(raw));
-        if (m.t === 'data') console.log(`${c.dim(`${m.id} | `)}${clean(m.d.text)}`);
-        if (m.t === 'end' && m.error) console.error(c.red(clean(m.error)));
-      });
-      return;
+      return followContainers(s, services);
     }
     default:
       die(`Unknown app command ${verb}. One of: ls, deploy, rollback, promote, logs, start, stop, restart, pull, destroy, adopt`);
   }
+}
+
+/**
+ * Every container of an app followed on one socket, each line after its service's name (a replica's container name when
+ * the service runs several). Ends when they all have; a socket that fails or closes before that is an error.
+ */
+async function followContainers(app: Target, services: any[], p = profile()) {
+  const followed = new Map<string, string>(); // container → what its lines are headed with
+  for (const svc of services) {
+    const containers = [svc.container, ...(svc.additional_containers ?? [])].filter(Boolean);
+    for (const x of containers) followed.set(x.name, containers.length > 1 ? x.name : svc.service);
+  }
+  if (!followed.size) die(`${app.name} has no containers to follow. Deploy it first: vigil app deploy ${app.name}`);
+  const ws = new WebSocket(`${p.url.replace(/^http/, 'ws')}/ws`, { headers: authHeaders(p) });
+  const open = new Set(followed.keys());
+  let failed = false;
+  await new Promise<void>((resolve) => {
+    const lost = (why: string) => {
+      if (open.size) {
+        failed = true;
+        console.error(c.red(`Cannot follow the logs: ${clean(why)}`));
+      }
+      resolve();
+    };
+    ws.on('error', (e) => lost(e.message));
+    ws.on('close', (code, reason) => lost(String(reason) || `Core closed the connection (${code})`));
+    ws.on('open', () => {
+      for (const container of followed.keys())
+        ws.send(
+          JSON.stringify({
+            t: 'stream',
+            id: container,
+            kind: 'container_logs',
+            params: { app: app.id, container, tail: Number(flags.n ?? 50) },
+          }),
+        );
+    });
+    ws.on('message', (raw) => {
+      const m = JSON.parse(String(raw));
+      const from = followed.get(m.id);
+      if (from === undefined) return;
+      if (m.t === 'data') console.log(`${c.dim(`${clean(from)} | `)}${clean(m.d.text)}`);
+      if (m.t !== 'end') return;
+      if (m.error) {
+        failed = true;
+        console.error(c.red(`${clean(from)}: ${clean(m.error)}`));
+      }
+      open.delete(m.id);
+      if (!open.size) resolve();
+    });
+  });
+  ws.terminate();
+  return exitAfterOutput(failed ? 1 : 0);
 }
 
 /** an interactive stream (terminal, exec, attach) in raw mode */
@@ -967,6 +1016,11 @@ async function interactive(kind: 'terminal' | 'container_exec' | 'container_atta
         else if (m.error) exitCode = 1;
         resolve();
       }
+    });
+    ws.on('error', (e) => {
+      console.error(c.red(`Cannot open it: ${clean(e.message)}`));
+      exitCode = 1;
+      resolve();
     });
     ws.on('close', () => resolve());
   });
@@ -1086,7 +1140,55 @@ const whereWords = (w: any) => {
     : [n ? `${n} resource${n === 1 ? '' : 's'}` : '', t ? `${t} tag${t === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
 };
 
+/**
+ * The params a call takes, as this profile's Core describes them (/openapi.json). Undefined when it does not say: one that
+ * cannot be asked now, a call it does not know, or one that takes any name. The call itself then says what is wrong.
+ */
+async function paramsOf(name: string): Promise<string[] | undefined> {
+  type Shape = {
+    $ref?: string;
+    properties?: Record<string, unknown>;
+    additionalProperties?: unknown;
+    anyOf?: unknown;
+    oneOf?: unknown;
+    allOf?: unknown;
+  };
+  const doc: any = await fetch(`${profile().url}/openapi.json`, { signal: AbortSignal.timeout(10_000) })
+    .then((r) => (r.ok ? r.json() : undefined))
+    .catch(() => undefined);
+  let shape: Shape | undefined = doc?.paths?.[`/api/v1/${name}`]?.post?.requestBody?.content?.['application/json']?.schema;
+  while (shape?.$ref)
+    shape = shape.$ref
+      .split('/')
+      .slice(1)
+      .reduce((o: any, k) => o?.[k], doc);
+  if (!shape?.properties || shape.additionalProperties || shape.anyOf || shape.oneOf || shape.allOf) return undefined;
+  return Object.keys(shape.properties);
+}
+
+/** The word at most two letters off, for a slip of the hand; none when nothing is that near. */
+function closest(word: string, words: string[]): string | undefined {
+  const off = (a: string, b: string) => {
+    let row = Array.from({ length: b.length + 1 }, (_, n) => n);
+    for (let y = 1; y <= a.length; y++) {
+      const next = [y];
+      for (let x = 1; x <= b.length; x++) next[x] = Math.min(next[x - 1]! + 1, row[x]! + 1, row[x - 1]! + (a[y - 1] === b[x - 1] ? 0 : 1));
+      row = next;
+    }
+    return row[b.length]!;
+  };
+  const best = words.map((w) => ({ w, n: off(word, w) })).sort((a, b) => a.n - b.n)[0];
+  return best && best.n <= Math.min(2, word.length - 1) ? best.w : undefined;
+}
+
 async function main() {
+  if (unknownFlags.length && !flags.help) {
+    const [bad] = unknownFlags as [string];
+    const near = closest(bad.replace(/^-/, ''), [...KNOWN_FLAGS]);
+    die(
+      `Unknown option ${bad.startsWith('-') ? bad : `--${bad}`}.${near ? ` Did you mean --${near}?` : ''} vigil --help lists them. Nothing was done.`,
+    );
+  }
   const [cmd, ...rest] = args;
   if (flags.version || cmd === 'version') return console.log(typeof __CLI_VERSION__ === 'string' ? __CLI_VERSION__ : VERSION);
   if (!cmd || flags.help) return console.log(HELP);
@@ -1103,6 +1205,8 @@ async function main() {
   switch (cmd) {
     case 'login': {
       const url = (rest[0] ?? (flags.url as string) ?? process.env.VIGIL_URL ?? '').replace(/\/+$/, '') || die('Usage: vigil login <url>');
+      if (!/^https?:\/\/[^/]/i.test(url))
+        die(`${url} is no address: write it with https:// (or http:// on this machine), as in https://${url.replace(/^.*?:\/\//, '')}`);
       // in CI: the job's own identity for a credential that lasts 15 minutes, kept in the profile (a file only you read)
       if (flags.oidc) {
         const cred = await signInWithOidc(url);
@@ -1122,11 +1226,15 @@ async function main() {
           `${url} is plain http: your password would cross the network unencrypted. Use https, or pass --insecure if this network is yours.`,
         );
       }
+      // asked before anything is typed: an address nobody answers at is said now, not after a password
+      const reach = (path: string, init?: RequestInit) =>
+        fetch(`${url}${path}`, init).catch((e: Error & { cause?: Error }) => die(`Cannot reach ${url}: ${e.cause?.message || e.message}`));
+      await reach('/health');
       // with an API key (the way for accounts with a second factor): check it and save it, no password asked
       if (flags.key || flags.secret) {
         if (!flags.key || !flags.secret) die('Give both --key and --secret');
         const kp = { url, key: String(flags.key), secret: String(flags.secret) };
-        const me = await fetch(`${url}/auth/me`, { headers: { 'x-api-key': kp.key, 'x-api-secret': kp.secret } })
+        const me = await reach('/auth/me', { headers: { 'x-api-key': kp.key, 'x-api-secret': kp.secret } })
           .then((x) => x.json() as Promise<any>)
           .catch(() => null);
         if (!me?.user) die('That key and secret were not accepted');
@@ -1140,9 +1248,10 @@ async function main() {
       }
       const rl = createInterface({ input: process.stdin, output: process.stdout });
       const username = await rl.question('Username: ');
-      const password = await readHidden('Password: ', process.stdout);
+      // closed first: left open it reads the password's keys too, and shows them
       rl.close();
-      const r = await fetch(`${url}/auth/login`, {
+      const password = await readHidden('Password: ', process.stdout);
+      const r = await reach('/auth/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
         body: JSON.stringify({ username, password }),
@@ -1151,10 +1260,10 @@ async function main() {
       if (!r.ok) die(body.error ?? 'Sign-in failed');
       if (body.second_factor)
         die(
-          'This account uses a second factor: make an API key in Vigil (Settings › Your account › API keys) and run vigil login with --key and --secret.',
+          'This account uses a second factor: make an API key in Vigil (the account menu › Your account › API keys) and run vigil login with --key and --secret.',
         );
       const cookie = (r.headers.get('set-cookie') ?? '').split(';')[0];
-      const k = await fetch(`${url}/api/v1/CreateApiKey`, {
+      const k = await reach('/api/v1/CreateApiKey', {
         method: 'POST',
         headers: { 'content-type': 'application/json', cookie },
         body: JSON.stringify({ name: `vigil CLI on ${process.env.HOSTNAME ?? 'this machine'}`, ...keyScopeFlags() }),
@@ -1222,6 +1331,15 @@ async function main() {
       const name = rest[0] ?? die('Usage: vigil run <Execution> [target] [key=value…]');
       const p = params(rest.slice(1));
       const target = rest[1] && !rest[1].includes('=') ? rest[1] : undefined;
+      const stray = rest.slice(target ? 2 : 1).find((x) => !x.includes('='));
+      if (stray !== undefined) die(`"${stray}" is no parameter: write it as name=value. Nothing was run.`);
+      // Core passes over a param it does not know, so a slip of the hand would run the rest without it
+      const takes = Object.keys(p).length ? await paramsOf(name) : undefined;
+      const slip = takes && Object.keys(p).find((k) => !takes.includes(k));
+      if (takes && slip !== undefined) {
+        const near = closest(slip, takes);
+        die(`${name} takes no "${slip}".${near ? ` Did you mean ${near}?` : ''} It takes ${takes.join(', ')}. Nothing was run.`);
+      }
       if (target) {
         // the param that names the target is the execution's own (Core reads the same list): RunBuild takes a build,
         // RotateServerKeys a server

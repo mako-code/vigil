@@ -46,7 +46,7 @@ import { acceptInvitation, makeInvitedLocal, openInvitation } from './lifecycle.
 import { raiseAlert } from './modules/alerts.ts';
 import { audit, typedUsername } from './audit.ts';
 import type { EnrollingUser, SessionUser, SignInInfo, User } from '@vigil/shared';
-import { extraAuthRoutes, hasReauthSecret, holdUntilSecondFactor, requireRecentSignIn, secondFactorRequired } from './auth-extra.ts';
+import { extraAuthRoutes, provePasswordChange, holdUntilSecondFactor, secondFactorRequired } from './auth-extra.ts';
 import { ssoRoutes } from './sso-routes.ts';
 import { passwordSignIn, publicProviders, requirePasswordSignIn } from './sign-in.ts';
 import {
@@ -402,35 +402,19 @@ export function authRoutes() {
     refuseLimitedKey(user, 'it cannot change a password');
     // nobody signs in with a password while it is off: none is set or changed either
     requirePasswordSignIn();
-    const { current, password } = (await c.req.json().catch(() => ({}))) as { current?: string; password?: string };
+    const { password, ...proof } = (await c.req.json().catch(() => ({}))) as {
+      current?: string;
+      code?: string;
+      assertion?: unknown;
+      password?: string;
+    };
     if (core.config.locked_logins.includes(user.username))
       throw new HttpError(403, { code: 'err.authRoutes.thisAccountSCredentialsAreLocked' });
     if (isLdapUser(user)) throw new HttpError(400, { code: 'err.authRoutes.yourPasswordIsYourDirectoryAccount' });
-    const row = getUserRow(user.id);
-    const key = `pw:${user.id}`;
-    throttle(key);
-    const me = { type: 'User', id: user.id, name: user.username };
-    // an account with no password and no code has nothing to give as `current`. Its first password is a
-    // new way in, so it is set only just after a sign-in (auth-extra.ts `requireRecentSignIn`), never by a session alone
-    if (!row?.password_hash && !hasReauthSecret(user)) {
-      try {
-        requireRecentSignIn(user, sessionIdOfRequest(c));
-      } catch (e) {
-        audit({ action: 'auth.password.changed', outcome: 'denied', actor: user, target: me, reason: e });
-        throw e;
-      }
-    }
-    const wrong = !!row?.password_hash && !(await verifyPassword(current ?? '', row.password_hash));
-    // asked again after the check (it ran off Core's thread): tries sent together are not each a guess
-    throttle(key);
-    if (wrong) {
-      failed(key);
-      const e = new HttpError(403, { code: 'err.authRoutes.theCurrentPasswordIsNotRight' });
-      audit({ action: 'auth.password.changed', outcome: 'failure', actor: user, target: me, reason: e });
-      throw e;
-    }
+    // the new one first: a proof is good once, and one refused for its length would have spent it
     checkNewPassword(password, { username: user.username });
-    passed(key);
+    await provePasswordChange(user, proof, { session: sessionIdOfRequest(c) });
+    const me = { type: 'User', id: user.id, name: user.username };
     core.db.run('UPDATE users SET password_hash = ?, updated_at = ? WHERE id = ?', await hashPassword(password), Date.now(), user.id);
     updateStored(user.id, (d) => (d.linked_logins.Local = { id: user.username, linked_at: Date.now() }));
     passwordChosen(user.id);

@@ -1219,10 +1219,12 @@ function holdChange(name: string, app: Resource, params: Record<string, unknown>
   const policy = policyFor({ type: 'App', id: app.id });
   if (!policy || !policy.covers.includes(cover)) return;
   const mine = carrying.getStore();
-  if (mine) {
-    // inside an approved run of this app: what the run itself saves is part of it
-    const run = rowOf(mine);
-    if (run && isExecution(run.operation) && run.target_id === app.id && run.run_id) return;
+  const run = mine ? rowOf(mine) : undefined;
+  const approvedRun = run && isExecution(run.operation) && run.target_id === app.id && run.run_id ? run.run_id : undefined;
+  // inside an approved run of this app: what the run itself saves is part of it. What it sets off (a workflow on its
+  // event) was approved by nobody, and asks as any other change does
+  if (approvedRun && currentRun()?.run_id === approvedRun) return;
+  if (mine && !approvedRun) {
     const r = carried(name, app.id, params);
     if (!r) throw new HttpError(403, { code: 'err.approvals.noSuchApproval' });
     passedGate.add(r.id);
@@ -1234,6 +1236,9 @@ function holdChange(name: string, app: Resource, params: Record<string, unknown>
   const r = createAppRequest({ operation: name, app, params, user, ip: currentWriteIp(), parent, origin, people, policy, preview });
   throw new ApprovalPending({ id: r.id, status: 'pending' }, app.name);
 }
+
+/** The person's open break-glass window, for a change they make themselves: never one a workflow or a blueprint's run makes. */
+export const ownBreakGlass = (user: User) => (changeOrigin(user).origin === 'manual' ? breakGlassOf(user) : undefined);
 
 export function gateChange(c: ChangeAsked) {
   if (c.prev.type !== 'App') return;

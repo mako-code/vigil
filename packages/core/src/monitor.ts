@@ -260,6 +260,7 @@ async function pollServer(s: Resource<'Server'>) {
     ]);
     if (snap.error) log.info(`${s.name}'s stats and containers are read again`);
     snap.error = undefined;
+    if (!s.config.collect_stats) snap.stats = undefined;
     if (stats) {
       snap.stats = stats;
       snap.stats_at = Date.now();
@@ -355,8 +356,16 @@ export function startMonitor() {
   // prune old stats hourly
   setInterval(() => {
     const cutoff = Date.now() - core.config.keep_stats_for_days * 86_400_000;
-    core.db.run('DELETE FROM stats WHERE ts < ?', cutoff);
-    if (core.config.keep_runs_for_days > 0)
-      core.db.run("DELETE FROM runs WHERE start_ts < ? AND status = 'Complete'", Date.now() - core.config.keep_runs_for_days * 86_400_000);
+    try {
+      core.db.run('DELETE FROM stats WHERE ts < ?', cutoff);
+      if (core.config.keep_runs_for_days > 0)
+        core.db.run(
+          "DELETE FROM runs WHERE start_ts < ? AND status = 'Complete'",
+          Date.now() - core.config.keep_runs_for_days * 86_400_000,
+        );
+    } catch (e) {
+      // tried again in an hour; a database that cannot be written (a full disk) does not end Core here
+      log.error('Old stats and runs were not removed', e);
+    }
   }, 3_600_000).unref();
 }

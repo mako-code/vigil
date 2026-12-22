@@ -27,7 +27,7 @@ import { saidOr } from '../../lib/alert-said';
 import { TYPE_ICON } from '../../lib/icons';
 import { Columns, Facts, Section } from '../../components/page';
 import { Scene } from '../../components/Scene';
-import { Mono } from '../../components/app-parts';
+import { Mono, Token } from '../../components/app-parts';
 import { FaultNotice } from '../../components/FaultNotice';
 import { Why } from '../../components/why';
 import { RowTile } from '../../components/SidePanels';
@@ -46,7 +46,7 @@ function ServerRow({ s, onAgain, checking }: { s: MsbServer; onAgain: () => void
   const word = s.available ? t('sandbox.ready') : s.connected ? t('sandbox.cannotRunSandboxes') : t('sandbox.notConnected');
   const facts = [s.version ? `msb ${s.version}` : '', platformWords(s), t('count.sandbox', { n: s.sandboxes })].filter(Boolean).join(' · ');
   return (
-    <li className="grid min-w-0 gap-2 px-4 py-3" data-msb-server={s.id}>
+    <li className="grid min-w-0 gap-2 px-5 py-3" data-msb-server={s.id}>
       <div className="flex min-w-0 items-center gap-3">
         <RowTile icon={TYPE_ICON.Server} />
         <div className="grid min-w-0 flex-1 gap-1">
@@ -107,11 +107,11 @@ function Readiness({ servers }: { servers: Read<MsbServer[]> }) {
           <FaultNotice of={servers} />
         </div>
       ) : !servers.value ? (
-        <p role="status" className="px-4 py-3 text-ui text-muted-foreground">
+        <p role="status" className="px-5 py-3 text-ui text-muted-foreground">
           {t('sandbox.askingTheServers')}
         </p>
       ) : !list.length ? (
-        <p className="px-4 py-3 text-ui text-muted-foreground">{t('sandbox.noServersYouMayPut')}</p>
+        <p className="px-5 py-3 text-ui text-muted-foreground">{t('sandbox.noServersYouMayPut')}</p>
       ) : (
         <ul className="divide-y divide-border" aria-label={t('sandbox.whereSandboxesRun')}>
           {list.map((s) => (
@@ -416,7 +416,7 @@ export function SandboxStart({ mayCreate, data }: { mayCreate: boolean; data: Li
                   <p className="max-w-[70ch] text-ui text-pretty text-muted-foreground">
                     <Msg
                       k="parts.aSandboxNeedsAServer"
-                      values={{ MSB_INSTALL, code: (inner) => <code className="font-mono text-meta break-all">{inner}</code> }}
+                      values={{ MSB_INSTALL, code: (inner) => <Token className="text-meta">{inner}</Token> }}
                     />
                   </p>
                 </Section>

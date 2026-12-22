@@ -47,6 +47,7 @@ import { SwarmInspect } from './swarm/Inspect';
 import { JoinDialog } from './swarm/Join';
 import { useSwarmTick, type OnInspect, type SwarmTarget } from './swarm/parts';
 import { Msg, t } from '../i18n';
+import { NotHere } from './NotFound';
 
 const TABS = ['overview', 'nodes', 'services', 'configs', 'networks', 'runs', 'settings'] as const;
 
@@ -171,7 +172,8 @@ export function SwarmPage({ id }: { id: string }) {
           </span>
         </Fact>
       ) : null}
-      {answering ? <Fact>{t('swarm.nameAnswersAsItsManager', { name: answering.name })}</Fact> : null}
+      {/* which manager answers says something only when more than one server manages the swarm */}
+      {answering && servers.length > 1 ? <Fact>{t('swarm.nameAnswersAsItsManager', { name: answering.name })}</Fact> : null}
       {info.checked_at ? <Fact>{t('swarm.readAgo', { ago: ago(info.checked_at) })}</Fact> : null}
     </span>
   ) : undefined;
@@ -181,7 +183,7 @@ export function SwarmPage({ id }: { id: string }) {
       <Why why={reading ? t('swarm.reading') : undefined}>
         <Button
           variant="ghost"
-          size="icon-sm"
+          size="icon"
           aria-label={t('swarm.readTheSwarmAgain')}
           title={t('swarm.readTheSwarmAgain')}
           working={reading}
@@ -192,7 +194,7 @@ export function SwarmPage({ id }: { id: string }) {
       </Why>
       {mayJoin ? (
         <Why why={up ? undefined : t('swarm.theSwarmDoesNotAnswer')}>
-          <Button size="sm" onClick={() => up && setJoining(true)}>
+          <Button onClick={() => up && setJoining(true)}>
             <PlusIcon aria-hidden="true" />
             {t('swarm.addANode')}
           </Button>
@@ -254,6 +256,7 @@ export function SwarmPage({ id }: { id: string }) {
   else if (tab === 'runs') body = <Runs id={sw.id} stacks={stacks} />;
   else if (tab === 'settings') body = <Settings swarm={sw} save={r.save} />;
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the header is drawn at once from the list and never replaced: a row flying into it needs it to stay */}
@@ -305,7 +308,7 @@ function Runs({ id, stacks }: { id: string; stacks: string[] }) {
         >
           {all.runs.length ? (
             <>
-              <div className="px-4 pt-3 pb-2">
+              <div className="px-5 pt-3 pb-2">
                 <RunBars runs={all.runs} label={t('swarm.runsHereAndOnItsStacks')} />
               </div>
               <div className="divide-y divide-border border-t border-border">

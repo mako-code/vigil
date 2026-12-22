@@ -741,7 +741,9 @@ function ListToolbar({ l }: { l: ListModel }) {
       <SearchInput
         size="sm"
         shortcut={null}
-        className="w-full max-w-64"
+        // on a phone the room the bar's line has left (beside one chip, or the whole line once the chips wrap under
+        // it), so the bar keeps the cards' right edge; from sm, a field of its own size
+        className="min-w-0 grow basis-48 sm:max-w-64"
         aria-label={t('fleet.searchTolowercase', { type })}
         placeholder={`${t('fleet.searchTolowercase', { type })}…`}
         value={l.q}
@@ -857,6 +859,7 @@ function ListRows({ l }: { l: ListModel }) {
       label: c.label,
       px: c.px,
       num: c.num,
+      bare: c.bare,
       cell: (r: ListItem, l: ListModel) => c.cell(r, l.data),
     });
     const extra: {
@@ -864,6 +867,7 @@ function ListRows({ l }: { l: ListModel }) {
       label: string;
       px: number;
       num?: boolean;
+      bare?: boolean;
       sort?: SortKey;
       cell: (r: ListItem, l: ListModel) => ReactNode;
     }[] = [
@@ -920,7 +924,8 @@ function ListRows({ l }: { l: ListModel }) {
         header: e.label,
         enableSorting: !!e.sort,
         ...(e.sort ? { accessorFn: (r: ListItem) => r.updated_at, sortFn: (a, b) => byUpdated(a.original, b.original) } : {}),
-        meta: { align: e.num ? 'right' : undefined, hideBelow: below.get(e.id) },
+        // a bare column has no name beside it when rows stack: it rides at the end of the card's first line
+        meta: { align: e.num ? 'right' : undefined, hideBelow: below.get(e.id), ...(e.bare ? { label: '' } : {}) },
         cell: cells.cell(e.cell),
       })),
       {
@@ -949,7 +954,9 @@ function ListRows({ l }: { l: ListModel }) {
     go(href, { from: tr });
   };
   return (
-    <div onClick={openRow} className="[&_tbody_tr[data-row-id]]:cursor-pointer">
+    // stacked on a phone (the table's own container under BASE_PX), a value with nothing in it (a row with no tags)
+    // draws no line of its own: its name beside nothing would only add an empty line to the card
+    <div onClick={openRow} className="[&_tbody_tr[data-row-id]]:cursor-pointer @max-[428px]:[&_td[data-label]:empty]:hidden!">
       <cells.Provider value={l}>
         <ScrollCue>
           <DataTable<ListItem>

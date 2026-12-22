@@ -132,7 +132,7 @@ export function Overview({ b, source, runs, onTab }: { b: Build; source: Source;
         <Empty
           icon={TagIcon}
           title={t('build.notBuiltYet2')}
-          line={t('build.buildMakesItsFirstVersion', { name: where.label })}
+          line={t('build.buildMakesItsFirstVersion', { name: where.label, button: t('build.build') })}
           action={<BuildButton id={b.id} />}
           className="rounded-xl border border-border bg-card"
         />

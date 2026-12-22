@@ -36,7 +36,7 @@ A swarm's page opens on **Overview**, and has six more tabs:
 
 **Add a node** in the header shows the `docker swarm join` command for a worker or a manager, with **Copy**. **Inspect** (on a node, service, task, stack, config or secret) shows what Docker says about it, in plain words and as the whole answer; a secret's value is never shown.
 
-Who may act: the actions need **Operate** on the swarm, and someone with **View** sees the page without them. **Inspect** needs the **Inspect** permission on the swarm, and a service's logs need **Logs**.
+Who may act: the actions need **Operate** on the swarm, and someone with **View** sees the page without them. The join command for a manager needs **Manage** on the swarm, and **Start a swarm** and **Leave the swarm** need **Manage** on that server. **Inspect** needs the **Inspect** permission on the swarm, and a service's logs need **Logs**.
 
 Its **Settings** hold the managers, **Secrets › Environment** (`secret_environment`: the [secret environment](/secrets/environments-and-folders#which-environment-a-resource-reads) the apps on it read unless they choose their own), alerts, maintenance windows and links.
 

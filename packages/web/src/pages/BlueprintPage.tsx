@@ -52,6 +52,7 @@ import { FilesTab } from './blueprint/Files';
 import { ExportSheet } from './blueprint/Export';
 import { SettingsTab } from './blueprint/Settings';
 import { t } from '../i18n';
+import { NotHere } from './NotFound';
 
 const TABS = ['overview', 'files', 'runs', 'settings'] as const;
 
@@ -165,13 +166,14 @@ export function BlueprintPage({ id }: { id: string }) {
     bp && c ? (
       <>
         {r.canExecute ? (
-          <Button variant="outline" size="sm" working={check.working} seal={check.seal} onClick={checkNow}>
+          <Button variant="outline" working={check.working} seal={check.seal} onClick={checkNow}>
             <RefreshIcon aria-hidden="true" />
             {check.working ? t('work.checking') : check.status === 'done' ? t('blueprint.checked') : t('blueprint.checkNow')}
           </Button>
         ) : null}
         {c.managed ? (
           <ExecButton
+            size="default"
             name="SaveToBlueprint"
             params={{ blueprint: bp.id }}
             label={t('blueprint.commit')}
@@ -179,6 +181,7 @@ export function BlueprintPage({ id }: { id: string }) {
           />
         ) : null}
         <ExecButton
+          size="default"
           name="ApplyBlueprint"
           params={{ blueprint: bp.id }}
           label={t('blueprint.runSync')}
@@ -241,6 +244,7 @@ export function BlueprintPage({ id }: { id: string }) {
     );
   else if (tab === 'settings') body = <SettingsTab id={bp.id} c={c} save={r.save} />;
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the header is drawn at once from the list and never replaced: a row flying into it needs it to stay */}

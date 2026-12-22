@@ -23,7 +23,7 @@ docker run -d --name vigil-agent --restart unless-stopped \
   -e VIGIL_CONNECT_AS=web-1 \
   -e VIGIL_CORE_PUBLIC_KEYS=… \
   -e VIGIL_PROC_DIR=/host/proc -e VIGIL_PORT=0 \
-  ghcr.io/mako-code/vigil-agent:latest
+  ghcr.io/mako-code/vigil-agent:1.1.3
 ```
 
 On a host without the images, install msb (`curl -fsSL https://install.microsandbox.dev | sh`); the agent finds it through `VIGIL_MSB_BIN`, then `PATH`, then `~/.microsandbox/bin/msb`.
@@ -150,7 +150,7 @@ A sandbox's page has seven tabs:
 | Inspect | what msb records of it, secret values hidden (the **Inspect** permission) |
 | Settings | everything in the table above |
 
-Its header says its size, server, image, its name in msb and when it was last deployed. Under the header, Vigil says when its server cannot run sandboxes, and when its settings name another server or name than it runs as, with **Boot now** to move it.
+Its header says its size, server, image, its name in msb and when it was last deployed. On a phone, **Start** or **Stop** and **Restart** are in its **⋮** menu, beside **Redeploy**. Under the header, Vigil says when its server cannot run sandboxes, and when its settings name another server or name than it runs as, with **Boot now** to move it.
 
 | Execution | Button | |
 |---|---|---|

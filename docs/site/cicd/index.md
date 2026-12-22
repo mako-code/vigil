@@ -98,7 +98,7 @@ The run's log says what it used: a **Ref** stage with the commit, and an **Image
 
 ## Who may choose an image
 
-Choosing the image an app runs takes **Manage** on it. When it takes CI deploys (**A signed request from CI** in its settings, `deploy_on: { ci: true }`), **Operate** is enough: someone with Manage turned that on to let pipelines ship new versions of the same images. So a pipeline's key can be run-only:
+Choosing the image an app runs takes **Manage** on it. When it takes CI deploys (**A signed request from CI** in its settings, `deploy_on: { ci: true }`, with **Only manually** off), **Operate** is enough: someone with Manage turned that on to let pipelines ship new versions of the same images. So a pipeline's key can be run-only:
 
 | The target | Its key needs |
 |---|---|

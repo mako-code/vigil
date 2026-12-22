@@ -14,6 +14,7 @@
  * Every call needs Manage on the server (opening a backup reads everything it holds); RestoreVolumeFiles's level is
  * Core's EXECUTIONS meta.
  */
+import { cn } from '@/etro/lib/utils';
 import { useEffect, useState } from 'react';
 import { stampTime, type BackupFolderEntry } from '@vigil/shared';
 import { Badge } from '@/etro/ui/badge';
@@ -233,7 +234,7 @@ export function VolumeBackupPage({ server, volume, dest, stamp }: { server: stri
       }
       flush
     >
-      <div className="grid min-w-0 gap-3 px-4 py-3">
+      <div className="grid min-w-0 gap-3 px-5 py-3">
         <FolderTrail label={t('volume.whereInTheBackup')} top={volume} parts={hereParts} onGo={(depth) => setPath(path.slice(0, depth))} />
         {Object.entries(f.faults).map(([dir, fault]) => (
           <FaultNotice key={dir} of={{ fault, refetch: () => f.load(dir, true) }} />
@@ -329,7 +330,8 @@ export function VolumeBackupPage({ server, volume, dest, stamp }: { server: stri
         </div>
       ) : null}
       {mayRestore ? (
-        <div className="grid min-w-0 gap-3 border-t border-border px-4 py-4">
+        // the head's rule already sits over it when nothing is chosen: its own rule only parts it from the chosen list
+        <div className={cn('grid min-w-0 gap-3 px-5 py-4', picked.length > 0 && 'border-t border-border')}>
           <Choice label={t('volume.whereTheyGo')}>
             <SegmentedControl
               size="sm"

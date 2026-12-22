@@ -37,7 +37,7 @@ scrape_configs:
 curl -H "Authorization: Bearer $(cat metrics-token.txt)" https://vigil.example.com/metrics
 ```
 
-Any other request gets 401. An address that sends five wrong tokens is slowed down as wrong passwords are (429).
+Any other request gets 401. An address that sends too many wrong tokens (five by default, the lockout of Settings › Security policy) is slowed down as wrong passwords are (429).
 
 ## What it serves
 

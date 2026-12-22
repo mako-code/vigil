@@ -21,7 +21,7 @@ import { A } from '../../lib/router';
 import { Choice, Choices, type FlowStep } from '../../components/NewFlow';
 import { FaultNotice } from '../../components/FaultNotice';
 import { Notice } from '../../components/Notice';
-import { Mono } from '../../components/app-parts';
+import { Mono, Token } from '../../components/app-parts';
 import { Msg, t } from '../../i18n';
 import type { Connect, Mode, RunAs } from './draft';
 
@@ -175,7 +175,7 @@ function RunBody({ c }: { c: Connect }) {
               k="server.coreIsOnlyLocalhost"
               values={{
                 address: c.coreAddress,
-                code: (inner) => <code className="font-mono">{inner}</code>,
+                code: (inner) => <Token>{inner}</Token>,
               }}
             />
           </p>

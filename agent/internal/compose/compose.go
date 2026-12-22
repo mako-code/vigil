@@ -189,8 +189,15 @@ func Run(s Spec, sub []string, stage string, c Ctx, env map[string]string, extra
 	wrapped := strings.Contains(s.Wrapper, "[[COMPOSE_COMMAND]]") && (len(s.WrapperInclude) == 0 || contains(s.WrapperInclude, first(sub)))
 	o := proc.Options{Stage: stage, Cwd: s.Dir, Env: env, Emit: c.Emit, Ctx: c.Ctx, Redact: s.Redact}
 	if wrapped {
-		cmd := strings.Replace(s.Wrapper, "[[COMPOSE_COMMAND]]", proc.ArgvString("docker", args), 1)
-		o.Display = cmd
+		line := proc.ArgvString("docker", args)
+		call, remove, err := commandFile(line)
+		if err != nil {
+			return proc.Note(stage, "The wrapper's command could not be written: "+err.Error(), false)
+		}
+		defer remove()
+		cmd := strings.Replace(s.Wrapper, "[[COMPOSE_COMMAND]]", call, 1)
+		// the log says what ran, not the file it ran from
+		o.Display = strings.Replace(s.Wrapper, "[[COMPOSE_COMMAND]]", line, 1)
 		// the wrapper's secrets are this process's environment, never its text
 		if len(s.WrapperEnv) > 0 {
 			o.Env = make(map[string]string, len(env)+len(s.WrapperEnv))
@@ -204,6 +211,37 @@ func Run(s Spec, sub []string, stage string, c Ctx, env map[string]string, extra
 		return proc.Run("sh", []string{"-c", cmd}, o)
 	}
 	return proc.Run("docker", args, o)
+}
+
+var plainPath = regexp.MustCompile(`^[A-Za-z0-9_./+-]+$`)
+
+// commandFile writes a command line to a file and answers what runs it: `sh <path>`, words that
+// mean the same inside single quotes, double quotes or none. A wrapper quotes the place compose goes as it likes
+// (`sops exec-env .env.enc '…'`), and the line's own quotes inside the wrapper's would let a caller's text out of them,
+// to run on the host. What the wrapper puts after it (`… --dry-run`) are its last arguments. Any user of the host may read
+// the file, as they may the command line it stands for (ps): a wrapper may run compose as somebody else (sudo -u).
+func commandFile(line string) (string, func(), error) {
+	dir, err := os.MkdirTemp("", "vigil-wrapped-")
+	if err == nil && !plainPath.MatchString(dir) {
+		_ = os.RemoveAll(dir)
+		dir, err = os.MkdirTemp("/tmp", "vigil-wrapped-")
+	}
+	if err != nil {
+		return "", nil, err
+	}
+	remove := func() { _ = os.RemoveAll(dir) }
+	p := filepath.Join(dir, "compose.sh")
+	err = os.WriteFile(p, []byte("exec "+line+" \"$@\"\n"), 0o644)
+	for _, x := range []string{dir, p} {
+		if err == nil {
+			err = os.Chmod(x, 0o755)
+		}
+	}
+	if err != nil {
+		remove()
+		return "", nil, err
+	}
+	return "sh " + p, remove, nil
 }
 
 func first(xs []string) string {
@@ -239,7 +277,7 @@ func MkdirPrivate(dir string) error {
 }
 
 // WriteFiles writes what Core sent into the app's folder (0600), and says so.
-func WriteFiles(dir string, files []git.File, logs *[]proc.Log) error {
+func WriteFiles(dir string, files []git.File, logs *[]proc.Log, emit proc.Emit) error {
 	for _, f := range files {
 		p, err := paths.Inside(dir, f.Path)
 		if err != nil {
@@ -257,7 +295,7 @@ func WriteFiles(dir string, files []git.File, logs *[]proc.Log) error {
 		for i, f := range files {
 			lines[i] = "Wrote " + f.Path
 		}
-		*logs = append(*logs, proc.Note("Write files", strings.Join(lines, "\n"), true))
+		*logs = append(*logs, proc.Tell(emit, proc.Note("Write files", strings.Join(lines, "\n"), true)))
 	}
 	return nil
 }

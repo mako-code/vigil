@@ -3,6 +3,7 @@
  * app sees which repository's jobs may deploy it with their own identity, from where, and when one last did. Not drawn
  * when no rule names the app. A protected app says that a CI deploy asks for approval like any other.
  */
+import { cn } from '@/etro/lib/utils';
 import { Badge } from '@/etro/ui/badge';
 import { buttonVariants } from '@/etro/ui/button';
 import { read } from '../lib/api';
@@ -25,7 +26,7 @@ export function CiFacts({ app }: { app: string }) {
       title={t('citrust.deploysFromCi')}
       actions={
         admin ? (
-          <A href="/settings/ci-trust" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+          <A href="/settings/ci-trust" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
             {t('citrust.title')}
           </A>
         ) : undefined

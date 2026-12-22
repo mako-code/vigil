@@ -149,12 +149,15 @@ inputs:
   - name: apps
     default: web-*
     description: The apps to deploy
+  - name: nap
+    default: '100'
+    description: Milliseconds to wait between two deploys
 ```
 
 A script reads them as `inputs.apps`; any text in a call (its params, its targets, a checkout's server, repository, branch and commands) takes `${{ inputs.apps }}` (in a checkout's commands, [one plain word](#checkouts)). A value that is only `${{ inputs.NAME }}` keeps its type. **Run with inputs…** beside **Run** asks for them; a run started any other way takes the defaults.
 
 ```sh
-vigil workflow run deploy-web apps='web-1' nap=200
+vigil workflow run deploy-web apps='web-1' nap=200      # 200 is read as JSON: the number 200
 vigil run RunWorkflow deploy-web inputs='{"apps": "web-1"}'
 ```
 

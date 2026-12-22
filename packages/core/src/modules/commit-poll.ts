@@ -28,13 +28,15 @@ import { agent, coreHostServer, isConnected } from '../agents.ts';
 import { bus } from '../bus.ts';
 import { core } from '../core.ts';
 import { log } from '../log.ts';
-import { allResources, findResource, getResource } from '../resources.ts';
+import { allResources, attachStillHolds, findResource, getResource } from '../resources.ts';
 import { gitSource, withheldNote } from '../secrets.ts';
 import { HttpError } from '../users.ts';
 import { scrub } from '../updates.ts';
 import { POLL_PARENT, POLL_PROVIDER, runHook, setPollState, type GitEvent, type HookOutcome, type Hookable } from '../webhooks.ts';
 import { appPollRefs, appPolls, appPushTakers, appReadsFor, appTakesPushes, reportPolledRun, type PolledRelease } from './github-app.ts';
-import { appServerId } from './apps.ts';
+import { appServerId, serverOf } from './apps.ts';
+import { setUpByAdmin } from './build-machines.ts';
+import { knownGitHosts } from './github.ts';
 import { eachBounded } from './image-follow.ts';
 
 type Pollable = Resource<'App' | 'Build'>;
@@ -159,11 +161,20 @@ function sourceKey(r: Pollable, via: string): string {
 /** the server whose agent asks: an app's own (or its swarm's manager), a build's, else Core's own host */
 function askerOf(r: Pollable): string {
   if (r.type === 'App') {
-    const id = appServerId(r as App);
-    if (id) return id;
-    throw new HttpError(409, { code: 'err.poll.noServer', params: { name: r.name } });
+    if (!appServerId(r as App)) throw new HttpError(409, { code: 'err.poll.noServer', params: { name: r.name } });
+    // the address asked is the resource's own: from a server its last saver may still put work on, as a deploy's is
+    return serverOf(r as App).id;
   }
-  const id = (r as Build).config.server_id || coreHostServer()?.id;
+  const own = (r as Build).config.server_id;
+  const at = own ? findResource('Server', own) : undefined;
+  if (at) attachStillHolds(r, { type: 'Server', id: at.id }, at.name);
+  // Core's own host asks for a build with no server: anyone's of a public host, an admin's of any other
+  else if (!setUpByAdmin(r)) {
+    const provider = cfgOf(r).git_provider || 'github.com';
+    if (!knownGitHosts().has(provider.toLowerCase()))
+      throw new HttpError(403, { code: 'err.github.providerIsNotAGitHost', params: { provider } });
+  }
+  const id = at?.id ?? coreHostServer()?.id;
   if (!id) throw new HttpError(409, { code: 'err.poll.noServer', params: { name: r.name } });
   return id;
 }

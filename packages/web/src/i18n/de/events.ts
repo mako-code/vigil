@@ -37,7 +37,7 @@ export default {
   'events.showHeldcountNew': "{heldCount} neue zeigen",
   'events.startStopOrPullSomething': "Sobald du etwas startest, stoppst oder pullst, erscheint es hier.",
   'events.theBusiest': "Die meisten Events",
-  'events.theLastMinutesMinutes': "die letzten {MINUTES} Minuten",
+  'events.theLastMinutesMinutes': "Die letzten {MINUTES} Minuten",
   'events.typeOnNameofNOther': "{type, select, container {Container} image {Image} network {Netzwerk} volume {Volume} other {{type}}} auf {nameOf} · {n, plural, one {# Event} other {# Events}}",
   'events.vigilsOwn': "Von Vigil",
   'events.vigilsOwnLine': "Events von Vigil selbst zeigen (Execs von Terminals und Healthchecks, Hilfscontainer)",

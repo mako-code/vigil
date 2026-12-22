@@ -7,6 +7,7 @@
  *   roleLine(r)               what a role is for: its description, else what its capabilities let its holders do
  *   <GroupRoles group />      a group's roles as switches (a group's Roles tab)
  */
+import { cn } from '@/etro/lib/utils';
 import type { Capability } from '@vigil/shared';
 import { buttonVariants } from '@/etro/ui/button';
 import { IdCardIcon } from '@/etro/ui/icons';
@@ -64,7 +65,7 @@ export function GroupRoles({ group }: { group: { id: string; name: string } }) {
           : undefined
       }
       actions={
-        <A href="/settings/groups" morph={false} className={buttonVariants({ variant: 'ghost', size: 'xs' })}>
+        <A href="/settings/groups" morph={false} className={cn(buttonVariants({ variant: 'ghost', size: 'xs' }))}>
           {t('security.allRoles')}
         </A>
       }
@@ -97,7 +98,7 @@ export function GroupRoles({ group }: { group: { id: string; name: string } }) {
           ) : null}
         </RowList>
       )}
-      <p className="border-t border-border px-4 py-3 text-meta text-muted-foreground">{t('security.rolesAreLive')}</p>
+      <p className="border-t border-border px-5 py-3 text-meta text-muted-foreground">{t('security.rolesAreLive')}</p>
     </Section>
   );
 }

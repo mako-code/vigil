@@ -493,7 +493,7 @@ the handlers).
 | `fleet.terminal.attach` | `docker_off` | `{ name: string; container: string; recreate?: 'Always' \| 'DifferentCommand' \| 'Never'; cols?: number; rows?: number }` | `TerminalInfo` |
 | `fleet.volume.users` | `docker_off` | `{ name: string }` | `VolumeUser[]` |
 | `git.commit` | works | `{ dir: string; git: GitSource; message: string; files: FileContents[]; remove?: string[] }` | `GitResult` |
-| `git.ensure` | works | `{ dir: string; git: GitSource; reclone?: boolean; on_clone?: CommandSpec; on_pull?: CommandSpec; env_file?: FileContents; redact?: string[]; skip_secret_interp?: boolean }` | `GitResult` |
+| `git.ensure` | works | `{ dir: string; git: GitSource; reclone?: boolean; no_submodules?: boolean; on_clone?: CommandSpec; on_pull?: CommandSpec; env_file?: FileContents; redact?: string[]; skip_secret_interp?: boolean }` | `GitResult` |
 | `git.ls_remote` | works | `{ git: GitSource }` | `{ branches: string[]; head?: string; heads?: Record<string, string>; tags?: Record<string, string> }` |
 | `image.scan` | `docker_off` | `{ image: string }` | `ImageScanResult` |
 | `keys.commit` | works | `{ public_key: string }` | `{ public_key: string }` |

@@ -78,6 +78,7 @@ import { read } from '../lib/api';
 import { useRead } from '../lib/reads';
 import { Msg, t } from '../i18n';
 import { store } from '../lib/store';
+import { NotHere } from './NotFound';
 
 const TABS = ['overview', 'containers', 'images', 'networks', 'volumes', 'sandboxes', 'runs', 'settings'] as const;
 
@@ -162,9 +163,7 @@ export function ServerPage({ id }: { id: string }) {
     !s || noDocker || (!unusedItems.length && !cacheItem && !systemItem) ? null : (
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={
-            <Button variant="outline" size="sm" disabled={!up} focusableWhenDisabled title={up ? undefined : t('server.unreachableNow')} />
-          }
+          render={<Button variant="outline" disabled={!up} focusableWhenDisabled title={up ? undefined : t('server.unreachableNow')} />}
         >
           <WandIcon aria-hidden="true" />
           {t('server.cleanUp')}
@@ -242,7 +241,7 @@ export function ServerPage({ id }: { id: string }) {
       {cleanUp}
       {/* a shell only where one can open: the server answers, and the person may use its terminal */}
       {up && can.terminal ? (
-        <Button variant="default" size="sm" nativeButton={false} render={<A href={terminalHref} morph={false} />}>
+        <Button variant="default" nativeButton={false} render={<A href={terminalHref} morph={false} />}>
           <TerminalIcon aria-hidden="true" />
           {t('server.terminal')}
         </Button>
@@ -349,6 +348,7 @@ export function ServerPage({ id }: { id: string }) {
     // runs on its page
     body = <ServerRuns id={s.id} name={s.name} />;
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the header is drawn at once from the list and never replaced: a row flying into it needs it to stay */}

@@ -92,7 +92,7 @@ export function PreviewStep({ p, running, onStarted }: { p: Preview; running: bo
           </FormRow>
           <FormRow label={t('importer.valuesGo')} description={t('importer.valuesGoHelp')}>
             <Select<string> items={envs} value={env} onValueChange={(v) => v !== null && setEnv(v)}>
-              <SelectTrigger aria-label={t('importer.valuesGo')} className="w-full max-w-[560px] min-w-48">
+              <SelectTrigger aria-label={t('importer.valuesGo')} className="w-full min-w-48">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

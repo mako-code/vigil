@@ -913,6 +913,8 @@ Change your own password (your current one is asked).
 | Param | Type | |
 |---|---|---|
 | `current` | string |  |
+| `code` | string |  |
+| `assertion` | any |  |
 | `password` | string | required |
 
 Returns `{ ok: boolean }`.
@@ -2272,7 +2274,7 @@ POST /api/v1/PreviewEnvironmentAt
 
 <div class="call-facts"><span>write</span><span>Admin, or the capability secrets.environments.manage</span></div>
 
-Make a secret environment with its own data key. Admins only.
+Make a secret environment with its own data key. Admins, or a role that manages secret environments (`secrets.environments.manage`).
 
 | Param | Type | |
 |---|---|---|
@@ -2304,7 +2306,7 @@ POST /api/v1/CreateSecretEnvironment
 
 <div class="call-facts"><span>write</span><span>Admin, or the capability secrets.environments.manage</span></div>
 
-Delete a secret environment and destroy its data key: every value it held is unreadable from then on. `confirm` is its slug. A protected one answers 202 with `approval_request`: someone else decides it, as for unprotecting it. Admins only.
+Delete a secret environment and destroy its data key: every value it held is unreadable from then on. `confirm` is its slug. A protected one answers 202 with `approval_request`: someone else decides it, as for unprotecting it. Admins, or a role that manages secret environments (`secrets.environments.manage`).
 
 | Param | Type | |
 |---|---|---|
@@ -2380,7 +2382,7 @@ POST /api/v1/RotateEnvironmentKey
 
 <div class="call-facts"><span>write</span><span>Admin, or the capability secrets.environments.manage</span></div>
 
-Rename, reorder, protect or unprotect a secret environment. Unprotecting one answers 202 with `approval_request`: someone else decides it under its approval policy (the admins when it has none), or an admin does it inside a break-glass window. Admins only.
+Rename, reorder, protect or unprotect a secret environment. Unprotecting one answers 202 with `approval_request`: someone else decides it under its approval policy (the admins when it has none), or an admin does it inside a break-glass window. Admins, or a role that manages secret environments (`secrets.environments.manage`).
 
 | Param | Type | |
 |---|---|---|

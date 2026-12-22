@@ -3,10 +3,11 @@
  * every viewer as they happen (bus 'update_log'), and is written to the store as it changes (throttled).
  */
 import type { Log, ResourceTarget, StreamEvent, Run, User, Version } from '@vigil/shared';
-import { ciNoteOf, EXECUTIONS, ResourceTargetSchema, UNSEEN_CAP } from '@vigil/shared';
+import { addLogText, ciNoteOf, EXECUTIONS, ResourceTargetSchema, UNSEEN_CAP } from '@vigil/shared';
 import { bus } from './bus.ts';
 import { core } from './core.ts';
 import { json, newId } from './db.ts';
+import { log } from './log.ts';
 import { can } from './permissions.ts';
 import { currentVia } from './call-origin.ts';
 import { saidOf } from './said.ts';
@@ -106,8 +107,8 @@ export class UpdateLog {
   private append(log: Log, stream: 'out' | 'err', text: string) {
     if (!text) return;
     const field = stream === 'out' ? 'stdout' : 'stderr';
-    const offset = log[field].length;
-    log[field] += text;
+    const offset = (log.cut?.[stream] ?? 0) + log[field].length;
+    addLogText(log, stream, text);
     bus.emit({
       type: 'update_log',
       id: this.id,
@@ -191,11 +192,24 @@ export class UpdateLog {
     if (this.timer) return;
     this.timer = setTimeout(() => {
       this.timer = null;
-      if (this.dirty) {
-        this.dirty = false;
-        save(this.update);
-      }
+      if (this.dirty) this.store();
     }, 750);
+  }
+
+  /** Writes it to the store. A write that fails (a full disk) is tried again, and never ends Core: it carries the run on. */
+  private store() {
+    try {
+      save(this.update);
+      this.dirty = false;
+      if (this.update.status === 'Complete') live.delete(this.update.id);
+    } catch (e) {
+      log.error(`The run ${this.update.operation} (${this.update.id}) could not be saved; trying again`, e);
+      this.dirty = true;
+      this.timer ??= setTimeout(() => {
+        this.timer = null;
+        this.store();
+      }, 5000);
+    }
   }
 
   /** A finished log (a step that did not stream, or one the agent returned whole). */
@@ -307,8 +321,7 @@ export class UpdateLog {
     this.update.success = success ?? (this.update.logs.length > 0 && this.update.logs.every((l) => l.success));
     this.update.status = 'Complete';
     this.update.end_ts = Date.now();
-    save(this.update);
-    live.delete(this.update.id);
+    this.store();
     bus.emit({ type: 'run', run: this.update });
     return this.update;
   }

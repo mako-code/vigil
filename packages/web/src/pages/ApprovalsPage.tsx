@@ -340,7 +340,9 @@ function RequestTable({ rows }: { rows: ApprovalRequest[] }) {
   };
   return (
     <div onClick={openRow} className="[&_tbody_tr[data-row-id]]:cursor-pointer" data-requests="">
-      <ScrollCue>
+      {/* clipped to the card's bottom corners: its rows (stacked on a phone, where the table's own box no longer clips)
+          never paint over the card's rounded corners and their line */}
+      <ScrollCue className="overflow-hidden rounded-b-xl">
         <DataTable<ApprovalRequest>
           caption={t('approvals.requests')}
           columns={columns}

@@ -73,7 +73,7 @@ export function Row({
   'data-row'?: string;
 }) {
   return (
-    <li {...rest} className={cn('flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-4 py-2.5 text-ui', className)}>
+    <li {...rest} className={cn('flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 px-5 py-2.5 text-ui', className)}>
       {lead}
       <span className="grid min-w-0 flex-1 basis-48 gap-0.5">
         <span className="min-w-0 break-words text-foreground">{title}</span>

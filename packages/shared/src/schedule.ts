@@ -174,34 +174,49 @@ export function nextRuns(
   }
 }
 
-/** Is `at` inside the window? Windows are read in their own zone (or Core's). */
+const windowJobs = new Map<string, Cron>();
+/** The first start of a window after `from`, in its own zone (or Core's); undefined when it never starts again. */
+function windowStart(w: MaintenanceWindow, from: Date, coreZone?: string): Date | undefined {
+  const zone = w.timezone || coreZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+  let cron = `0 ${w.minute} ${w.hour} * * *`;
+  let year = '';
+  if (w.schedule_type === 'Weekly') {
+    const d = DAYS[w.day_of_week.toLowerCase()];
+    if (d === undefined) return undefined;
+    cron = `0 ${w.minute} ${w.hour} * * ${d}`;
+  } else if (w.schedule_type === 'OneTime') {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(w.date);
+    if (!m) return undefined;
+    year = m[1]!;
+    cron = `0 ${w.minute} ${w.hour} ${Number(m[3])} ${Number(m[2])} *`;
+    // its date comes round every year: looked for from just before it in its own
+    const near = Date.UTC(Number(year), Number(m[2]) - 1, Number(m[3])) - 36 * 3_600_000;
+    if (from.getTime() < near) from = new Date(near);
+  }
+  try {
+    const key = `${zone}|${cron}`;
+    let job = windowJobs.get(key);
+    if (!job) {
+      if (windowJobs.size > 500) windowJobs.clear();
+      windowJobs.set(key, (job = new Cron(cron, { timezone: zone, paused: true, ...CRON_READING })));
+    }
+    const at = job.nextRun(from) ?? undefined;
+    if (at && year && new Intl.DateTimeFormat('en', { timeZone: zone, year: 'numeric' }).format(at) !== year) return undefined;
+    return at;
+  } catch {
+    // a zone the runtime does not know: that window never opens
+    return undefined;
+  }
+}
+
+/**
+ * Is `at` inside the window? It is when a start lies within its length before. The starts are those `nextWindowStart`
+ * tells, so on a day the clocks change a window opens once, for as long as it says.
+ */
 export function inMaintenance(w: MaintenanceWindow, at = new Date(), coreZone?: string): boolean {
   if (!w.enabled) return false;
-  const zone = w.timezone || coreZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const fmt = new Intl.DateTimeFormat('en-CA', {
-    timeZone: zone,
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    weekday: 'long',
-    hourCycle: 'h23',
-  });
-  // Look back over the window's length: a window that started earlier (even yesterday) may still be open.
-  const startsWithin = (probe: Date) => {
-    const parts = Object.fromEntries(fmt.formatToParts(probe).map((p) => [p.type, p.value]));
-    if (Number(parts.hour) !== w.hour || Number(parts.minute) !== w.minute) return false;
-    if (w.schedule_type === 'Daily') return true;
-    if (w.schedule_type === 'Weekly') return parts.weekday?.toLowerCase() === w.day_of_week.toLowerCase();
-    return `${parts.year}-${parts.month}-${parts.day}` === w.date;
-  };
-  const minute = 60_000;
-  const start = Math.floor(at.getTime() / minute) * minute;
-  for (let back = 0; back < w.duration_minutes; back++) {
-    if (startsWithin(new Date(start - back * minute))) return true;
-  }
-  return false;
+  const start = windowStart(w, new Date(at.getTime() - w.duration_minutes * 60_000), coreZone);
+  return !!start && start <= at;
 }
 
 export function anyInMaintenance(ws: MaintenanceWindow[], at = new Date(), coreZone?: string) {
@@ -215,29 +230,8 @@ export function anyInMaintenance(ws: MaintenanceWindow[], at = new Date(), coreZ
 export function nextWindowStart(ws: MaintenanceWindow[], from = new Date(), coreZone?: string): Date | undefined {
   let best: Date | undefined;
   for (const w of ws) {
-    if (!w.enabled) continue;
-    const zone = w.timezone || coreZone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-    let cron: string;
-    if (w.schedule_type === 'Daily') cron = `0 ${w.minute} ${w.hour} * * *`;
-    else if (w.schedule_type === 'Weekly') {
-      const d = DAYS[w.day_of_week.toLowerCase()];
-      if (d === undefined) continue;
-      cron = `0 ${w.minute} ${w.hour} * * ${d}`;
-    } else {
-      const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(w.date);
-      if (!m) continue;
-      cron = `0 ${w.minute} ${w.hour} ${Number(m[3])} ${Number(m[2])} *`;
-    }
-    try {
-      const job = new Cron(cron, { timezone: zone, paused: true, ...CRON_READING });
-      const at = job.nextRun(from);
-      job.stop();
-      // a one-off window's date is in one year only: a later year's run of the same day is no window
-      if (!at || (w.schedule_type === 'OneTime' && !inMaintenance(w, at, coreZone))) continue;
-      if (!best || at < best) best = at;
-    } catch {
-      // a zone the runtime does not know: that window never opens
-    }
+    const at = w.enabled ? windowStart(w, from, coreZone) : undefined;
+    if (at && (!best || at < best)) best = at;
   }
   return best;
 }

@@ -8,18 +8,20 @@
  *          which CI jobs may deploy it, its last runs (all of them on the Runs tab)
  * Above both: what waits for approval on it, and an update a vulnerability scan held up.
  */
+import { cn } from '@/etro/lib/utils';
 import { useState, type MouseEvent, type ReactNode } from 'react';
 import { AlertCircleIcon, AlertIcon, CloseIcon, ExternalIcon } from '@/etro/ui/icons';
 import { buttonVariants } from '@/etro/ui/button';
 import { read } from '../../lib/api';
 import { store, useList, type UpdateItem } from '../../lib/store';
 import { useValue } from '../../lib/signal';
-import type { Read } from '../../lib/reads';
+import { useRead, type Read } from '../../lib/reads';
 import { A, setQuery } from '../../lib/router';
 import { ago, opWords, tick } from '../../lib/format';
 import { dockerAgo } from '../../lib/uptime';
 import { hrefOf } from '../../lib/paths';
 import { kindName } from '../../lib/kinds';
+import { containerCrashed } from '../../lib/crashed';
 import { runFailed } from '../../lib/runs';
 import { Columns, Facts, Section } from '../../components/page';
 import { failedWhy } from '../../components/run';
@@ -84,7 +86,7 @@ const statusPhrase = (status: string) => {
   return [t('apps.exitCode', { code: m[1] }), why, dockerAgo(m[2]!) ?? m[2]].filter(Boolean).join(', ');
 };
 
-const textXs = buttonVariants({ variant: 'ghost', size: 'xs' });
+const textXs = cn(buttonVariants({ variant: 'ghost', size: 'xs' }));
 
 /** an outside link: its address without the scheme, and the mark that says it opens elsewhere */
 function OutLink({ href, children }: { href: string; children: ReactNode }) {
@@ -157,6 +159,10 @@ export function AppOverview(p: {
   const u = p.lastDeploy;
   const failed =
     u && runFailed(u) && !heldUpOf(u) && !alerts.some((a) => a.type === 'AppDeployFailed' && a.target?.id === p.app.id) ? u : undefined;
+  // a run in a list comes without what its steps printed: the reason is in the run itself
+  const failedRun = useRead(() => read('GetRun', { id: failed!.id }), failed ? [failed.id] : null);
+  // its last deploy failed and left a container that stopped with an error: what it printed says why
+  const crashed = canLogs && !!u && runFailed(u) && rows.some((x) => containerCrashed(x.container));
   // the services of an app that is meant to run (not stopped, paused or taken down) that do not run as they should
   const down =
     running && !p.swarmId
@@ -252,7 +258,16 @@ export function AppOverview(p: {
     ],
     [t('apps.newerImages'), <span className={newer.warn ? 'text-warning-text' : undefined}>{newer.words}</span>],
     [t('apps.pulls'), c.pull ? t('apps.beforeEveryDeploy') : t('apps.onlyWithPullImagesA')],
-    [t('apps.afterADeploy'), `${afterDeployWords(c)} · ${checks ? t('count.check', { n: checks }) : t('apps.noChecksOfItsOwn')}`],
+    [
+      t('apps.afterADeploy'),
+      <span className="grid gap-1">
+        <span>{`${afterDeployWords(c)} · ${checks ? t('count.check', { n: checks }) : t('apps.noChecksOfItsOwn')}`}</span>
+        {/* only while nothing it runs has one: it is what tells Vigil that a slow starter is up */}
+        {c.verify_s && rows.some((x) => x.container) && !rows.some((x) => x.container?.health && x.container.health !== 'none') ? (
+          <span className="text-meta text-muted-foreground">{t('parts.slowStartNeedsHealthCheck', { s: c.verify_s })}</span>
+        ) : null}
+      </span>,
+    ],
     [t('parts.tags'), p.app.tags?.length ? <TagChips ids={p.app.tags} /> : undefined],
   ];
 
@@ -267,10 +282,19 @@ export function AppOverview(p: {
             </span>
           }
           actions={
-            alerts.length ? (
-              <A href="/alerts" morph={false} className={textXs}>
-                {t('apps.allAlerts')}
-              </A>
+            alerts.length || crashed ? (
+              <>
+                {crashed ? (
+                  <A href="?tab=logs" onClick={openLogs} morph={false} className={textXs}>
+                    {t('parts.openLogs')}
+                  </A>
+                ) : null}
+                {alerts.length ? (
+                  <A href="/alerts" morph={false} className={textXs}>
+                    {t('apps.allAlerts')}
+                  </A>
+                ) : null}
+              </>
             ) : undefined
           }
           flush
@@ -290,7 +314,7 @@ export function AppOverview(p: {
                 key="last-deploy"
                 href={`/activity/${failed.id}`}
                 lead={<RowTile icon={CloseIcon} tone="fail" />}
-                title={failedWhy(failed)}
+                title={failedWhy(failedRun.value ?? failed)}
                 line={[
                   `${opWords(failed.operation)} ${ago(failed.start_ts)}`,
                   failed.operator_name ? t('apps.runByOperatorName', { operator_name: failed.operator_name }) : '',

@@ -16,6 +16,7 @@
  */
 import { createContext, useCallback, useContext, useLayoutEffect, useRef, useState } from 'react';
 import { ApiError, ApprovalWaits } from './api';
+import { noAnswer } from './no-answer';
 import { pollVisible } from './poll';
 import { signal, type Signal } from './signal';
 
@@ -31,12 +32,10 @@ export function faultOf(e: unknown): ReadFault {
   if (e instanceof ApiError) {
     if (e.status === 404) return { kind: 'notFound', message: e.message };
     if (e.status === 403) return { kind: 'forbidden', message: e.message };
-    // a proxy's answer while Core is down (no code of Core's): Core is not there to ask
-    if (e.status >= 502 && !e.code) return { kind: 'unreachable', message: e.message };
+    // no answer, or a proxy's while Core is down (no code of Core's): Core is not there to ask
+    if (noAnswer(e.status, e.code)) return { kind: 'unreachable', message: e.message };
     return { kind: 'failed', message: e.message };
   }
-  // fetch itself failed: the network, or Core is down
-  if (e instanceof TypeError) return { kind: 'unreachable', message: e.message };
   return { kind: 'failed', message: e instanceof Error ? e.message : String(e) };
 }
 

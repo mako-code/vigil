@@ -107,6 +107,7 @@ function GroupView({ id }: { id: string }) {
         actions={
           r.value ? (
             <MoreButton
+              size="icon"
               items={[
                 { label: t('settings.rename'), icon: PencilIcon, onSelect: () => setRenaming(true) },
                 { label: '', separator: true },
@@ -274,7 +275,7 @@ function Members({ group, users, onChanged }: { group: Group; users: Person[]; o
                 <A
                   href={`/settings/users/${u.id}`}
                   data-morph-key={u.id}
-                  className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring"
+                  className="flex min-w-0 items-center gap-3 px-5 py-2.5 text-ui hover:bg-accent focus-visible:focus-ring"
                 >
                   <UserAvatar user={u} />
                   <span className="grid min-w-0 flex-1">
@@ -298,7 +299,7 @@ function Members({ group, users, onChanged }: { group: Group; users: Person[]; o
             description={t('settings.chosencountOfUserscountOtherUsers', { chosenCount: chosen.length, usersCount: users.length })}
             flush
           >
-            <div className="border-b border-border px-4 py-3">
+            <div className="border-b border-border px-5 py-3">
               <SearchInput
                 size="sm"
                 shortcut={null}
@@ -319,7 +320,7 @@ function Members({ group, users, onChanged }: { group: Group; users: Person[]; o
                 const was = saved.includes(u.id);
                 return (
                   <li key={u.id} data-member={u.username} className={on !== was ? 'bg-mark/8' : undefined}>
-                    <label className="flex min-w-0 cursor-pointer items-center gap-3 px-4 py-2 text-ui">
+                    <label className="flex min-w-0 cursor-pointer items-center gap-3 px-5 py-2 text-ui">
                       <Checkbox
                         checked={on}
                         onCheckedChange={(v) => members.set(v ? [...new Set([...chosen, u.id])] : chosen.filter((x) => x !== u.id))}
@@ -331,7 +332,7 @@ function Members({ group, users, onChanged }: { group: Group; users: Person[]; o
                   </li>
                 );
               })}
-              {!rows.length ? <li className="px-4 py-3 text-ui text-muted-foreground">{t('settings.noOneHere')}</li> : null}
+              {!rows.length ? <li className="px-5 py-3 text-ui text-muted-foreground">{t('settings.noOneHere')}</li> : null}
             </ul>
           </Section>
           <SaveBar

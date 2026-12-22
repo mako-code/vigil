@@ -19,6 +19,7 @@ import {
   checkKeySave,
   defineResourceType,
   findResource,
+  attachStillHolds,
   getResource,
   hooksFor,
   noteSave,
@@ -428,6 +429,8 @@ function cacheServer(b: Build): string {
         code: 'err.builds.serverNotConnected',
         params: { name: findResource('Server', b.config.server_id)?.name ?? b.config.server_id },
       });
+    // its folder is on that host: its last saver must still hold Attach there, as a build of it asks
+    attachStillHolds(b, { type: 'Server', id: s.id }, s.name);
     return s.id;
   }
   if (b.config.files_on_host) throw new HttpError(400, { code: 'err.builds.filesOnAHostNeedAServer', params: { name: b.name } });
@@ -526,8 +529,9 @@ export function registerBuilds() {
   });
   read('ListBuildVersions', (p: { build: string; major?: number; minor?: number; patch?: number; limit?: number }, ctx) => {
     const b = readableBuild(p, ctx.user);
-    const rows = core.db.all<{ id: string; start_ts: number; end_ts: number | null; data: string }>(
-      "SELECT id, start_ts, end_ts, data FROM runs WHERE target_type = 'Build' AND target_id = ? AND operation = 'RunBuild' AND status = 'Complete' AND success = 1 ORDER BY start_ts DESC",
+    // never a run's logs, which may be megabytes each: only what a version's row shows
+    const rows = core.db.iterate<{ id: string; start_ts: number; end_ts: number | null; data: string }>(
+      "SELECT id, start_ts, end_ts, json_object('version', json_extract(data, '$.version'), 'commit_hash', json_extract(data, '$.commit_hash'), 'operator_name', json_extract(data, '$.operator_name'), 'image_size', json_extract(data, '$.image_size')) AS data FROM runs WHERE target_type = 'Build' AND target_id = ? AND operation = 'RunBuild' AND status = 'Complete' AND success = 1 ORDER BY start_ts DESC",
       b.id,
     );
     const seen = new Set<string>();

@@ -128,9 +128,11 @@ test('nothing sent to the socket endpoints stops Core', { timeout: 120_000 }, as
 test('a body with no Content-Length is read no further than its limit', { timeout: 120_000 }, async () => {
   // nobody signed in: /auth takes 256 KiB, never all 24 MiB sent
   // Refused means a 413, or the connection cut once the limit was passed: Core closes the socket at its limit, and
-  // under load the reset can reach the client before the 413 does (it is still writing what it buffered). Never an
+  // under load the reset can reach the client before the 413 does (it is still writing what it buffered: macOS says
+  // ECONNRESET, Linux EPIPE too). Never an
   // ordinary answer, which would mean everything was read.
-  const refused = (r: { status?: number; error?: string }) => r.status === 413 || (r.status === undefined && r.error === 'ECONNRESET');
+  const refused = (r: { status?: number; error?: string }) =>
+    r.status === 413 || (r.status === undefined && (r.error === 'ECONNRESET' || r.error === 'EPIPE'));
   const anon = await chunked(`${v.url}/auth/login`, {}, 24);
   assert.ok(refused(anon), JSON.stringify(anon));
   // signed in: an API call takes 16 MiB, chunked or not, never the 20 MiB sent

@@ -8,8 +8,9 @@
  *                                                  admin's and a super admin's only by a super admin (`mayRevoke`)
  */
 // i18n-dynamic: audit.method.
+import { useState } from 'react';
 import { Button } from '@/etro/ui/button';
-import { LaptopIcon, LogOutIcon, SmartphoneIcon, TerminalIcon } from '@/etro/ui/icons';
+import { ChevronDownIcon, LaptopIcon, LogOutIcon, SmartphoneIcon, TerminalIcon } from '@/etro/ui/icons';
 import { toast } from '@/etro/ui/toast';
 import { cn } from '@/etro/lib/utils';
 import { providerOfMethod, type SessionInfo } from '@vigil/shared';
@@ -82,6 +83,9 @@ async function said<T>(fn: () => Promise<T>, done?: string): Promise<T | undefin
   }
 }
 
+/** how many sessions a list shows before "Show N more" */
+const FIRST = 10;
+
 export function Sessions(p: {
   /** someone else's (an admin's view): their id and name */
   user?: { id: string; username: string };
@@ -96,6 +100,8 @@ export function Sessions(p: {
   // the one you are reading this in first, then the others newest first (as Core lists them)
   const ordered = [...list].sort((a, b) => Number(!!b.current) - Number(!!a.current));
   const may = own || p.mayRevoke !== false;
+  const [all, setAll] = useState(false);
+  const shown = all ? ordered : ordered.slice(0, FIRST);
 
   const out = async (s: SessionInfo) => {
     const done = await said(
@@ -152,13 +158,13 @@ export function Sessions(p: {
           <FaultNotice of={r} />
         </div>
       ) : !ordered.length ? (
-        <p role={r.loading ? 'status' : undefined} className="px-4 py-3 text-ui text-muted-foreground">
+        <p role={r.loading ? 'status' : undefined} className="px-5 py-3 text-ui text-muted-foreground">
           {r.loading ? t('audit.readingSessions') : own ? t('audit.noSessions') : t('audit.notSignedInAnywhere')}
         </p>
       ) : (
         <ul aria-label={t('audit.sessions')} className="grid divide-y divide-border">
-          {ordered.map((s) => (
-            <li key={s.id} data-session={s.id} className="flex min-w-0 items-center gap-3 px-4 py-2.5 text-ui">
+          {shown.map((s) => (
+            <li key={s.id} data-session={s.id} className="flex min-w-0 items-center gap-3 px-5 py-2.5 text-ui">
               <RowTile icon={deviceIcon(s.user_agent)} />
               <span className="grid min-w-0 flex-1 gap-0.5">
                 <span className="flex min-w-0 flex-wrap items-center gap-2 text-foreground">
@@ -167,7 +173,8 @@ export function Sessions(p: {
                     <span className={cn('rounded-sm bg-secondary px-1.5 text-meta text-secondary-foreground')}>{t('audit.thisOne')}</span>
                   ) : null}
                 </span>
-                <span className="min-w-0 break-words text-meta text-muted-foreground">
+                {/* the parts stand apart by their gap: no separator to hang at a line's end or start the next */}
+                <span className="flex min-w-0 flex-wrap gap-x-3 text-meta text-muted-foreground">
                   {[
                     methodWords(s),
                     s.ip,
@@ -175,7 +182,11 @@ export function Sessions(p: {
                     t('audit.activeAgo', { ago: ago(s.last_seen_at) }),
                   ]
                     .filter(Boolean)
-                    .join(' · ')}
+                    .map((part, i) => (
+                      <span key={i} className="min-w-0 break-words">
+                        {part}
+                      </span>
+                    ))}
                 </span>
               </span>
               {may ? (
@@ -187,9 +198,17 @@ export function Sessions(p: {
           ))}
         </ul>
       )}
+      {ordered.length > FIRST ? (
+        <div className="border-t border-border px-5 py-1.5">
+          <Button variant="ghost" size="xs" className="-ms-2" aria-expanded={all} onClick={() => setAll(!all)}>
+            <ChevronDownIcon aria-hidden="true" className={all ? 'rotate-180' : undefined} />
+            {all ? t('audit.showFewer') : t('audit.showNMore', { n: ordered.length - FIRST })}
+          </Button>
+        </div>
+      ) : null}
       {own && list.length > 0 ? (
-        <div className="border-t border-border px-4 py-2.5">
-          <Button type="button" variant="ghost" size="sm" className="text-destructive-text" onClick={() => void outMany('all')}>
+        <div className="border-t border-border px-5 py-2.5">
+          <Button type="button" variant="ghost" size="sm" className="-ms-3 text-destructive-text" onClick={() => void outMany('all')}>
             <LogOutIcon aria-hidden="true" />
             {t('audit.signOutEverywhere')}
           </Button>

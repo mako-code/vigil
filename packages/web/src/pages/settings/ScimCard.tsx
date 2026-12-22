@@ -13,6 +13,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { SegmentedControl, SegmentedControlItem } from '@/etro/ui/segmented-control';
 import { Switch } from '@/etro/ui/switch';
 import { KeyIcon, PlusIcon, SyncIcon, TrashIcon } from '@/etro/ui/icons';
+import { cn } from '@/etro/lib/utils';
 import type { ScimConnection } from '@vigil/shared';
 import { read, write } from '../../lib/api';
 import { ago } from '../../lib/format';
@@ -150,11 +151,13 @@ export function ScimCard() {
       >
         <div className="grid gap-3" data-scim-setup={idp}>
           <p className="text-ui text-muted-foreground">{idp === 'okta' ? t('security.oktaWhere') : t('security.entraWhere')}</p>
-          <dl className="grid gap-x-6 gap-y-3 text-ui sm:grid-cols-[minmax(10rem,auto)_minmax(0,1fr)]">
+          {/* the columns of the form rows above (a third for the label, gap-8), so the values start where their controls do;
+              a value in words sits as far down as a copy field's text, level with its label */}
+          <dl className="grid gap-x-8 gap-y-3 text-ui sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
             {setup.map(([label, value, name], i) => (
               <div key={i} className="contents">
                 <dt className="text-muted-foreground sm:pt-2">{label}</dt>
-                <dd className="min-w-0 text-foreground">
+                <dd className={cn('min-w-0 text-foreground', !(name && typeof value === 'string') && 'sm:pt-2')}>
                   {name && typeof value === 'string' ? <CopyValue value={value} label={t('security.copyValue', { label: name })} /> : value}
                 </dd>
               </div>

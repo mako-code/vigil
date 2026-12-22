@@ -11,7 +11,8 @@ import { RefreshIcon } from '@/etro/ui/icons';
 import { Button } from '@/etro/ui/button';
 import { NEW_APP_MORPH } from '../lib/paths';
 import { useQuery } from '../lib/router';
-import { FlowPage, FlowSteps, RunView } from '../components/NewFlow';
+import { FlowGate, FlowPage, FlowSteps, RunView } from '../components/NewFlow';
+import { CrashLogs } from '../components/CrashLogs';
 import { t } from '../i18n';
 import { useAppDraft } from './app-new/draft';
 import { AppSummary } from './app-new/AppSummary';
@@ -23,7 +24,15 @@ import { reviewStep } from './app-new/ReviewStep';
 import { AppNewImage } from './AppNewImage';
 
 export function AppNew() {
-  return useQuery().get('from') === 'image' ? <AppNewImage /> : <AppNewCompose />;
+  const image = useQuery().get('from') === 'image';
+  const page = image
+    ? { title: t('apps.deployAnImage'), sub: t('apps.oneServiceFromAnImage') }
+    : { title: t('apps.deployAnApp'), sub: t('apps.aComposeFileFromGithub') };
+  return (
+    <FlowGate type="App" page={{ ...page, morphKey: NEW_APP_MORPH }}>
+      {image ? <AppNewImage /> : <AppNewCompose />}
+    </FlowGate>
+  );
 }
 
 function AppNewCompose() {
@@ -63,6 +72,7 @@ function AppNewCompose() {
           actions={
             flow.phase === 'failed' && flow.made ? (
               <>
+                <CrashLogs run={flow.update} />
                 <Button variant="outline" onClick={() => void d.finish()}>
                   <RefreshIcon aria-hidden="true" />
                   {t('apps.deployAgain')}

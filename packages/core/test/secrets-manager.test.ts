@@ -465,7 +465,7 @@ test('the change notice: an app deployed with a secret that changed says so unti
   await v.write('UpdateApp', { app: s.id, config: { deploy_on: { secret_change: true } } });
   await set(v, 'base', '/', 'NOTICE_TOKEN', two);
   let runs: any[] = [];
-  for (let i = 0; i < 100; i++) {
+  for (let i = 0; i < 300; i++) {
     runs = await v.read<any[]>('ListActivity', { target: { type: 'App', id: s.id }, operation: 'DeployApp' });
     if (runs.length === 2 && runs[0].status === 'Complete') break;
     await new Promise((r) => setTimeout(r, 300));

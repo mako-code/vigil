@@ -19,7 +19,8 @@ import { kindName } from '../lib/kinds';
 import { Columns, Facts, Page, ResourceHeader, Section } from '../components/page';
 import { RunLog } from '../components/RunBrowser';
 import { RecentRuns } from '../components/SidePanels';
-import { CodeDiff } from '../components/CodeEditor';
+import { CodeDiff, CodeEditor } from '../components/CodeEditor';
+import { useMediaQuery } from '../lib/media';
 import { FaultNotice } from '../components/FaultNotice';
 import { RunRow } from '../components/AutomateKit';
 import { WorkflowSteps, runSteps, sayLabel } from '../components/WorkflowRun';
@@ -38,6 +39,8 @@ export function RunPage({ id }: { id: string }) {
   const resource = known ? lists[target.type as ResourceType].find((r) => r.id === target.id) : undefined;
   const name = cur?.target_name ?? resource?.name ?? target?.id;
   const isWorkflow = cur?.operation === 'RunWorkflow';
+  // a phone has no room for two columns: what was made (nothing before it) shows as one
+  const wide = useMediaQuery('(min-width: 640px)');
   const steps = useMemo(() => runSteps(cur), [cur?.other_data]);
   const hasStages = isWorkflow && steps.length > 0;
   const failedStep = cur?.logs.find((l) => !l.success);
@@ -160,7 +163,11 @@ export function RunPage({ id }: { id: string }) {
                 </Section>
                 {diff ? (
                   <Section title={t('activity.whatChanged')} description={t('activity.theChangedFieldsAsA')}>
-                    <CodeDiff a={diff.prev_yaml ?? ''} b={diff.current_yaml ?? ''} lang="yaml" />
+                    {!wide && !diff.prev_yaml ? (
+                      <CodeEditor value={diff.current_yaml ?? ''} lang="yaml" readOnly label={t('parts.after')} />
+                    ) : (
+                      <CodeDiff a={diff.prev_yaml ?? ''} b={diff.current_yaml ?? ''} lang="yaml" />
+                    )}
                   </Section>
                 ) : null}
               </>

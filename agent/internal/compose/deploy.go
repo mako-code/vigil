@@ -138,7 +138,7 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 	if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 		return DeployResult{}, err
 	}
-	if err := WriteFiles(s.Dir, s.Write, &logs); err != nil {
+	if err := WriteFiles(s.Dir, s.Write, &logs, c.Emit); err != nil {
 		return DeployResult{}, err
 	}
 	files := s.Files
@@ -156,7 +156,7 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 		}
 	}
 	if len(missing) > 0 {
-		logs = append(logs, proc.Note("Validate files", "Missing compose files: "+strings.Join(missing, ", "), false))
+		logs = append(logs, proc.Tell(c.Emit, proc.Note("Validate files", "Missing compose files: "+strings.Join(missing, ", "), false)))
 		return fail()
 	}
 	if s.PreDeploy != nil && strings.TrimSpace(s.PreDeploy.Command) != "" {
@@ -323,7 +323,7 @@ func Command(h Host, spec Spec, command string, args []string, c Ctx) ([]proc.Lo
 		if err := os.MkdirAll(s.Dir, 0o755); err != nil {
 			return nil, err
 		}
-		if err := WriteFiles(s.Dir, spec.Write, &logs); err != nil {
+		if err := WriteFiles(s.Dir, spec.Write, &logs, c.Emit); err != nil {
 			return nil, err
 		}
 	}

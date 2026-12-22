@@ -187,12 +187,8 @@ export function DockerfileTab(p: {
 
   const argsCard = (
     <Section
-      title={
-        <span className="inline-flex min-w-0 flex-wrap items-baseline gap-x-2">
-          {t('build.buildArguments')}
-          <span className="text-ui font-normal text-muted-foreground">{nArgs ? nArgs : t('build.noneArgLinesTakeTheir')}</span>
-        </span>
-      }
+      title={t('build.buildArguments')}
+      description={nArgs ? t('build.nBuildArguments', { n: nArgs }) : t('build.noneArgLinesTakeTheir')}
       flush
       // with none, the card is its head alone
       className={nArgs ? undefined : EMPTY}

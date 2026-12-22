@@ -239,7 +239,7 @@ function StepEditor(p: { c: WorkflowConfig; save: (c: Record<string, unknown>) =
                   <BranchIcon aria-hidden="true" />
                   {t('workflow.addACheckout')}
                 </Button>
-                <Button variant="ghost" onClick={() => add('parallel')}>
+                <Button variant="outline" onClick={() => add('parallel')}>
                   <WorkflowIcon aria-hidden="true" />
                   {t('workflow.addAGroup')}
                 </Button>
@@ -296,7 +296,9 @@ function StepCard(p: {
       onKeyDown={p.onKey}
       className={cn('grid min-w-0 gap-3', !s.enabled && 'opacity-70')}
     >
-      <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 pe-14">
+      {/* on a phone: its place, its kind and More on the first line, More at the right edge the name field and the
+          body's fields share (nothing held free there); the name, then May fail and Runs, each a line under it */}
+      <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:pe-14">
         <span className="grid size-6 shrink-0 place-items-center rounded-md border border-border font-mono text-meta tabular-nums">
           {p.i + 1}
         </span>
@@ -309,10 +311,12 @@ function StepCard(p: {
           value={s.name}
           onInput={(v) => put({ name: v })}
           placeholder={stepWords({ ...s, name: '' })}
-          className="h-8 min-w-40 flex-1"
+          className="h-8 min-w-40 flex-1 max-sm:order-2 max-sm:basis-full"
         />
-        <Toggle label={t('workflow.mayFail')} checked={s.continue_on_error} onChange={(v) => put({ continue_on_error: v })} />
-        <Toggle label={t('workflow.stepOnShort')} checked={s.enabled} onChange={(v) => put({ enabled: v })} />
+        <span className="flex flex-wrap items-center gap-x-3 gap-y-2 max-sm:order-3">
+          <Toggle label={t('workflow.mayFail')} checked={s.continue_on_error} onChange={(v) => put({ continue_on_error: v })} />
+          <Toggle label={t('workflow.stepOnShort')} checked={s.enabled} onChange={(v) => put({ enabled: v })} />
+        </span>
         <DropdownMenu>
           <DropdownMenuTrigger
             render={
@@ -320,7 +324,7 @@ function StepCard(p: {
                 variant="ghost"
                 size="icon-sm"
                 aria-label={t('workflow.moreForStep', { name: stepWords(s) })}
-                className="in-data-readonly:hidden"
+                className="in-data-readonly:hidden max-sm:order-1 max-sm:ms-auto"
               />
             }
           >
@@ -629,7 +633,8 @@ function CallBody({ s, edit }: { s: CallStep; edit: Edit<CallStep> }) {
     );
   else where = <span className="text-ui text-muted-foreground">{meta?.target === 'System' ? t('workflow.coreWide') : ''}</span>;
   return (
-    <div className="grid min-w-0 gap-3 sm:grid-cols-[auto_minmax(12rem,18rem)_minmax(0,1fr)] sm:items-start">
+    // on a phone the tile beside what it runs (never a line of its own), what it is told under both
+    <div className="grid min-w-0 grid-cols-[auto_minmax(0,1fr)] items-start gap-3 sm:grid-cols-[auto_minmax(12rem,18rem)_minmax(0,1fr)]">
       <StepTile s={s} />
       <Pick
         items={options}
@@ -638,7 +643,7 @@ function CallBody({ s, edit }: { s: CallStep; edit: Edit<CallStep> }) {
         label={t('workflow.whatItRuns')}
         placeholder={t('workflow.pickAnExecution')}
       />
-      <div className="min-w-0">{where}</div>
+      <div className="col-span-2 min-w-0 sm:col-span-1">{where}</div>
     </div>
   );
 }
@@ -733,12 +738,8 @@ function InputsCard({ inputs, edit }: { inputs: Input[]; edit: Edit<Input[]> }) 
   const set = (i: number, k: keyof Input, v: string) => edit((xs) => xs.map((x, j) => (j === i ? { ...x, [k]: v } : x)));
   return (
     <Section
-      title={
-        <span className="inline-flex items-baseline gap-2">
-          {t('workflow.inputs')}
-          <span className="text-ui font-normal text-muted-foreground">{inputs.length ? inputs.length : t('workflow.inputsNone')}</span>
-        </span>
-      }
+      title={t('workflow.inputs')}
+      description={inputs.length ? t('workflow.nInputs', { n: inputs.length }) : t('workflow.inputsNone')}
     >
       <ReadOnlyFence>
         <div className="grid gap-3">

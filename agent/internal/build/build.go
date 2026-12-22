@@ -128,7 +128,7 @@ func Run(ctx context.Context, g *paths.Guard, spec Spec, emit proc.Emit) (Result
 	written := ""
 	if strings.TrimSpace(spec.DockerfileContents) != "" {
 		dockerfile = filepath.Join(buildCtx, "Dockerfile.vigil")
-		if err := compose.WritePrivate(dockerfile, spec.DockerfileContents); err != nil {
+		if err := writeNew(dockerfile, spec.DockerfileContents); err != nil {
 			return Result{}, err
 		}
 		written = dockerfile
@@ -232,4 +232,21 @@ func Push(ctx context.Context, tags []string, registry *dockerx.RegistryAuth, re
 		logs = append(logs, proc.Note("Push", err.Error(), false))
 	}
 	return logs
+}
+
+// writeNew writes a file of Vigil's own into a build's folder, private to the agent. Whatever a checkout left under
+// that name goes first: a link there would have the contents written over the file it points to.
+func writeNew(p, contents string) error {
+	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return err
+	}
+	if _, err := f.WriteString(contents); err != nil {
+		_ = f.Close()
+		return err
+	}
+	return f.Close()
 }

@@ -251,6 +251,44 @@ func copyFile(from, to string) error {
 
 func exists(p string) bool { _, err := os.Stat(p); return err == nil }
 
+// keepDatabase copies the database aside, whole or not at all: a copy cut short (a full disk) is removed.
+func keepDatabase(dataDir, before string) error {
+	// what an earlier upgrade left there would be put back with this one's files
+	if err := os.RemoveAll(before); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(before, 0o700); err != nil {
+		return err
+	}
+	for _, f := range dbFiles {
+		if !exists(filepath.Join(dataDir, f)) {
+			continue
+		}
+		if err := copyFile(filepath.Join(dataDir, f), filepath.Join(before, f)); err != nil {
+			_ = os.RemoveAll(before)
+			return err
+		}
+	}
+	return nil
+}
+
+// restoreDatabase moves the copy back. A move needs no room on a full disk, and leaves the copy there when it fails.
+func restoreDatabase(dataDir, before string) error {
+	for _, f := range dbFiles {
+		from, to := filepath.Join(before, f), filepath.Join(dataDir, f)
+		if !exists(from) {
+			if err := os.Remove(to); err != nil && !os.IsNotExist(err) {
+				return err
+			}
+			continue
+		}
+		if err := os.Rename(from, to); err != nil {
+			return err
+		}
+	}
+	return os.RemoveAll(before)
+}
+
 // Helper is `vigil-agent upgrade-helper`: it swaps the container the plan names for one on the new image, waits for the
 // new one to prove itself, and rolls back when it does not. It ends with one RESULT line; the exit code says how.
 func Helper() int {
@@ -330,56 +368,60 @@ func helper(ctx context.Context, d *dockerx.Client, plan Plan) int {
 		say("Removing " + keepName + ", left by an earlier upgrade")
 		_ = req("DELETE", "/containers/"+dockerx.Esc(stale.ID), map[string]string{"force": "true"}, nil)
 	}
-	say("Stopping " + plan.Name)
-	if err := req("POST", "/containers/"+dockerx.Esc(old.ID)+"/stop", map[string]string{"t": "20"}, nil); err != nil && dockerx.Status(err) != 304 {
-		return finish(false, &no, "The helper stopped: "+err.Error())
-	}
-	if err := req("POST", "/containers/"+dockerx.Esc(old.ID)+"/rename", map[string]string{"name": keepName}, nil); err != nil {
-		return finish(false, &no, "The helper stopped: "+err.Error())
-	}
-	say("Kept the old container, stopped, as " + keepName)
-	if plan.Kind == "core" && plan.DataDir != "" {
-		_ = os.RemoveAll(before)
-		if err := os.MkdirAll(before, 0o700); err != nil {
-			return finish(false, &no, "The helper stopped: "+err.Error())
-		}
-		for _, f := range dbFiles {
-			if exists(filepath.Join(plan.DataDir, f)) {
-				if err := copyFile(filepath.Join(plan.DataDir, f), filepath.Join(before, f)); err != nil {
-					return finish(false, &no, "The helper stopped: "+err.Error())
-				}
-			}
-		}
-		_ = os.Remove(filepath.Join(plan.DataDir, "upgrade", "result.json"))
-		say("Copied the database to " + before)
-	}
 	newID := ""
+	// the copy is whole: before that the database was never touched, and there is nothing to put back
+	copied := false
 	rollback := func(why string) int {
 		say("Rolling back: " + why)
 		if newID != "" {
 			_ = req("POST", "/containers/"+dockerx.Esc(newID)+"/stop", map[string]string{"t": "10"}, nil)
 			if err := req("DELETE", "/containers/"+dockerx.Esc(newID), map[string]string{"force": "true"}, nil); err != nil {
 				say("Could not remove the new container: " + err.Error())
-			}
-		}
-		if plan.Kind == "core" && plan.DataDir != "" && exists(before) {
-			for _, f := range dbFiles {
-				_ = os.Remove(filepath.Join(plan.DataDir, f))
-				if exists(filepath.Join(before, f)) {
-					_ = copyFile(filepath.Join(before, f), filepath.Join(plan.DataDir, f))
+				var left ContainerInspect
+				if d.JSON(ctx, dockerx.Req{Path: "/containers/" + dockerx.Esc(newID) + "/json", Kind: "container"}, &left) == nil && left.State.Running {
+					// it may have the database open: nothing is put back under it, nor a second one started beside it
+					return finish(false, &no, why+". The new container still runs and could not be removed ("+err.Error()+"), so the old one, "+keepName+", was not started")
 				}
 			}
-			_ = os.RemoveAll(before)
-			say("Put the database back as it was before")
 		}
-		if err := req("POST", "/containers/"+dockerx.Esc(old.ID)+"/rename", map[string]string{"name": plan.Name}, nil); err != nil {
-			return finish(false, &no, why+". The old container could not be started again: "+err.Error())
+		if copied {
+			if err := restoreDatabase(plan.DataDir, before); err != nil {
+				say("Could not put the database back: " + err.Error())
+				why += ". The database could not be put back (" + err.Error() + "): its copy is in " + before
+			} else {
+				say("Put the database back as it was before")
+			}
+		}
+		// asked of Docker, not remembered: a rename that was refused never happened, one whose answer was lost did
+		var now ContainerInspect
+		if err := d.JSON(ctx, dockerx.Req{Path: "/containers/" + dockerx.Esc(old.ID) + "/json", Kind: "container"}, &now); err != nil || strings.TrimPrefix(now.Name, "/") != plan.Name {
+			if err := req("POST", "/containers/"+dockerx.Esc(old.ID)+"/rename", map[string]string{"name": plan.Name}, nil); err != nil {
+				// running under the wrong name is better than not running
+				say("Could not give the old container its name back: " + err.Error())
+				why += ". The old container could not be given its name back (" + err.Error() + "): it is " + keepName
+			}
 		}
 		if err := req("POST", "/containers/"+dockerx.Esc(old.ID)+"/start", nil, nil); err != nil && dockerx.Status(err) != 304 {
 			return finish(false, &no, why+". The old container could not be started again: "+err.Error())
 		}
 		say("Started the old container again as " + plan.Name)
 		return finish(false, &yes, why)
+	}
+	say("Stopping " + plan.Name)
+	if err := req("POST", "/containers/"+dockerx.Esc(old.ID)+"/stop", map[string]string{"t": "20"}, nil); err != nil && dockerx.Status(err) != 304 {
+		return rollback("The old container did not stop: " + err.Error())
+	}
+	if err := req("POST", "/containers/"+dockerx.Esc(old.ID)+"/rename", map[string]string{"name": keepName}, nil); err != nil {
+		return rollback("The old container could not be kept aside: " + err.Error())
+	}
+	say("Kept the old container, stopped, as " + keepName)
+	if plan.Kind == "core" && plan.DataDir != "" {
+		if err := keepDatabase(plan.DataDir, before); err != nil {
+			return rollback("The database could not be copied aside: " + err.Error())
+		}
+		copied = true
+		_ = os.Remove(filepath.Join(plan.DataDir, "upgrade", "result.json"))
+		say("Copied the database to " + before)
 	}
 	var made struct {
 		ID string `json:"Id"`

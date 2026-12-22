@@ -25,7 +25,7 @@ Five permissions reach inside a server, and no level implies them:
 
 | Permission | Lets you |
 |---|---|
-| **Terminal** | open a shell on the server, or in a container, app service or sandbox |
+| **Terminal** | open a shell on the server, or in a container, app service or sandbox, and type a command of your own for **Run service** or a sandbox's **Run a command** |
 | **Attach** | use a server or swarm as an app’s deployment target or attach to a container’s main process. Also needed for checks, newer-tag lookups and rollbacks to run as you |
 | **Inspect** | read `docker inspect` of containers, services and sandboxes |
 | **Logs** | read logs |

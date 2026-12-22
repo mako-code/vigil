@@ -244,7 +244,7 @@ function Directory() {
                 mono
                 reveal={pwReveal}
                 what={lower(t('settings.bindPassword'))}
-                className="max-w-[560px]"
+                className="max-w-2xl"
               />
               {/* a saved one can be removed while sign-in is off (by whoever may see secrets, as the eye) */}
               {s.has_bind_password && !s.enabled && !d.draft.enabled && !d.draft.bind_password ? (
@@ -366,8 +366,9 @@ function Directory() {
               placeholder={t('settings.addADirectoryGroup')}
               line={t('settings.emptyAnyoneTheFilterFinds')}
             />
+            {/* the form's last word, inside it: the save bar follows the form */}
+            <p className="px-5 py-3 text-ui text-muted-foreground">{t('settings.everyEveryVigilAsksThe', { every })}</p>
           </FormSection>
-          <p className="text-ui text-muted-foreground">{t('settings.everyEveryVigilAsksThe', { every })}</p>
           <SaveBar
             dirty={d.dirty}
             count={Object.keys(d.changes).length}

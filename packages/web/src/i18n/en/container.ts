@@ -21,7 +21,7 @@ export default {
   'container.backToTheForm': "Back to the form",
   'container.bulkRemove': "{as, select, title {Remove {n, plural, one {# container} other {# containers}}?} other {Remove {n, plural, one {# container} other {# containers}}}}",
   'container.busiestNow': "Highest load",
-  'container.byCpuOfWhatIs': "by CPU, of those shown",
+  'container.byCpuOfWhatIs': "By CPU, of those shown",
   'container.cancel': "Cancel",
   'container.cards': "Cards",
   'container.close': "Close",

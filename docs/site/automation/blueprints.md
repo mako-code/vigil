@@ -453,6 +453,7 @@ With the switch off, the files are still an admin of everything else the bluepri
 
 A blueprint's page has **Overview** (with the number of changes waiting on its tab), **Files**, **Runs** and **Settings**; **Export everything** is under **More**. The header says **Its files have errors** when the files were read and something in them is refused, and **Its files cannot be read** when they could not be read at all.
 
+- **A path that cannot be read deletes nothing**: with **Delete what the files leave out** on, a path that is not there, or folders that hold no blueprint file (an unmounted disk, say), stop every delete. Applying still creates and updates what the other paths declare, and the run ends as failed, naming the path.
 - **Overview** shows what applying the files would change: each resource, secret, group and role to create, update or delete, as a diff, the deploys it would run, and the problems, each at its `file:line:col`. It is worked out again when the repository changes, on **Refresh** (`RefreshBlueprintPlan`), and on a push to its webhook (`/listener/github/blueprint/<name>/refresh`). Beside it: **How it works** (where its files are, what it manages, what happens to resources the files leave out, how it runs), its webhooks and its last runs.
 - **Files** shows the YAML the blueprint reads. A blueprint written in the app has one editor, named `vigil.yaml`; one from git or Core's host shows each of its files.
 - **Export everything**, under **More**, opens everything you can read as YAML in a panel, with **Copy** and **Download** (`vigil.yaml`).
@@ -521,7 +522,7 @@ Send `vigil plan` the files the blueprint reads (the folder of its **Resource pa
 
 `--output github` prints each problem as an annotation GitHub Actions puts on the line it is about (`::error file=vigil/apps/shop.yaml,line=6,col=13::verify_s must be at most 900, not 9000`); `--json` prints it all for a script.
 
-`vigil plan` needs View on the blueprint, so a **View only** [API key](/security/api-keys) will do. `vigil apply` needs Operate on the blueprint and a **Manage** key: a **View and operate** key runs no blueprint.
+`vigil plan` needs View on the blueprint, so a **View only** [API key](/security/api-keys) will do. `vigil apply` needs Operate on the blueprint and a **Manage** key on all resources: a **View and operate** key, or one limited to some resources, runs no blueprint.
 
 ### A plan on every pull request
 

@@ -257,7 +257,7 @@ function secondFactorCode(user_id: string, code: string): boolean {
  * change is refused, and the page offers to sign in again. An API key is no session, so it never passes here; nor
  * does a session alone, however old.
  */
-export function requireRecentSignIn(user: User, session: string | undefined) {
+function requireRecentSignIn(user: User, session: string | undefined) {
   if (signedInJustNow(session, user.id)) return;
   throw new HttpError(403, { code: 'err.authExtra.signInAgainFirst', params: { minutes: FRESH_SIGN_IN_MS / 60_000 } });
 }
@@ -663,6 +663,41 @@ export function firstStepPassed(c: Context, user: User, method: string, o: { pro
   }
   signIn(c, user, { method, ...(o.provider_mfa ? { second_factor: 'provider' } : {}) });
   return o.next || '/';
+}
+
+/**
+ * Proves a password change is its person's: the current password, asked with the wrong ones counted. For the web's
+ * route and the API's call alike.
+ */
+export async function provePasswordChange(
+  user: User,
+  p: { current?: string; code?: string; assertion?: unknown },
+  o: { session?: string },
+): Promise<void> {
+  const row = getUserRow(user.id);
+  const target = { type: 'User', id: user.id, name: user.username };
+  // a first password is a new way in: a session alone never sets one. The code or the key the account has proves it, or a
+  // sign-in of the last minutes for an account with neither
+  if (!row?.password_hash) {
+    try {
+      return await reauth(user, { code: p.code, assertion: p.assertion }, o);
+    } catch (reason) {
+      audit({ action: 'auth.password.changed', outcome: 'denied', actor: user, target, reason });
+      throw reason;
+    }
+  }
+  const key = `pw:${user.id}`;
+  throttle(key);
+  const right = await verifyPassword(p.current ?? '', row.password_hash);
+  // asked again after the check (it ran off Core's thread): tries sent together are not each a guess
+  throttle(key);
+  if (!right) {
+    failed(key);
+    const reason = new HttpError(403, { code: 'err.authRoutes.theCurrentPasswordIsNotRight' });
+    audit({ action: 'auth.password.changed', outcome: 'failure', actor: user, target, reason });
+    throw reason;
+  }
+  passed(key);
 }
 
 /** Whether `reauth` asks this account for anything (a password, a code, or its directory password). */

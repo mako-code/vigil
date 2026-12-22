@@ -50,6 +50,12 @@ Without **Config changes**, anyone with Manage still saves the config at once. T
 
 Start, Stop, Restart and Pull images never wait. They change nothing about what the app is.
 
+On an app whose deploys wait, a change you saved is used by nothing until an approved deploy brings it. Until then:
+
+- **Start**, **Stop**, **Restart** and **Destroy** act on the containers alone. They read none of the app's files, so its stop and start hooks do not run, and the run says so.
+- **Pull images** is refused: the deploy you request pulls the new images.
+- The logs come from the containers, and the resolved compose file is shown without the command wrapper.
+
 ## Weakening a protection
 
 The protection is itself protected. If the person who sets a policy could also take it away alone, they could remove it, deploy, and put it back, and the approvers would never have been asked.
@@ -156,7 +162,7 @@ The page follows the request as it changes: when someone else decides it, or its
 
 What you see depends on who you are:
 
-- **Whoever asked** sees **Withdraw**, never **Approve** or **Reject**, and a line that says why: "You asked for this yourself. It is decided by release-managers." **Withdraw** asks first; **Keep it waiting** leaves the request as it is. An admin may withdraw anyone's request.
+- **Whoever asked** sees **Withdraw**, never **Approve** or **Reject**, and a line that says why: "You asked for this yourself. It is decided by release-managers." **Withdraw** asks first; **Keep it waiting** leaves the request as it is. On a phone, when **Approve** and **Reject** are shown too, **Withdraw** is in the **⋮** menu beside them. An admin may withdraw anyone's request.
 - **An approver** sees **Reject** and **Approve**. When you already decided it, or the config changed since it was asked for, **Approve** stays but cannot be pressed, and says why when you point at it or reach it with the keyboard.
 - **Anyone else who may read it** sees the request and a line saying who decides it.
 
@@ -228,7 +234,7 @@ Protection is on the app and its calls. Know its edges:
 - **Another app with the same compose project.** It cannot exist: Vigil refuses to save an app whose compose project another app on that server already uses, so nobody deploys over a protected app under another name.
 - **The server itself.** Whoever holds Operate on the server can still stop or remove a container there, and whoever holds Terminal can open a shell. Give those permissions as carefully as the approver role.
 - **Who pushed.** Vigil does not know who pushed to a repository. A push's request is traced to whoever saved the app (and the workflow or blueprint it ran through), not to the person at the keyboard. If your approvers can also push, protect the branch at your git host.
-- **Admins.** An admin sets policies, and [cannot weaken or remove one alone](#weakening-a-protection). An admin can still make accounts, put people into an approver group and give Manage on an app, and each of those can add an approver. All three are in the [audit log](/security/audit-log); keep the number of admins small.
+- **Admins.** An admin sets policies (for a secret environment, so does someone whose role [manages secret environments](/security/users#capabilities)), and [cannot weaken or remove one alone](#weakening-a-protection). An admin can still make accounts, put people into an approver group and give Manage on an app, and each of those can add an approver. All three are in the [audit log](/security/audit-log); keep the number of admins small.
 - **An app that is deleted and made again.** Without **Destroy and delete** ticked, whoever may delete the app can delete it and make an unprotected one of the same name. Tick it where that matters.
 
 

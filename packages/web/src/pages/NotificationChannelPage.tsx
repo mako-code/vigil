@@ -4,7 +4,7 @@
  * carries itself through the send and lands on done or the endpoint's own error. Its Overview: where it sends (the kind
  * and the address, never a secret) and its last sends, beside what it takes and when it holds alerts. Then a tab each
  * to change them: Endpoint, Filters, Maintenance; Deliveries (their figures and every one) and Runs. One save bar
- * holds every tab's changes.
+ * holds every tab's changes: under the form on the three tabs that change them, elsewhere only while a change waits.
  */
 import type { MaintenanceWindow } from '@vigil/shared';
 import { SendIcon } from '@/etro/ui/icons';
@@ -28,6 +28,7 @@ import { FiltersTab } from './channel/filters';
 import { DeliveriesTab } from './channel/deliveries';
 import { channelIcon } from './channel/kinds';
 import { t } from '../i18n';
+import { NotHere } from './NotFound';
 
 const TABS = ['overview', 'endpoint', 'filters', 'maintenance', 'deliveries', 'runs'] as const;
 
@@ -64,7 +65,10 @@ export function NotificationChannelPage({ id }: { id: string }) {
     { id: 'runs', label: t('alerter.runs'), count: history.runs.length || undefined },
   ];
   const save = () => r.save(d.changes);
+  // the save bar follows the forms it saves; on another tab it shows only while a change waits (it floats then)
+  const formTab = tab === 'endpoint' || tab === 'filters' || tab === 'maintenance';
 
+  if (r.gone) return <NotHere of={r} />;
   return (
     <Page kind="resource">
       {/* the morph target: drawn at once from the list item, never replaced when the full record arrives */}
@@ -132,29 +136,31 @@ export function NotificationChannelPage({ id }: { id: string }) {
       />
       {a ? (
         <TabBody tab={tab}>
-          {tab === 'overview' ? (
-            <OverviewTab c={c} deliveries={list} onTab={pick} inMaintenance={inMaintenance} />
-          ) : tab === 'endpoint' ? (
-            <EndpointTab d={d} id={a.id} savedType={a.config?.endpoint?.type} />
-          ) : tab === 'filters' ? (
-            <FiltersTab d={d} />
-          ) : tab === 'maintenance' ? (
-            <FormSection title={t('alerter.maintenanceWindows')} description={t('alerter.whileAWindowIsOpen')}>
-              <div className="px-5 py-3">
-                <MaintenanceEditor
-                  value={c.maintenance_windows ?? []}
-                  onChange={(ws) => d.set('maintenance_windows', ws)}
-                  what={t('parts.thisNotificationChannelSubject')}
-                />
-              </div>
-            </FormSection>
-          ) : tab === 'deliveries' ? (
-            <DeliveriesTab list={list} loading={deliveries.loading} />
-          ) : (
-            <RunBrowser history={history} title={t('alerter.theRunsOfName', { name: a.name })} empty={t('alerter.nothingHasRunOnThis')} />
-          )}
-          <div className="mt-5">
-            <SaveBar dirty={d.dirty} count={Object.keys(d.changes).length} onReset={d.reset} conflict={d.conflictBar} onSave={save} />
+          <div className="grid min-w-0 gap-5">
+            {tab === 'overview' ? (
+              <OverviewTab c={c} deliveries={list} onTab={pick} inMaintenance={inMaintenance} />
+            ) : tab === 'endpoint' ? (
+              <EndpointTab d={d} id={a.id} savedType={a.config?.endpoint?.type} />
+            ) : tab === 'filters' ? (
+              <FiltersTab d={d} />
+            ) : tab === 'maintenance' ? (
+              <FormSection title={t('alerter.maintenanceWindows')} description={t('alerter.whileAWindowIsOpen')}>
+                <div className="px-5 py-3">
+                  <MaintenanceEditor
+                    value={c.maintenance_windows ?? []}
+                    onChange={(ws) => d.set('maintenance_windows', ws)}
+                    what={t('parts.thisNotificationChannelSubject')}
+                  />
+                </div>
+              </FormSection>
+            ) : tab === 'deliveries' ? (
+              <DeliveriesTab list={list} loading={deliveries.loading} />
+            ) : (
+              <RunBrowser history={history} title={t('alerter.theRunsOfName', { name: a.name })} empty={t('alerter.nothingHasRunOnThis')} />
+            )}
+            {formTab || d.dirty ? (
+              <SaveBar dirty={d.dirty} count={Object.keys(d.changes).length} onReset={d.reset} conflict={d.conflictBar} onSave={save} />
+            ) : null}
           </div>
         </TabBody>
       ) : null}

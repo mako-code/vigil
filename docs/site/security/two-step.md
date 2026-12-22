@@ -139,7 +139,7 @@ While [password sign-in is off](./sso#password-sign-in), a passkey still works a
 
 ## Wrong codes
 
-A second step allows five tries per sign-in, and wrong codes also count per account: after eight, the account waits, twice as long each time. The count is kept in the database, so a restart forgets none, and an admin's **Unlock** clears it.
+A second step allows five tries per sign-in, and wrong codes also count per account: after eight (or the [lockout](./policies#lockout)'s count, when you set it higher), the account waits, twice as long each time. The count is kept in the database, so a restart forgets none, and an admin's **Unlock** clears it.
 
 ## Related
 

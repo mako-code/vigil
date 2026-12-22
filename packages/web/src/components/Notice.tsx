@@ -5,7 +5,6 @@
 import type { ReactNode } from 'react';
 import { Alert, AlertAction, AlertDescription } from '@/etro/ui/alert';
 import type { Icon } from '../lib/icons';
-import { cn } from '@/etro/lib/utils';
 import { t } from '../i18n';
 
 const VARIANT = { info: 'info', warn: 'warning', fail: 'destructive' } as const;
@@ -29,9 +28,12 @@ export function Notice({
       variant={VARIANT[tone]}
       icon={Glyph ? <Glyph aria-hidden="true" /> : undefined}
       statusLabel={tone === 'fail' ? t('apppage.statusError') : tone === 'warn' ? t('apppage.statusWarning') : t('apppage.statusInfo')}
-      className={cn('items-center', className)}
+      // Etro's alert: the icon on the first line of the words, however many lines they run to
+      className={className}
     >
-      <AlertDescription className="text-foreground">{children}</AlertDescription>
+      <AlertDescription className="text-foreground">
+        <div className="min-w-0 [&>*+*]:mt-1">{children}</div>
+      </AlertDescription>
       {action ? <AlertAction className="mt-1">{action}</AlertAction> : null}
     </Alert>
   );
