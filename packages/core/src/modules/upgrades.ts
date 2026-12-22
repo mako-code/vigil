@@ -454,14 +454,11 @@ export async function finishCoreUpgrade() {
     );
 }
 
-/** the commands that upgrade a Core run from a checkout (Settings › Core shows them) */
-const HAND_CORE_COMMANDS = ['git pull', 'npm ci', 'npm run build -w web', 'npm run docs:build'];
+/** the commands that upgrade a Core run from a checkout (Settings › Core shows them; Upgrading Vigil lists the same) */
+export const HAND_CORE_COMMANDS = ['git pull', 'npm ci', 'npm run agent:go', 'npm run build -w web', 'npm run docs:build'];
 const HAND_CORE = [
   'Core runs from a checkout here, not in a container from the vigil-core image, so it is upgraded by hand:',
-  '  git pull',
-  '  npm ci',
-  '  npm run build -w web',
-  '  npm run docs:build',
+  ...HAND_CORE_COMMANDS.map((c) => `  ${c}`),
   'then restart Core. Back up first (Settings › Backups), and read the Upgrade guide for the versions in between.',
 ].join('\n');
 
@@ -474,10 +471,12 @@ function coreTargetRefusal(from: string, to: string): string | undefined {
 }
 
 /**
- * Core run by `docker compose`: its file still names the old image after an upgrade from the app, so the next
- * `docker compose up` would bring the old version back. What to change, before an upgrade (`to` given) and after one
+ * Core run by `docker compose`: its file still names the old image after an upgrade from the app. A plain
+ * `docker compose up` leaves the container alone (it carries compose's labels, so compose sees no change), but whenever
+ * compose makes it again (`AGAIN`) the old version comes back. What to change, before an upgrade (`to` given) and after one
  * (the container the helper made carries the version it replaced).
  */
+const AGAIN = 'the next time compose makes the container again (after a change to the file, a down and up, or with --force-recreate)';
 export function composeAdvice(how: UpgradeHow, version: string, to?: string) {
   if (how.kind !== 'container' || !how.compose) return undefined;
   const c = how.compose;
@@ -496,7 +495,7 @@ export function composeAdvice(how: UpgradeHow, version: string, to?: string) {
     const line = `image: ${name}:${to}`;
     out.before = {
       line,
-      text: `Core runs from ${where}; after the upgrade, change its image line to ${name}@<digest> (Settings › Core shows it then) or the new tag (the line below), or the next docker compose up brings back ${version}.`,
+      text: `Core runs from ${where}; after the upgrade, change its image line to ${name}@<digest> (Settings › Core shows it then) or the new tag (the line below), or ${version} comes back ${AGAIN}.`,
     };
   }
   const from = how.upgraded_from;
@@ -507,7 +506,7 @@ export function composeAdvice(how: UpgradeHow, version: string, to?: string) {
       line,
       tag_line,
       from,
-      text: `Core runs from ${where}, and was upgraded from ${from} to ${version} here; change its image line to the one below (or the new tag, ${tag_line}), or the next docker compose up brings back ${from}.`,
+      text: `Core runs from ${where}, and was upgraded from ${from} to ${version} here; change its image line to the one below (or the new tag, ${tag_line}), or ${from} comes back ${AGAIN}.`,
     };
   }
   return out;
