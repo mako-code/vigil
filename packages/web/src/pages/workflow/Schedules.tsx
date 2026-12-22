@@ -20,7 +20,7 @@ import { read, write, errorText } from '../../lib/api';
 import { onLive } from '../../lib/live';
 import { A, go, setQuery, useQuery } from '../../lib/router';
 import { ago, dateTime, tick } from '../../lib/format';
-import { mayCreate, store, type UpdateItem } from '../../lib/store';
+import { mayCreate, store, useListLevel, type UpdateItem } from '../../lib/store';
 import { useValue } from '../../lib/signal';
 import { useRead } from '../../lib/reads';
 import { kindName } from '../../lib/kinds';
@@ -66,6 +66,7 @@ export function SchedulesTab() {
   // each schedule's last run, for its outcome: the runs this page already knows (live), then Core's older ones
   const older = useRead(() => read('ListActivity', { operations: ['RunWorkflow'], limit: 200 }), [], { fallback: [] });
   const updates = useValue(store.updates);
+  const level = useListLevel();
   const qp = useQuery();
   const q = qp.get('q') ?? '';
   const sort = (qp.get('sort') as Sort) || 'next';
@@ -121,10 +122,10 @@ export function SchedulesTab() {
       const w = await read('GetWorkflow', {
         workflow: s.target.id,
       });
-      const schedules = w.config.schedules.map((x, i) => (i === s.index ? { ...x, enabled: v } : x));
       // the row says which of its schedules by its place: one that is another by now is not touched
       const now = w.config.schedules[s.index];
       if (now?.schedule.trim() !== s.schedule.trim() || now.format !== s.format) throw new Error(t('schedules.changedMeanwhile'));
+      const schedules = w.config.schedules.map((x, i) => (i === s.index ? { ...x, enabled: v } : x));
       await write('UpdateWorkflow', {
         workflow: s.target.id,
         config: { schedules, ...(v && !w.config.schedules_enabled ? { schedules_enabled: true } : {}) },
@@ -296,12 +297,16 @@ export function SchedulesTab() {
                           )}
                         </TableCell>
                         <TableCell className={cn('py-2.5 text-right', LAST)}>
-                          <Switch
-                            checked={s.enabled}
-                            onCheckedChange={(v) => void toggle(s, v)}
-                            aria-label={t('schedules.nameRunsOnItsSchedule', { name: s.name })}
-                            disabled={!!s.schedule_error}
-                          />
+                          {level('Workflow', s.target.id) === 'Manage' ? (
+                            <Switch
+                              checked={s.enabled}
+                              onCheckedChange={(v) => void toggle(s, v)}
+                              aria-label={t('schedules.nameRunsOnItsSchedule', { name: s.name })}
+                              disabled={!!s.schedule_error}
+                            />
+                          ) : (
+                            <span className="text-muted-foreground">{s.enabled ? t('schedules.on') : t('schedules.paused')}</span>
+                          )}
                         </TableCell>
                       </TableRow>
                     );
