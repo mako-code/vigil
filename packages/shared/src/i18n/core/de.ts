@@ -232,6 +232,7 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'err.approvals.notOverMcp': "Über Freigaben und ihre Regeln entscheidet ein Mensch in Vigil oder in der CLI, nie über MCP",
   'err.approvals.notWaiting': "Diese Anfrage {status, select, approved {wurde schon freigegeben} rejected {wurde abgelehnt} withdrawn {wurde zurückgezogen} expired {ist abgelaufen} stale {betrifft eine Config, die sich seitdem geändert hat,} other {ist geschlossen}} und wartet nicht mehr",
   'err.approvals.notYours': "Nur wer die Anfrage gestellt hat oder ein Admin kann sie zurückziehen",
+  'err.approvals.onlyApproverGroup': "{name} ist die einzige Gruppe, die für {kind, select, app {die App {target}} other {die Secret-Umgebung {target}}} freigibt. Wähle in der Freigabe-Regel zuerst eine andere Gruppe, dann kannst du die Gruppe löschen.",
   'err.approvals.protectionWaits': "Das Lockern des Schutzes von {name} wartet auf Freigabe: Jemand anderes entscheidet das nach der aktuellen Regel (Anfrage {id})",
   'err.approvals.requesterGone': "Die anfragende Person darf das nicht mehr tun",
   'err.approvals.requiredRange': "Die Zahl der nötigen Freigaben muss zwischen 1 und {max} liegen",

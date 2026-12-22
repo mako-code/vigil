@@ -29,6 +29,7 @@ import {
   policyChanges,
   policyLimits,
   policyLocked,
+  policyShown,
   policyOf,
   securityPolicy,
   selfLockout,
@@ -188,7 +189,7 @@ export function registerPolicy() {
     (_p, ctx): SecurityPolicyView => {
       requireAdmin(ctx.user);
       return {
-        policy: securityPolicy(),
+        policy: policyShown(),
         locked: policyLocked(),
         limits: policyLimits(),
         your_address: ctx.ip ? normalIp(ctx.ip) : '',

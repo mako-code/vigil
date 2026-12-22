@@ -194,6 +194,21 @@ export function policyFor(t: { type: string; id: string }): ApprovalPolicy | und
   const r = core.db.get<PolicyRow>('SELECT * FROM approval_policies WHERE target_type = ? AND target_id = ?', t.type, t.id);
   return r ? rowToPolicy(r) : undefined;
 }
+/**
+ * Refuses to delete a group that is the only one left to approve something: nobody could approve there any more, nor
+ * replace the policy, since that needs its approval too.
+ */
+export function refuseWhileOnlyApprovers(g: { id: string; name: string }) {
+  const only = listPolicies().find((p) => {
+    const there = p.approver_groups.filter((x) => groupRow(x.id));
+    return there.length === 1 && there[0].id === g.id;
+  });
+  if (only)
+    throw new HttpError(409, {
+      code: 'err.approvals.onlyApproverGroup',
+      params: { name: g.name, target: only.target_name, kind: only.target.type === 'App' ? 'app' : 'environment' },
+    });
+}
 export const listPolicies = (): ApprovalPolicy[] =>
   core.db.all<PolicyRow>('SELECT * FROM approval_policies ORDER BY target_type, updated_at').map(rowToPolicy);
 

@@ -232,6 +232,7 @@ export const CORE_EN = {
   'err.approvals.notOverMcp': "Approvals are decided, and their policies set, by a person in Vigil or its CLI: never through MCP",
   'err.approvals.notWaiting': "This request no longer waits: it {status, select, approved {was approved} rejected {was rejected} withdrawn {was withdrawn} expired {expired} stale {is about a config that changed since} other {is closed}}",
   'err.approvals.notYours': "Only whoever asked for a request, or an admin, can withdraw it",
+  'err.approvals.onlyApproverGroup': "{name} is the only group that approves for {kind, select, app {the app {target}} other {the secret environment {target}}}. Choose another group in its approval policy first, then delete it.",
   'err.approvals.protectionWaits': "Weakening the protection of {name} waits for approval: someone else decides it under the policy as it is now (request {id})",
   'err.approvals.requesterGone': "Whoever asked for this can no longer do it",
   'err.approvals.requiredRange': "Between 1 and {max} approvals can be required",

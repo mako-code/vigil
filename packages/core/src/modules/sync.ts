@@ -55,6 +55,7 @@ import { bus } from '../bus.ts';
 import { core } from '../core.ts';
 import { json, newId } from '../db.ts';
 import { can, canSecret, isAdmin, require_, requireAdmin } from '../permissions.ts';
+import { refuseWhileOnlyApprovers } from '../approvals.ts';
 import { refuseWhilePolicyNames } from '../policy.ts';
 import {
   allResources,
@@ -1741,6 +1742,7 @@ async function applyPlan(sync: Resource<'Blueprint'>, plan: Plan, ctx: ExecuteCo
       try {
         if (o.kind === 'Delete') {
           refuseWhilePolicyNames({ id: String(o.id), name: o.name });
+          refuseWhileOnlyApprovers({ id: String(o.id), name: o.name });
           core.db.tx(() => {
             core.db.run('DELETE FROM user_groups WHERE id = ?', o.id);
             core.db.run("DELETE FROM permissions WHERE user_type = 'UserGroup' AND user_id = ?", o.id);

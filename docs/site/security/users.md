@@ -157,7 +157,7 @@ A group grants the same access to everyone in it. **Settings › Groups and role
 
 A person's access is the highest of their own and every group's they are in.
 
-A group the [security policy](./policies#two-step-sign-in) requires two-step sign-in for cannot be deleted: choose other groups there first. A blueprint that would delete it leaves it and says why.
+A group the [security policy](./policies#two-step-sign-in) requires two-step sign-in for cannot be deleted: choose other groups there first. Nor can the only group that [approves](./approvals) for an app or a secret environment: without it nobody could approve there, or change the policy. Choose another group in that policy first. A blueprint that would delete such a group leaves it and says why.
 
 ```yaml
 kind: UserGroup
