@@ -107,7 +107,7 @@ func TestACancelDuringTheStopStillStartsTheContainer(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	time.AfterFunc(100*time.Millisecond, cancel)
 	L := NewSteps(func(any) {})
-	stopped, err := v.stopAll(ctx, L, []user{{"a", "a", true}, {"b", "b", true}})
+	stopped, err := v.stopAll(ctx, L, []user{{ID: "a", Name: "a", Running: true}, {ID: "b", Name: "b", Running: true}})
 	if err == nil || len(stopped) != 1 {
 		t.Fatalf("%v %v", stopped, err)
 	}
@@ -125,7 +125,7 @@ func TestNothingIsStoppedThatCannotBeNoted(t *testing.T) {
 	e := &engine{boxes: map[string]*box{"a": {running: true}}}
 	v := on(t, e)
 	v.stopped.path = filepath.Join(os.DevNull, StoppedFile)
-	if _, err := v.stopAll(context.Background(), NewSteps(func(any) {}), []user{{"a", "app", true}}); err == nil || !strings.Contains(err.Error(), "app was not stopped") {
+	if _, err := v.stopAll(context.Background(), NewSteps(func(any) {}), []user{{ID: "a", Name: "app", Running: true}}); err == nil || !strings.Contains(err.Error(), "app was not stopped") {
 		t.Errorf("%v", err)
 	}
 	if !e.runs("a") {
@@ -142,7 +142,7 @@ func TestStartLeft(t *testing.T) {
 	}}
 	v := on(t, e)
 	for _, id := range []string{"stopped", "by-hand", "put-down", "stopping", "removed"} {
-		if err := v.stopped.change(id, &stoppedContainer{id, id, "first"}); err != nil {
+		if err := v.stopped.change(id, &stoppedContainer{ID: id, Name: id, StartedAt: "first"}); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -170,5 +170,15 @@ func TestStartLeft(t *testing.T) {
 	}
 	if strings.Count(log.String(), "again") != 2 || strings.Contains(log.String(), "removed") {
 		t.Errorf("log:\n%s", log.String())
+	}
+}
+
+// Stopping what uses a volume never stops the container Vigil runs in: that would end the backup with everything else.
+func TestVigilsOwnContainerIsNotStopped(t *testing.T) {
+	e := &engine{boxes: map[string]*box{"a": {running: true}}}
+	v := on(t, e)
+	stopped, err := v.stopAll(context.Background(), NewSteps(func(any) {}), []user{{ID: "a", Name: "a", Running: true}, {ID: "v", Name: "vigil", Running: true, self: true}})
+	if err == nil || !strings.Contains(err.Error(), "vigil is Vigil's own container") || len(stopped) != 0 || !e.runs("a") {
+		t.Fatalf("%v %v", stopped, err)
 	}
 }

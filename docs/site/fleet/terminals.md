@@ -17,7 +17,7 @@ A shell in a tab is fresh: it ends when you leave. **New terminal** on **Termina
 
 Each terminal has a name, so you can keep several on one target ("migrations", "logs"). **Terminals** lists every one you can reach, alive or not, with what it is attached to, when it was opened and how much it has kept; a search finds one when there are several. Under the list, **A shell in a container** offers a fresh shell in each running container.
 
-A terminal's page is one line over the terminal: its name and what it is attached to, how the connection stands, the shell (choosing another makes the session again with it), **Copy what you select**, find (**⌘F**), **Reconnect** and **Close session**. The terminal takes the rest of the window. A session that has closed offers **Open it again**.
+A terminal's page is one line over the terminal: its name and what it is attached to, how the connection stands, the shell (choosing another makes the session again with it), **Copy what you select**, find (**⌘F**), **Reconnect** and **Close session**. The terminal takes the rest of the window. A session whose shell has ended (you typed `exit`, or its server's agent started again) or that was closed offers **Open it again**: a new shell under the same name.
 
 ## From your terminal
 

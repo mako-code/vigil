@@ -82,7 +82,7 @@ func paxRec(kv ...string) string {
 }
 
 func check(b []byte) (*Check, error) {
-	c := NewCheck(true, nil)
+	c := NewCheck(nil)
 	// in odd pieces, as a stream brings them
 	for at := 0; at < len(b); at += 333 {
 		if _, err := c.Write(b[at:min(at+333, len(b))]); err != nil {
@@ -109,11 +109,42 @@ func TestPassesAGoodArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Entries != 9 || c.Bytes != 7 {
-		t.Fatalf("%d entries, %d bytes", c.Entries, c.Bytes)
+	if c.Entries != 9 || c.Bytes != 7 || c.Refusals != 0 {
+		t.Fatalf("%d entries, %d bytes, %v", c.Entries, c.Bytes, c.Problems)
 	}
 }
 
+// restored is what a full restore gives tar of a hostile archive: read back, and checked to hold nothing that could be
+// written outside the volume, whatever order tar takes it in.
+func restored(t *testing.T, entries []e) ([]got, []string) {
+	t.Helper()
+	var out bytes.Buffer
+	p := NewRestore(&out)
+	if _, err := p.Write(archive(entries, true)); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	list := readAll(t, out.Bytes())
+	links := map[string]bool{}
+	for _, x := range list {
+		if x.path != "" && (strings.HasPrefix(x.path, "/") || strings.Contains("/"+x.path+"/", "/../")) {
+			t.Errorf("written outside: %+v", x)
+		}
+		for at := x.path; at != ""; at = at[:max(0, strings.LastIndexByte(at, '/'))] {
+			if links[at] {
+				t.Errorf("written through the link %s: %+v", at, x)
+			}
+		}
+		if x.typ == "symlink" {
+			links[x.path] = true
+		}
+	}
+	return list, p.LeftOut
+}
+
+// Every hostile entry is left out by itself, named with why; what is beside it is restored.
 func TestRefusals(t *testing.T) {
 	cases := []struct {
 		what    string
@@ -123,25 +154,34 @@ func TestRefusals(t *testing.T) {
 		{"an absolute path", []e{{name: "/etc/cron.d/x", data: "x"}}, "absolute path"},
 		{"a ../ path", []e{{name: "../../etc/passwd", data: "x"}}, `".."`},
 		{"a ../ inside a path", []e{{name: "a/../../x", data: "x"}}, `".."`},
-		{"a link to an absolute path", []e{{name: "l", typ: '2', link: "/etc"}}, "outside the volume"},
-		{"a link that climbs out", []e{{name: "sub/l", typ: '2', link: "../../etc"}}, "outside the volume"},
-		{"a file through a link", []e{{name: "l", typ: '2', link: "sub"}, {name: "l/x", data: "x"}}, "through a link"},
+		{"a file through a link", []e{{name: "l", typ: '2', link: "/etc"}, {name: "l/x", data: "x"}}, "through a link"},
+		{"a link where files are", []e{{name: "l/x", data: "x"}, {name: "l", typ: '2', link: "/etc"}}, "something else of that name"},
 		{"a link replaced by a file", []e{{name: "l", typ: '2', link: "sub"}, {name: "l", data: "x"}}, "through a link"},
+		{"a file where a folder is", []e{{name: "d/", typ: '5'}, {name: "d", data: "x"}}, "something else of that name"},
+		{"a file in a file", []e{{name: "f", data: "x"}, {name: "f/x", data: "x"}}, "as a file"},
 		{"a hard link out", []e{{name: "h", typ: '1', link: "../etc/shadow"}}, "outside the volume"},
+		{"a hard link to an absolute path", []e{{name: "h", typ: '1', link: "/etc/shadow"}}, "outside the volume"},
 		{"a hard link to nothing", []e{{name: "h", typ: '1', link: "not-here"}}, "not a file in the archive"},
+		{"a hard link through a link", []e{{name: "l", typ: '2', link: "/etc"}, {name: "h", typ: '1', link: "l/shadow"}}, "not a file in the archive"},
 		{"a device", []e{{name: "dev", typ: '3'}}, "device"},
 		{"a pax path that leaves", []e{{name: "PaxHeader", typ: 'x', data: paxRec("path", "../escape")}, {name: "innocent", data: "x"}}, `".."`},
 		{"a GNU long name that leaves", []e{{name: "././@LongLink", typ: 'L', data: "/abs/name\x00"}, {name: "innocent", data: "x"}}, "absolute"},
 		{"a header name that leaves under a pax name that stays", []e{{name: "PaxHeader", typ: 'x', data: paxRec("path", "fine.txt")}, {name: "../evil", data: "x"}}, `".."`},
-		{"a header link that leaves under a pax link that stays", []e{{name: "PaxHeader", typ: 'x', data: paxRec("linkpath", "fine")}, {name: "l", typ: '2', link: "/etc"}}, "outside the volume"},
-		{"a global header", []e{{name: "g", typ: 'g', data: paxRec("comment", "x")}}, "global header"},
 		{"a kind it does not know", []e{{name: "odd", typ: 'Z'}}, `("Z")`},
 	}
 	for _, c := range cases {
-		_, err := check(archive(c.entries, true))
-		if err == nil || !strings.Contains(err.Error(), c.why) || !isRefused(err) {
-			t.Errorf("%s: %v", c.what, err)
+		entries := append(append([]e{{name: "before", data: "1"}}, c.entries...), e{name: "after", data: "2"})
+		k, err := check(archive(entries, true))
+		if err != nil || k.Refusals != 1 || !strings.Contains(k.Problems[0], c.why) {
+			t.Errorf("%s: %v %v", c.what, err, k.Problems)
 		}
+		list, left := restored(t, entries)
+		if len(left) != 1 || !strings.Contains(left[0], c.why) || list[0].path != "before" {
+			t.Errorf("%s: restored %+v, left out %v", c.what, list, left)
+		}
+	}
+	if _, err := check(archive([]e{{name: "g", typ: 'g', data: paxRec("comment", "x")}}, true)); err == nil || !strings.Contains(err.Error(), "global header") || !isRefused(err) {
+		t.Errorf("a global header: %v", err)
 	}
 	bad := archive([]e{{name: "a", data: "x"}}, true)
 	bad[0]++
@@ -172,21 +212,41 @@ func TestPaxSizeMustAgree(t *testing.T) {
 	}
 }
 
-// a link through another link is refused, in either order.
-func TestLinkThroughLink(t *testing.T) {
-	if climbs, _ := LinkWalk("l2", "l1/.."); climbs {
-		t.Fatal("by its words l1/.. stays at the top")
+// A link is restored as the link it was, wherever it points: written after everything else, nothing goes through it.
+func TestLinksAreRestoredLast(t *testing.T) {
+	list, left := restored(t, []e{
+		{name: "web", typ: '2', link: "current/public"}, {name: "log", typ: '2', link: "/var/log/app.log"}, {name: "up", typ: '2', link: "../../x"},
+		{name: "current", typ: '2', link: "releases/1"}, {name: "same", typ: '1', link: "log"},
+		{name: "releases/", typ: '5'}, {name: "releases/1/", typ: '5', mode: 0o555}, {name: "releases/1/i.html", data: "page"},
+	})
+	var s []string
+	for _, x := range list {
+		s = append(s, x.path+">"+x.link)
 	}
-	l1, l2 := e{name: "l1", typ: '2', link: "."}, e{name: "l2", typ: '2', link: "l1/.."}
-	if _, err := check(archive([]e{l1, l2}, true)); err == nil || !strings.Contains(err.Error(), "l2: a link to l1/.., which goes through the link l1") {
-		t.Errorf("l1 then l2: %v", err)
+	if want := "releases> releases/1> releases/1/i.html> web>current/public log>/var/log/app.log up>../../x current>releases/1 same>/var/log/app.log releases/1> releases>"; strings.Join(s, " ") != want || len(left) != 0 {
+		t.Fatalf("%s\nleft out %v", strings.Join(s, " "), left)
 	}
-	if _, err := check(archive([]e{l2, l1}, true)); err == nil || !strings.Contains(err.Error(), "l1: a link at a name an earlier link’s target goes through") {
-		t.Errorf("l2 then l1: %v", err)
+	for target, leaves := range map[string]bool{"/etc": true, "../../etc": true, "../x": false, "../../x/../y": true, "a/../../..": true, ".": false} {
+		if LeavesVolume("sub/l", target) != leaves {
+			t.Errorf("sub/l -> %s", target)
+		}
 	}
-	fine := archive([]e{{name: "d/", typ: '5', mode: 0o755}, {name: "d/e/", typ: '5', mode: 0o755}, {name: "d/e/up", typ: '2', link: "../f"}, {name: "top", typ: '2', link: "d/e"}}, true)
-	if c, err := check(fine); err != nil || c.Entries != 4 {
-		t.Fatalf("%v", err)
+}
+
+// tar writes the start of a long name into the header too: wherever it is cut (at a slash, after a "..", inside a
+// character), the entry is the one the long name says.
+func TestALongNameIsNotJudgedByItsStart(t *testing.T) {
+	for _, name := range []string{
+		strings.Repeat("d", 97) + "/sub/x", strings.Repeat("d", 98) + "/sub/x", strings.Repeat("d", 99) + "/sub/x",
+		strings.Repeat("d", 95) + "/..data", strings.Repeat("d", 96) + "/..data", strings.Repeat("d", 98) + "ü/x", strings.Repeat("d", 120) + "/\xfc.txt",
+	} {
+		for _, n := range []int{99, 100} {
+			entries := []e{{name: "././@LongLink", typ: 'L', data: name + "\x00"}, {name: name[:n], data: "hi"}}
+			list, left := restored(t, entries)
+			if len(left) != 0 || len(list) != 1 || list[0].path != name || list[0].data != "hi" {
+				t.Errorf("%q cut at %d: %+v, left out %v", name, n, list, left)
+			}
+		}
 	}
 }
 
@@ -198,7 +258,7 @@ func TestFileNamedLikeAFolder(t *testing.T) {
 		tar := append(header(e{name: "a/", typ: typ, size: int64(len(hidden))}), hidden...)
 		tar = append(tar, make([]byte, 1024)...)
 		seen := []string{}
-		c := NewCheck(true, func(x Entry) { seen = append(seen, x.Type+":"+x.Path) })
+		c := NewCheck(func(x PickEntry, _ string) { seen = append(seen, x.Type+":"+x.Path) })
 		_, err := c.Write(tar)
 		if err == nil {
 			err = c.Close()
@@ -210,20 +270,9 @@ func TestFileNamedLikeAFolder(t *testing.T) {
 	fine := append(header(e{name: "a/", typ: '5'}), header(e{name: "a/b", data: "hey"})...)
 	fine = append(append(fine, pad([]byte("hey"))...), make([]byte, 1024)...)
 	seen := []string{}
-	c := NewCheck(true, func(x Entry) { seen = append(seen, x.Type+":"+x.Path) })
+	c := NewCheck(func(x PickEntry, _ string) { seen = append(seen, x.Type+":"+x.Path) })
 	if _, err := c.Write(fine); err != nil || c.Close() != nil || strings.Join(seen, ",") != "dir:a,file:a/b" {
 		t.Fatalf("%v %v", err, seen)
-	}
-}
-
-// A backup's check (not strict) keeps the refusals and passes the bytes on.
-func TestLenientKeepsProblems(t *testing.T) {
-	c := NewCheck(false, nil)
-	if _, err := c.Write(archive([]e{{name: "dev", typ: '3'}, {name: "l", typ: '2', link: "/x"}, {name: "ok", data: "1"}}, true)); err != nil {
-		t.Fatal(err)
-	}
-	if err := c.Close(); err != nil || c.Refusals != 2 || len(c.Problems) != 2 {
-		t.Fatalf("%v %d %v", err, c.Refusals, c.Problems)
 	}
 }
 
@@ -277,9 +326,9 @@ func pick(t *testing.T, picks []string, into string) ([]got, *Pick) {
 	if err := p.Close(); err != nil {
 		t.Fatal(err)
 	}
-	// what Pick writes passes the strict check
-	if _, err := check(out.Bytes()); err != nil {
-		t.Fatalf("the picked archive does not pass: %v", err)
+	// what Pick writes passes the check
+	if c, err := check(out.Bytes()); err != nil || c.Refusals != 0 {
+		t.Fatalf("the picked archive does not pass: %v %v", err, c.Problems)
 	}
 	return readAll(t, out.Bytes()), p
 }
@@ -290,11 +339,11 @@ func TestPick(t *testing.T) {
 	for _, x := range at {
 		names = append(names, x.path+":"+x.typ)
 	}
-	if strings.Join(names, ",") != "app:dir,app/a.env:file,app/cur:symlink,app/hard:hardlink" || at[1].data != "A=1\n" || at[1].mode != 0o640 {
+	if strings.Join(names, ",") != "app:dir,app/a.env:file,app/hard:hardlink,app/cur:symlink" || at[1].data != "A=1\n" || at[1].mode != 0o640 {
 		t.Fatalf("%v %+v", names, at)
 	}
 	under, p := pick(t, []string{"app", long}, "restored/x")
-	if len(under) != 5 || under[0].path != "restored/x/app" || under[3].link != "restored/x/app/a.env" || under[2].link != "a.env" || under[4].path != "restored/x/"+long || under[4].data != "long name" || p.Files != 2 {
+	if len(under) != 5 || under[0].path != "restored/x/app" || under[2].link != "restored/x/app/a.env" || under[4].link != "a.env" || under[3].path != "restored/x/"+long || under[3].data != "long name" || p.Files != 2 {
 		t.Fatalf("%+v", under)
 	}
 	left, lp := pick(t, []string{"app/hard", "app/cur"}, "")
@@ -316,12 +365,12 @@ func FuzzCheck(f *testing.F) {
 	f.Add(source())
 	f.Add(archive([]e{{name: "PaxHeader", typ: 'x', data: paxRec("path", "x", "size", "1")}, {name: "a/", typ: '0', data: "y"}}, true))
 	f.Fuzz(func(t *testing.T, b []byte) {
-		c := NewCheck(false, func(Entry) {})
+		c := NewCheck(func(PickEntry, string) {})
 		_, _ = c.Write(b)
 		_ = c.Close()
-		s := NewCheck(true, nil)
-		_, _ = s.Write(b)
-		_ = s.Close()
+		p := NewRestore(io.Discard)
+		_, _ = p.Write(b)
+		_ = p.Close()
 	})
 }
 
@@ -332,6 +381,22 @@ func FuzzPick(f *testing.F) {
 		_, _ = p.Write(b)
 		_ = p.Close()
 	})
+}
+
+// Of a chosen folder, what cannot go into a volume in use is left out by itself.
+func TestPickLeavesOutByEntry(t *testing.T) {
+	var out bytes.Buffer
+	p := NewPick(&out, []string{"app"}, "")
+	if _, err := p.Write(archive([]e{{name: "bad", typ: '2', link: "/etc"}, {name: "app/data", data: "1"}, {name: "app/web", typ: '2', link: "cur/public"}, {name: "app/log", typ: '2', link: "/var/log"}, {name: "app/a\nb", data: "x"}, {name: "app/dev", typ: '4'}}, true)); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.Close(); err != nil {
+		t.Fatal(err)
+	}
+	list := readAll(t, out.Bytes())
+	if len(list) != 2 || list[0].path != "app/data" || list[1].path != "app/web" || strings.Join(p.LeftOut, "|") != "app/log: a link to /var/log, outside the volume|app/a?b: a line break in its name|app/dev: a device file (devices are not restored)" {
+		t.Fatalf("%+v %v", list, p.LeftOut)
+	}
 }
 
 // isRefused says whether an error is an archive's refusal.

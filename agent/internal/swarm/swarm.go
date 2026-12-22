@@ -1,12 +1,13 @@
 // Package swarm is swarm management through a manager node:
-// nodes, services, tasks, stacks, configs and secrets. Configs and secrets are immutable in Docker, so "rotate" is four
-// steps: a temporary copy with the new data, every service moved onto it, the original name made again with the new
-// data, every service moved back.
+// nodes, services, tasks, stacks, configs and secrets. Configs and secrets are immutable in Docker: RotateSteps says how
+// one gets new data.
 package swarm
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -20,6 +21,7 @@ import (
 	"github.com/mako-code/vigil/agent/internal/dockerx"
 	"github.com/mako-code/vigil/agent/internal/js"
 	"github.com/mako-code/vigil/agent/internal/proc"
+	"github.com/mako-code/vigil/agent/internal/safe"
 )
 
 // M is a JSON object as the engine sent it.
@@ -111,8 +113,19 @@ type Service struct {
 
 func image(ref string) string { return strings.SplitN(ref, "@", 2)[0] }
 
-// MapService is a service with its tasks counted.
-func MapService(x M, tasks []M, nodes int) Service {
+// wanted says whether the swarm still wants a task to run (or to come to run).
+func wanted(t M) bool {
+	switch s(t["DesiredState"]) {
+	case "shutdown", "remove", "rejected", "failed", "complete", "orphaned":
+		return false
+	}
+	return true
+}
+
+// MapService is a service with its tasks counted: Docker's own count where the engine gives one, else counted as the
+// docker CLI did before engines had it (a global service wants the tasks the swarm made, not one for every node: a
+// placement or a drained node leaves some out).
+func MapService(x M, tasks []M) Service {
 	mode := o(at(x, "Spec", "Mode"))
 	kind := "replicated"
 	switch {
@@ -123,10 +136,13 @@ func MapService(x M, tasks []M, nodes int) Service {
 	case mode["GlobalJob"] != nil:
 		kind = "global-job"
 	}
-	running, completed := 0, 0
+	running, completed, wants := 0, 0, 0
 	for _, t := range tasks {
 		if s(t["ServiceID"]) != s(x["ID"]) {
 			continue
+		}
+		if wanted(t) {
+			wants++
 		}
 		switch s(at(t, "Status", "State")) {
 		case "running":
@@ -135,15 +151,17 @@ func MapService(x M, tasks []M, nodes int) Service {
 			completed++
 		}
 	}
-	desired := float64(nodes)
-	if kind != "global" {
-		if r := o(mode["Replicated"]); r != nil && r["Replicas"] != nil {
-			desired = n(r["Replicas"])
-		} else if j := o(mode["ReplicatedJob"]); j != nil && j["TotalCompletions"] != nil {
-			desired = n(j["TotalCompletions"])
-		} else {
-			desired = 0
-		}
+	status := o(x["ServiceStatus"])
+	if status != nil {
+		running = int(n(status["RunningTasks"]))
+		wants = int(n(status["DesiredTasks"]))
+	}
+	desired := float64(wants)
+	switch kind {
+	case "replicated":
+		desired = n(at(mode, "Replicated", "Replicas"))
+	case "replicated-job":
+		desired = n(at(mode, "ReplicatedJob", "TotalCompletions"))
 	}
 	ports := []PortBinding{}
 	for _, p := range a(at(x, "Endpoint", "Ports")) {
@@ -222,7 +240,7 @@ func (w *Swarm) Lists(ctx context.Context) (nodes, services, tasks []M, err erro
 	if nodes, err = w.list(ctx, "/nodes", nil); err != nil {
 		return
 	}
-	if services, err = w.list(ctx, "/services", nil); err != nil {
+	if err = w.D.JSON(ctx, dockerx.Req{Path: "/services", Query: dockerx.Q("status", "true"), Kind: "swarm"}, &services); err != nil {
 		return
 	}
 	tasks, err = w.list(ctx, "/tasks", nil)
@@ -313,52 +331,98 @@ func (w *Swarm) UpdateService(ctx context.Context, id string, version any, spec 
 	return w.D.JSON(ctx, dockerx.Req{Method: "POST", Path: "/services/" + dockerx.Esc(id) + "/update", Query: dockerx.Q("version", js.NumberString(n(version))), Body: spec, Kind: "service"}, nil)
 }
 
-func clone(m M) M {
-	bs, _ := json.Marshal(m)
-	var out M
-	_ = json.Unmarshal(bs, &out)
-	return out
+// refKeys are where a service's spec names its configs (or secrets).
+func refKeys(kind string) (list, id, name string) {
+	if kind == "secret" {
+		return "Secrets", "SecretID", "SecretName"
+	}
+	return "Configs", "ConfigID", "ConfigName"
 }
 
-// Repoint moves every service that uses fromID onto toID (named toName).
-func (w *Swarm) Repoint(ctx context.Context, kind, fromID, toID, toName string) ([]string, error) {
-	K, IDK, NAMEK := "Configs", "ConfigID", "ConfigName"
-	if kind == "secret" {
-		K, IDK, NAMEK = "Secrets", "SecretID", "SecretName"
-	}
-	services, err := w.list(ctx, "/services", nil)
-	if err != nil {
-		return nil, err
-	}
-	var moved []string
-	for _, sv := range services {
-		refs := a(at(sv, "Spec", "TaskTemplate", "ContainerSpec", K))
+// repoint moves every reference to one of these ids or names (of) in a service onto toID, with the service as it is at
+// that moment: one that changed meanwhile is read again. It says whether the service had any.
+func (w *Swarm) repoint(ctx context.Context, kind, service string, of func(id, name string) bool, toID, toName string) (bool, error) {
+	K, IDK, NAMEK := refKeys(kind)
+	for try := 0; ; try++ {
+		var sv M
+		if err := w.D.JSON(ctx, dockerx.Req{Path: "/services/" + dockerx.Esc(service), Kind: "service"}, &sv); err != nil {
+			if dockerx.IsNotFound(err) {
+				return false, nil
+			}
+			return false, err
+		}
+		spec := o(sv["Spec"])
 		uses := false
-		for _, r := range refs {
-			if s(o(r)[IDK]) == fromID {
+		for _, r := range a(at(spec, "TaskTemplate", "ContainerSpec", K)) {
+			ro := o(r)
+			if of(s(ro[IDK]), s(ro[NAMEK])) {
+				ro[IDK], ro[NAMEK] = toID, toName
 				uses = true
 			}
 		}
 		if !uses {
-			continue
+			return false, nil
 		}
-		spec := clone(o(sv["Spec"]))
-		cs := o(at(spec, "TaskTemplate", "ContainerSpec"))
-		next := make([]any, 0, len(refs))
-		for _, r := range a(cs[K]) {
-			ro := o(r)
-			if s(ro[IDK]) == fromID {
-				ro[IDK], ro[NAMEK] = toID, toName
-			}
-			next = append(next, ro)
+		err := w.UpdateService(ctx, service, at(sv, "Version", "Index"), spec)
+		if err == nil {
+			return true, nil
 		}
-		cs[K] = next
-		if err := w.UpdateService(ctx, s(sv["ID"]), at(sv, "Version", "Index"), spec); err != nil {
-			return moved, err
+		if try >= 5 || ctx.Err() != nil {
+			return false, err
 		}
-		moved = append(moved, s(spec["Name"]))
+		time.Sleep(300 * time.Millisecond)
 	}
-	return moved, nil
+}
+
+// settleQuiet is how long a service whose update says nothing (no tasks to replace) is watched before it counts as settled.
+const settleQuiet = 10 * time.Second
+
+// settle waits until the swarm is done with a service's last update, and says why it did not take it ("" when it did).
+func (w *Swarm) settle(ctx context.Context, service string) (string, error) {
+	quiet := time.Now().Add(settleQuiet)
+	for {
+		var sv M
+		if err := w.D.JSON(ctx, dockerx.Req{Path: "/services/" + dockerx.Esc(service), Kind: "service"}, &sv); err != nil {
+			if dockerx.IsNotFound(err) {
+				return "", nil
+			}
+			return "", err
+		}
+		switch st := s(at(sv, "UpdateStatus", "State")); st {
+		case "completed":
+			return "", nil
+		case "paused", "rollback_paused", "rollback_completed":
+			return or(s(at(sv, "UpdateStatus", "Message")), strings.ReplaceAll(st, "_", " ")), nil
+		case "":
+			if time.Now().After(quiet) {
+				return "", nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return "", ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// anchor updates a service with the spec it has: nothing of it restarts, and what `docker service rollback` goes back to
+// is that spec, not one that names a copy about to be removed.
+func (w *Swarm) anchor(ctx context.Context, service string) error {
+	for try := 0; ; try++ {
+		var sv M
+		if err := w.D.JSON(ctx, dockerx.Req{Path: "/services/" + dockerx.Esc(service), Kind: "service"}, &sv); err != nil {
+			if dockerx.IsNotFound(err) {
+				return nil
+			}
+			return err
+		}
+		err := w.UpdateService(ctx, service, at(sv, "Version", "Index"), o(sv["Spec"]))
+		if err == nil || try >= 5 || ctx.Err() != nil {
+			return err
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
 }
 
 func (w *Swarm) find(ctx context.Context, kind, name string) (M, error) {
@@ -380,82 +444,216 @@ func (w *Swarm) find(ctx context.Context, kind, name string) (M, error) {
 
 func stamp() string { return strconv.FormatInt(time.Now().UnixMilli(), 36) }
 
-// RotateSteps is fleet.swarm.rotate: four steps (a temporary copy, the services moved to it, the original recreated
-// with the new data, the services moved back), each a streamed stage of its own.
+const copyMark = "-vigil-rotate-"
+
+// copyBase is what a rotation's copies of name are called before their mark: Docker takes 64 characters, so a long name
+// is shortened, and stays one of its own by a piece of its hash.
+func copyBase(name string) string {
+	if len(name)+len(copyMark)+len(stamp()) <= 64 {
+		return name
+	}
+	h := sha256.Sum256([]byte(name))
+	return name[:32] + "-" + hex.EncodeToString(h[:4])
+}
+
+func isCopyOf(ref, name string) bool {
+	i := strings.LastIndex(ref, copyMark)
+	return i > 0 && ref[:i] == copyBase(name)
+}
+
+// RotateSteps is fleet.swarm.rotate. A config or secret cannot be changed, and the services name it: a copy with the new
+// data is made, the services move to it, the original is made again with the new data, and the services move back. Each
+// move is waited for: a service that does not take the new data rolls back to the original, which is still there, and the
+// rotation ends with everything as it was. Nothing a service could go back to is removed while it could.
 func (w *Swarm) RotateSteps(ctx context.Context, kind, name, data string, emit proc.Emit) []proc.Log {
 	logs := []proc.Log{}
-	step := func(stage, command string, fn func() (string, error)) bool {
+	var say func(string)
+	step := func(stage, command string, fn func() error) bool {
 		t0 := proc.Now()
 		emit(proc.StageEvent(stage, command))
-		out, err := fn()
-		if err != nil {
-			msg := dockerx.Words(err)
-			emit(proc.ErrEvent(msg + "\n"))
-			emit(proc.EndEvent(false))
-			logs = append(logs, proc.Log{Stage: stage, Command: command, Stderr: msg, StartTS: t0, EndTS: proc.Now()})
-			return false
+		out := ""
+		say = func(t string) {
+			out += t + "\n"
+			emit(proc.OutEvent(t + "\n"))
 		}
-		emit(proc.OutEvent(out + "\n"))
-		emit(proc.EndEvent(true))
-		logs = append(logs, proc.Log{Stage: stage, Command: command, Stdout: out, Success: true, StartTS: t0, EndTS: proc.Now()})
-		return true
+		err := fn()
+		l := proc.Log{Stage: stage, Command: command, Stdout: out, Success: err == nil, StartTS: t0, EndTS: proc.Now()}
+		if err != nil {
+			l.Stderr = dockerx.Words(err)
+			emit(proc.ErrEvent(l.Stderr + "\n"))
+		}
+		emit(proc.EndEvent(l.Success))
+		logs = append(logs, l)
+		return l.Success
 	}
+	// a cancelled rotation still puts right what it began
+	bg := context.WithoutCancel(ctx)
 	var orig M
-	var tmpID, tmpName, newID string
-	if !step("Make a temporary copy", "docker "+kind+" create", func() (string, error) {
+	var tmpID, tmpName string
+	var users []string // the services that use it, by id
+	called := map[string]string{}
+	labels := func() M {
+		if l := o(at(orig, "Spec", "Labels")); l != nil {
+			return l
+		}
+		return M{}
+	}
+	ours := func(id, ref string) bool { return id == s(orig["ID"]) || isCopyOf(ref, name) }
+	copied := func(id, _ string) bool { return id == tmpID }
+	names := func(ids []string) string {
+		var out []string
+		for _, id := range ids {
+			out = append(out, called[id])
+		}
+		return strings.Join(out, ", ")
+	}
+	// move points the services at a config and waits until each settled; refused are those that did not take it
+	move := func(ctx context.Context, of func(id, name string) bool, toID, toName string) (refused []string, err error) {
+		var moved []string
+		for _, id := range users {
+			did, err := w.repoint(ctx, kind, id, of, toID, toName)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", called[id], err)
+			}
+			if did {
+				moved = append(moved, id)
+			}
+		}
+		if len(moved) == 0 {
+			return nil, nil
+		}
+		say("Updating " + names(moved))
+		for _, id := range moved {
+			why, err := w.settle(ctx, id)
+			if err != nil {
+				return refused, fmt.Errorf("%s: %w", called[id], err)
+			}
+			if why != "" {
+				say(called[id] + " did not take it: " + why)
+				refused = append(refused, id)
+			}
+		}
+		return refused, nil
+	}
+	// back has every service on a config or secret that stays, with nothing left that names the copy, and removes the copy
+	back := func(toID, toName string) error {
+		for _, id := range users {
+			if _, err := w.repoint(bg, kind, id, copied, toID, toName); err != nil {
+				return fmt.Errorf("%s still uses %s: %w", called[id], tmpName, err)
+			}
+			if err := w.anchor(bg, id); err != nil {
+				return fmt.Errorf("%s still uses %s: %w", called[id], tmpName, err)
+			}
+		}
+		return w.Remove(bg, kind, tmpID)
+	}
+	if !step("Make a temporary copy", "docker "+kind+" create", func() error {
 		var err error
 		if orig, err = w.find(ctx, kind, name); err != nil {
-			return "", err
+			return err
 		}
-		labels := at(orig, "Spec", "Labels")
-		if labels == nil {
-			labels = M{}
+		services, err := w.list(ctx, "/services", nil)
+		if err != nil {
+			return err
 		}
-		tmpName = name + "-vigil-rotate-" + stamp()
-		tmpID, err = w.Create(ctx, kind, tmpName, data, labels, at(orig, "Spec", "Templating"))
-		return "Created " + tmpName + " with the new data", err
+		K, IDK, NAMEK := refKeys(kind)
+		for _, sv := range services {
+			for _, r := range a(at(sv, "Spec", "TaskTemplate", "ContainerSpec", K)) {
+				if ours(s(o(r)[IDK]), s(o(r)[NAMEK])) {
+					users = append(users, s(sv["ID"]))
+					called[s(sv["ID"])] = s(at(sv, "Spec", "Name"))
+					break
+				}
+			}
+		}
+		tmpName = copyBase(name) + copyMark + stamp()
+		if tmpID, err = w.Create(ctx, kind, tmpName, data, labels(), at(orig, "Spec", "Templating")); err != nil {
+			return err
+		}
+		say("Created " + tmpName + " with the new data")
+		return nil
 	}) {
 		return logs
 	}
-	if !step("Move services to the copy", fmt.Sprintf("docker service update --%s-rm %s --%s-add %s", kind, name, kind, tmpName), func() (string, error) {
-		moved, err := w.Repoint(ctx, kind, s(orig["ID"]), tmpID, tmpName)
-		if len(moved) == 0 {
-			return "No service uses " + name, err
+	if !step("Move services to the copy", fmt.Sprintf("docker service update --%s-rm %s --%s-add %s", kind, name, kind, tmpName), func() error {
+		if len(users) == 0 {
+			say("No service uses " + name)
+			return nil
 		}
-		return "Moved " + strings.Join(moved, ", "), err
+		refused, err := move(ctx, ours, tmpID, tmpName)
+		if err == nil && len(refused) == 0 {
+			say("Moved " + names(users))
+			return nil
+		}
+		if err == nil {
+			err = fmt.Errorf("%s does not run with the new data, so %s keeps the data it had", names(refused), name)
+		}
+		if berr := back(s(orig["ID"]), name); berr != nil {
+			return fmt.Errorf("%w. %w. Rotate it again to put that right", err, berr)
+		}
+		say("Every service uses " + name + " as it was; removed " + tmpName)
+		return err
 	}) {
-		_ = w.Remove(ctx, kind, tmpID)
 		return logs
 	}
-	if !step("Recreate with the new data", fmt.Sprintf("docker %s rm %s && docker %s create %s", kind, name, kind, name), func() (string, error) {
-		if err := w.Remove(ctx, kind, s(orig["ID"])); err != nil {
-			return "", err
-		}
-		labels := at(orig, "Spec", "Labels")
-		if labels == nil {
-			labels = M{}
+	var newID string
+	if !step("Recreate with the new data", fmt.Sprintf("docker %s rm %s && docker %s create %s", kind, name, kind, name), func() error {
+		if err := w.Remove(bg, kind, s(orig["ID"])); err != nil {
+			if berr := back(s(orig["ID"]), name); berr != nil {
+				return fmt.Errorf("%w. %w", err, berr)
+			}
+			return fmt.Errorf("%w. %s keeps the data it had", err, name)
 		}
 		var err error
-		newID, err = w.Create(ctx, kind, name, data, labels, at(orig, "Spec", "Templating"))
-		return name + " holds the new data", err
+		for try := 0; try < 5; try++ {
+			if newID, err = w.Create(bg, kind, name, data, labels(), at(orig, "Spec", "Templating")); err == nil {
+				say(name + " holds the new data")
+				return nil
+			}
+			time.Sleep(time.Second)
+		}
+		return fmt.Errorf("%s could not be made again: %w. The services run with the new data in %s: make %s again with it, then rotate it once more", name, err, tmpName, name)
 	}) {
 		return logs
 	}
-	step("Move services back", fmt.Sprintf("docker service update --%s-rm %s --%s-add %s", kind, tmpName, kind, name), func() (string, error) {
-		moved, err := w.Repoint(ctx, kind, tmpID, newID, name)
+	step("Move services back", fmt.Sprintf("docker service update --%s-rm %s --%s-add %s", kind, tmpName, kind, name), func() error {
+		mctx, cancel := context.WithTimeout(bg, 10*time.Minute)
+		defer cancel()
+		refused, err := move(mctx, copied, newID, name)
 		if err != nil {
-			return "", err
+			return fmt.Errorf("%w. %s is kept: a service may still use it", err, tmpName)
 		}
-		if err := w.Remove(ctx, kind, tmpID); err != nil {
-			return "", err
+		if len(refused) > 0 {
+			return fmt.Errorf("%s did not take the last update. %s, with the same data, is kept for it: rotate it once more when the service is well again", names(refused), tmpName)
 		}
-		what := "Nothing to move back"
-		if len(moved) > 0 {
-			what = "Moved " + strings.Join(moved, ", ") + " back"
+		if err := back(newID, name); err != nil {
+			return err
 		}
-		return what + "; removed " + tmpName, nil
+		if len(users) == 0 {
+			say("Nothing to move back; removed " + tmpName)
+		} else {
+			say("Moved " + names(users) + " back; removed " + tmpName)
+		}
+		// copies an earlier rotation left, which nothing uses any more, go too (Docker keeps one that is used)
+		if list, err := w.list(bg, "/"+kind+"s", nil); err == nil {
+			for _, c := range list {
+				if isCopyOf(s(at(c, "Spec", "Name")), name) {
+					_ = w.Remove(bg, kind, s(c["ID"]))
+				}
+			}
+		}
+		return nil
 	})
 	return logs
+}
+
+// TTY says whether a service's containers have a terminal: their log is raw then, without frames.
+func (w *Swarm) TTY(ctx context.Context, id string) (bool, error) {
+	var sv M
+	if err := w.D.JSON(ctx, dockerx.Req{Path: "/services/" + dockerx.Esc(id), Kind: "service"}, &sv); err != nil {
+		return false, err
+	}
+	return b(at(sv, "Spec", "TaskTemplate", "ContainerSpec", "TTY")), nil
 }
 
 // ServiceLogs is a service's last lines. Docker's no-follow service log read often sends the tail and never ends the
@@ -496,17 +694,21 @@ func (w *Swarm) readServiceLogs(ctx context.Context, id string, tail int, timest
 		err error
 	}
 	ch := make(chan chunk, 16)
-	go func() {
+	safe.Go(func() {
+		defer close(ch)
 		for {
 			buf := make([]byte, 64*1024)
 			k, err := res.Body.Read(buf)
-			ch <- chunk{buf[:k], err}
+			select {
+			case ch <- chunk{buf[:k], err}:
+			case <-rctx.Done():
+				return
+			}
 			if err != nil {
-				close(ch)
 				return
 			}
 		}
-	}()
+	})
 	var out []byte
 	quiet := time.NewTimer(10 * time.Second)
 	defer quiet.Stop()

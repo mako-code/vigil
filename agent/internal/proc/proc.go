@@ -16,6 +16,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/mako-code/vigil/agent/internal/safe"
 	"github.com/mako-code/vigil/agent/internal/text"
 )
 
@@ -164,96 +165,79 @@ type Options struct {
 	Stdout io.Writer
 }
 
-type pump struct {
-	mu      *sync.Mutex
-	emit    Emit
-	kind    string
-	secrets []string
-	hold    int
-	max     int
-	carry   string
-	partial []byte
-	kept    strings.Builder
-	raw     io.Writer
+// longLine is how much of an unfinished line waits for its end before it is sent.
+const longLine = 8192
+
+// Pump takes a command's output as it comes and sends it on: line by line, every secret hidden, a line that does not end
+// as it grows. What it sent, put together, is the output with its secrets hidden.
+type Pump struct {
+	mu     *sync.Mutex
+	emit   Emit
+	kind   string
+	max    int
+	whole  text.Whole
+	stream *text.Stream
+	kept   strings.Builder
+	raw    io.Writer
 }
 
-func (p *pump) keep(t string) {
+// NewPump is a pump of one stream (kind out or err) that keeps the last max bytes; mu is shared with the other stream.
+func NewPump(mu *sync.Mutex, kind string, emit Emit, secrets []string, max int) *Pump {
+	return &Pump{mu: mu, kind: kind, emit: emit, max: max, stream: text.NewStream(secrets)}
+}
+
+func (p *Pump) keep(t string) {
 	p.kept.WriteString(t)
 	if p.kept.Len() > p.max*2 {
-		s := p.kept.String()
+		s := p.tail()
 		p.kept.Reset()
-		p.kept.WriteString(s[len(s)-p.max:])
+		p.kept.WriteString(s)
 	}
 }
 
-func (p *pump) send(t string) {
+func (p *Pump) tail() string {
+	s := p.kept.String()
+	if len(s) <= p.max {
+		return s
+	}
+	at := len(s) - p.max
+	for at < len(s) && !utf8.RuneStart(s[at]) {
+		at++
+	}
+	return s[at:]
+}
+
+func (p *Pump) send(t string) {
 	if t == "" {
 		return
 	}
-	p.mu.Lock()
 	if p.emit != nil {
-		p.emit(Out{p.kind, t})
+		func() {
+			p.mu.Lock()
+			defer p.mu.Unlock()
+			p.emit(Out{p.kind, t})
+		}()
 	}
-	p.mu.Unlock()
 	p.keep(t)
 }
 
-func (p *pump) Write(b []byte) (int, error) {
+// Write never panics: it runs on a goroutine of os/exec, where a panic would end the agent and not only this command.
+func (p *Pump) Write(b []byte) (n int, err error) {
+	defer safe.Catch(&err)
 	if p.raw != nil {
 		_, _ = p.raw.Write(b)
 	}
-	data := append(p.partial, b...)
-	// a multi-byte character cut by the chunk waits for its rest
-	cut := len(data)
-	for i := 0; i < 3 && i < len(data); i++ {
-		c := data[len(data)-1-i]
-		if c&0xc0 != 0x80 {
-			if !utf8.FullRune(data[len(data)-1-i:]) {
-				cut = len(data) - 1 - i
-			}
-			break
-		}
-	}
-	p.partial = append([]byte(nil), data[cut:]...)
-	t := text.Redact(p.carry+strings.ToValidUTF8(string(data[:cut]), "�"), p.secrets)
-	nl := strings.LastIndexByte(t, '\n')
-	ready := ""
-	if nl >= 0 {
-		ready, p.carry = t[:nl+1], t[nl+1:]
-	} else {
-		p.carry = t
-	}
-	if len(p.carry) > 8192 {
-		at := len(p.carry) - p.hold
-		if at < 0 {
-			at = 0
-		}
-		for at > 0 && !utf8.RuneStart(p.carry[at]) {
-			at--
-		}
-		p.send(p.carry[:at])
-		p.carry = p.carry[at:]
-	}
-	p.send(ready)
+	p.send(p.stream.Next(p.whole.Next(b), longLine))
 	return len(b), nil
 }
 
-func (p *pump) flush() {
-	if len(p.partial) > 0 {
-		p.carry = text.Redact(p.carry+strings.ToValidUTF8(string(p.partial), "�"), p.secrets)
-		p.partial = nil
-	}
-	p.send(p.carry)
-	p.carry = ""
+// Flush sends what was held back, once the command ended.
+func (p *Pump) Flush() {
+	p.send(p.stream.Next(p.whole.Rest(), longLine) + p.stream.Rest())
 }
 
-func (p *pump) result() string {
-	s := p.kept.String()
-	if len(s) > p.max {
-		s = s[len(s)-p.max:]
-	}
-	return s
-}
+// Result is what was kept: the end of the output when it was more than max.
+func (p *Pump) Result() string { return p.tail() }
 
 // grace is how long a stopped command has to end by itself before it is killed.
 const grace = 5 * time.Second
@@ -299,12 +283,9 @@ func Run(name string, args []string, o Options) Log {
 	if max <= 0 {
 		max = 4 * 1024 * 1024
 	}
-	hold := text.LongestForm(o.Redact) - 1
-	if hold < 0 {
-		hold = 0
-	}
-	out := &pump{mu: &mu, emit: o.Emit, kind: "out", secrets: o.Redact, hold: hold, max: max, raw: o.Stdout}
-	errp := &pump{mu: &mu, emit: o.Emit, kind: "err", secrets: o.Redact, hold: hold, max: max}
+	out := NewPump(&mu, "out", o.Emit, o.Redact, max)
+	out.raw = o.Stdout
+	errp := NewPump(&mu, "err", o.Emit, o.Redact, max)
 	cmd := exec.CommandContext(ctx, name, args...)
 	cmd.Dir = o.Cwd
 	cmd.Env = Env(o.Env)
@@ -329,9 +310,9 @@ func Run(name string, args []string, o Options) Log {
 		// a cancelled step is over when nothing of it still writes to the checkout or talks to Docker
 		<-stopped
 	}
-	out.flush()
-	errp.flush()
-	stdout, stderr := out.result(), errp.result()
+	out.Flush()
+	errp.Flush()
+	stdout, stderr := out.Result(), errp.Result()
 	aborted := ctx.Err() != nil
 	if errors.Is(err, exec.ErrWaitDelay) && !aborted && cmd.ProcessState.Success() {
 		// the command did its work; something it left in the background only held its output open

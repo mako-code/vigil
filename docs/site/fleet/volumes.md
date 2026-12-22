@@ -18,10 +18,10 @@ A volume's page (Servers / local / Volumes / pgdata) says how much it holds, whi
 
 With **Manage** on the server, **Files** also lets you:
 
-- **Edit** a text file under the columns and save it with **Save file** (or Cmd-S, Ctrl-S); its owner and mode are kept.
+- **Edit** a text file under the columns and save it with **Save file** (or Cmd-S, Ctrl-S); its owner and mode are kept. A file that is not UTF-8 text is shown and says so, but is not edited here: saving would lose the characters Vigil cannot read.
 - **Upload** a file (up to 512 MB) into the folder open now, make a **New folder**, and under **⋮** **Rename or move** or **Delete** what is chosen (Delete asks first).
 
-Each change is recorded in Activity that names the path, never the contents. Opening a file is written to the [audit log](/security/audit-log) (`volume.file_read`): who read which path in which volume, and from where. Files are read and written by a small helper container with no network that stays inside the volume: nothing is written through a link out of it.
+Each change is recorded in Activity that names the path, never the contents. Opening a file is written to the [audit log](/security/audit-log) (`volume.file_read`): who read which path in which volume, and from where. Files are read and written by a small helper container with no network that stays inside the volume: nothing is read or written through a link out of it. It reads past the modes files have, so the private folder of a database opens too; nothing about who may read them changes. A folder with more than 20,000 entries shows the first 20,000 and says how many there are.
 
 ## Backing up a volume
 
@@ -34,7 +34,19 @@ Each change is recorded in Activity that names the path, never the contents. Ope
 vigil run BackupVolume local volume=pgdata destination=s3 stop=true
 ```
 
-With `stop` (**Stop 1 running container while it is copied** in the dialog), the containers that use the volume are stopped while it is copied and started again after, so a database's files are consistent. Without it, the dialog says which running containers the copy is taken from live. Backing up needs **Manage** on the server: a backup reads all of a volume.
+With `stop` (**Stop 1 running container while it is copied** in the dialog), the containers that use the volume are stopped while it is copied and started again after, so a database's files are consistent. Without it, the dialog says which running containers the copy is taken from live; a file that goes away during such a copy is left out, and the run says how many did. Backing up needs **Manage** on the server: a backup reads all of a volume.
+
+What uses a volume is stopped like this:
+
+- A **container** is stopped and started again. One that is restarting again and again, or is paused, counts as using the volume too; a paused one is paused again after.
+- A **swarm service** is scaled to 0 and back to the replicas it had, since the swarm would start another task at once. The server has to be a manager of the swarm. A global service or a job cannot be scaled to 0: the backup stops with the reason, before anything is stopped.
+- **Vigil's own container** is never stopped. Vigil's own data has [backups of its own](/operations/backups).
+
+If the agent itself ends in between, it starts the containers and scales the services back when it is up again.
+
+One backup or restore of a volume runs at a time. Another one waits for it, so two rules due at the same minute make two backups.
+
+A backup holds each file's contents, owner, mode and time, folders, links, hard links and pipes. It does not hold extended attributes and access control lists, and a sparse file comes back at its full size.
 
 ### On a schedule
 
@@ -58,7 +70,7 @@ Each backup's row says whether it is encrypted (`525 B · encrypted · This serv
 
 ## Restoring
 
-**Restore…** on a backup's row (`RestoreVolume`) puts it back into **This volume**, or into **A new volume** you name (`pgdata-restored` by default). Over this volume, the dialog says what goes: everything in it now, with its size. While a container that uses the volume runs, **Replace pgdata** waits until you switch on **Stop 1 running container during the restore**; those containers start again after. Before anything is written, Vigil checks the archive against the checksum it recorded, then every entry: no absolute path, no `..`, no link out of the volume, nothing written through a link, no device files. Core opens an encrypted backup's key and sends it to the server for this one restore; nothing decrypted is written anywhere but into the volume.
+**Restore…** on a backup's row (`RestoreVolume`) puts it back into **This volume**, or into **A new volume** you name (`pgdata-restored` by default). Over this volume, the dialog says what goes: everything in it now, with its size. While a container that uses the volume runs, **Replace pgdata** waits until you switch on **Stop 1 running container during the restore**; those containers start again after. Before anything is cleared or written, Vigil checks the archive against the checksum it recorded, that the volume has room for it, and every entry. A link comes back as the link it was, also one that points outside the volume: links are made last, so nothing is written through one. An entry with an absolute path or a `..` in it, one that would be written through a link, and a device file are left out, and the run names them. Core opens an encrypted backup's key and sends it to the server for this one restore; nothing decrypted is written anywhere but into the volume.
 
 **Download** streams a backup through Core to your browser, as it is stored: an encrypted one stays encrypted (open it with [`vigil decrypt-backup`](/operations/backups#opening-a-backup-without-core)). The bin at the row's end (`DeleteVolumeBackup`) deletes one; it asks first, saying when the backup was made, its size and where it is.
 
@@ -73,6 +85,7 @@ A restore puts each one back at **Where they were**, or under **A folder in the 
 
 - A file already there is replaced only when you say so: a dialog names it, **Replace them**. Without that, the restore stops and writes nothing.
 - A link where a folder is gone through, or a file where a folder goes, is refused whatever you choose. Restore into a new folder instead.
+- A chosen link that points outside the volume is left out, and the restore's log names it. Everything else you chose is restored.
 - Paths with `..`, and folders outside the volume, are refused.
 - A file or folder whose name holds a line break is left out, and the restore's log names it.
 

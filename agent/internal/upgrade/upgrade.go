@@ -336,6 +336,10 @@ func Start(ctx context.Context, d *dockerx.Client, image, version, from, kind st
 		return Started{}, errors.New("Not upgradable from here")
 	}
 	name := strings.TrimPrefix(me.Name, "/")
+	// the swap keeps the old container, stopped, to go back to: Docker would remove this one the moment it stops
+	if me.HostConfig["AutoRemove"] == true {
+		return Started{}, fmt.Errorf("%s was started with --rm, so it would be gone when it stops and there would be nothing to go back to: start it again without --rm, or upgrade it by hand", name)
+	}
 	helper := name + "-upgrade"
 	var prev ContainerInspect
 	if d.JSON(ctx, dockerx.Req{Path: "/containers/" + dockerx.Esc(helper) + "/json", Kind: "container"}, &prev) == nil {
@@ -480,7 +484,7 @@ func Logs(ctx context.Context, d *dockerx.Client, id string, tail int, tty bool)
 	}
 	defer res.Body.Close()
 	b, _ := io.ReadAll(io.LimitReader(res.Body, 64*1024*1024))
-	lines := dockerx.Demux(b, tty)
+	lines := dockerx.Demux(b, tty, false)
 	texts := make([]string, len(lines))
 	for i, l := range lines {
 		texts[i] = l.Text

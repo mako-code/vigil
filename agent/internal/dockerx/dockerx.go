@@ -5,20 +5,18 @@ package dockerx
 import (
 	"bufio"
 	"context"
-	"encoding/binary"
 	"encoding/json"
 	"io"
 	"math"
 	"os/exec"
 	"regexp"
 	"sort"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/mako-code/vigil/agent/internal/js"
 	"github.com/mako-code/vigil/agent/internal/proc"
+	"github.com/mako-code/vigil/agent/internal/safe"
 	"github.com/mako-code/vigil/agent/internal/self"
 )
 
@@ -405,89 +403,6 @@ func (d *Client) Volumes(ctx context.Context, sizes bool) ([]Volume, error) {
 	return out, nil
 }
 
-// LogLine is a log line as Vigil shows it.
-type LogLine struct {
-	TS     *int64 `json:"ts,omitempty"`
-	Stream string `json:"stream"`
-	Text   string `json:"text"`
-	Source string `json:"source,omitempty"`
-}
-
-var tsLine = regexp.MustCompile(`(?s)^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z) (.*)$`)
-
-// ParseTimestamp reads the engine's timestamp off the start of a line.
-func ParseTimestamp(stream, line string) LogLine {
-	if m := tsLine.FindStringSubmatch(line); m != nil {
-		if t, err := time.Parse(time.RFC3339Nano, m[1]); err == nil {
-			ms := t.UnixMilli()
-			return LogLine{TS: &ms, Stream: stream, Text: m[2]}
-		}
-	}
-	return LogLine{Stream: stream, Text: line}
-}
-
-func pushLines(out []LogLine, stream, t string) []LogLine {
-	for _, raw := range strings.Split(t, "\n") {
-		if raw == "" {
-			continue
-		}
-		out = append(out, ParseTimestamp(stream, strings.TrimSuffix(raw, "\r")))
-	}
-	return out
-}
-
-// Demux splits Docker's multiplexed stream (8-byte frame headers) into lines; a TTY's stream is raw stdout. A frame cut
-// short at the end is taken as far as it goes.
-func Demux(buf []byte, tty bool) []LogLine {
-	out := []LogLine{}
-	if tty {
-		return pushLines(out, "stdout", js.ValidUTF8(buf))
-	}
-	type frame struct {
-		stream string
-		text   []byte
-	}
-	var cur *frame
-	for i := 0; i+8 <= len(buf); {
-		stream := "stdout"
-		if buf[i] == 2 {
-			stream = "stderr"
-		}
-		n := int(binary.BigEndian.Uint32(buf[i+4 : i+8]))
-		end := i + 8 + n
-		if end > len(buf) || end < i {
-			end = len(buf)
-		}
-		chunk := buf[i+8 : end]
-		i = end
-		if cur != nil && cur.stream == stream {
-			cur.text = append(cur.text, chunk...)
-			continue
-		}
-		if cur != nil {
-			out = pushLines(out, cur.stream, js.ValidUTF8(cur.text))
-		}
-		cur = &frame{stream, append([]byte(nil), chunk...)}
-	}
-	if cur != nil {
-		out = pushLines(out, cur.stream, js.ValidUTF8(cur.text))
-	}
-	return out
-}
-
-// FrameEnd is how much of a buffer is whole frames (what a follower may demux now).
-func FrameEnd(buf []byte) int {
-	i := 0
-	for i+8 <= len(buf) {
-		n := int(binary.BigEndian.Uint32(buf[i+4 : i+8]))
-		if i+8+n > len(buf) {
-			break
-		}
-		i += 8 + n
-	}
-	return i
-}
-
 // Inspect of a container, as much as the agent reads of it.
 type Inspect struct {
 	ID     string `json:"Id"`
@@ -512,80 +427,6 @@ func (d *Client) InspectContainer(ctx context.Context, name string) (*Inspect, e
 		return nil, err
 	}
 	return &i, nil
-}
-
-// LogsQuery is the logs endpoint's query.
-func LogsQuery(tail int, timestamps, follow bool, since int64) map[string]string {
-	q := map[string]string{"stdout": "true", "stderr": "true", "tail": strconv.Itoa(tail), "timestamps": Bool(timestamps), "follow": Bool(follow)}
-	if since > 0 {
-		q["since"] = strconv.FormatInt(since/1000, 10)
-	}
-	return q
-}
-
-func query(m map[string]string) map[string][]string {
-	q := map[string][]string{}
-	for k, v := range m {
-		q[k] = []string{v}
-	}
-	return q
-}
-
-// ContainerLogs is a container's last lines (since a time in ms, when given).
-func (d *Client) ContainerLogs(ctx context.Context, name string, tail int, timestamps bool, since int64) ([]LogLine, error) {
-	info, err := d.InspectContainer(ctx, name)
-	if err != nil {
-		return nil, err
-	}
-	res, err := d.Do(ctx, Req{Path: "/containers/" + Esc(name) + "/logs", Query: query(LogsQuery(tail, timestamps, false, since)), Kind: "container"})
-	if err != nil {
-		return nil, err
-	}
-	defer res.Body.Close()
-	b, err := io.ReadAll(io.LimitReader(res.Body, 512*1024*1024))
-	if err != nil {
-		return nil, err
-	}
-	return Demux(b, info.Config.Tty), nil
-}
-
-// Follow emits a following log stream's lines as they come, until it ends or ctx ends.
-func Follow(ctx context.Context, body io.ReadCloser, tty bool, emit func(any)) {
-	defer body.Close()
-	go func() {
-		<-ctx.Done()
-		body.Close()
-	}()
-	buf := make([]byte, 64*1024)
-	var carry []byte
-	textCarry := ""
-	for {
-		n, err := body.Read(buf)
-		if n > 0 {
-			if tty {
-				t := textCarry + js.ValidUTF8(buf[:n])
-				cut := strings.LastIndexByte(t, '\n')
-				if cut >= 0 {
-					for _, l := range strings.Split(t[:cut], "\n") {
-						emit(ParseTimestamp("stdout", strings.TrimSuffix(l, "\r")))
-					}
-					textCarry = t[cut+1:]
-				} else {
-					textCarry = t
-				}
-			} else {
-				carry = append(carry, buf[:n]...)
-				end := FrameEnd(carry)
-				for _, l := range Demux(carry[:end], false) {
-					emit(l)
-				}
-				carry = append([]byte(nil), carry[end:]...)
-			}
-		}
-		if err != nil {
-			return
-		}
-	}
 }
 
 // Stats is ContainerStats.
@@ -729,7 +570,7 @@ func (d *Client) ContainerStats(ctx context.Context, names []string) ([]Stats, e
 	var wg sync.WaitGroup
 	for i, c := range running {
 		wg.Add(1)
-		go func() {
+		safe.Go(func() {
 			defer wg.Done()
 			var s RawStats
 			if d.JSON(ctx, Req{Path: "/containers/" + Esc(c.ID) + "/stats", Query: Q("stream", "false"), Kind: "container"}, &s) != nil {
@@ -737,7 +578,7 @@ func (d *Client) ContainerStats(ctx context.Context, names []string) ([]Stats, e
 			}
 			x := ComputeStats(c.ID, c.Name(), s, time.Now())
 			out[i] = &x
-		}()
+		})
 	}
 	wg.Wait()
 	res := []Stats{}

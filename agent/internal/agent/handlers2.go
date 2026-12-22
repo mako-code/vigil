@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -20,6 +21,7 @@ import (
 	"github.com/mako-code/vigil/agent/internal/probe"
 	"github.com/mako-code/vigil/agent/internal/proc"
 	"github.com/mako-code/vigil/agent/internal/rpc"
+	"github.com/mako-code/vigil/agent/internal/safe"
 	"github.com/mako-code/vigil/agent/internal/scan"
 	"github.com/mako-code/vigil/agent/internal/self"
 	"github.com/mako-code/vigil/agent/internal/stats"
@@ -66,10 +68,8 @@ type Event struct {
 
 func readEvents(ctx context.Context, body io.ReadCloser, each func(Event)) {
 	defer body.Close()
-	go func() {
-		<-ctx.Done()
-		body.Close()
-	}()
+	stop := context.AfterFunc(ctx, func() { _ = safe.Do(func() { body.Close() }) })
+	defer stop()
 	dec := json.NewDecoder(body)
 	for {
 		var e struct {
@@ -217,19 +217,13 @@ func (a *Agent) moreHandlers() rpc.Handlers {
 			return proc.Note("Remove nodes", strings.Join(out, "\n"), true), nil
 		},
 		"swarm.services": func(call *rpc.Call) (any, error) {
-			nodes, services, tasks, err := sw.Lists(call.Ctx)
+			_, services, tasks, err := sw.Lists(call.Ctx)
 			if err != nil {
 				return nil, dockerx.Err(err)
 			}
-			ready := 0
-			for _, n := range nodes {
-				if st, _ := n["Status"].(swarm.M)["State"].(string); st == "ready" {
-					ready++
-				}
-			}
 			out := make([]swarm.Service, len(services))
 			for i, s := range services {
-				out[i] = swarm.MapService(s, tasks, ready)
+				out[i] = swarm.MapService(s, tasks)
 			}
 			return out, nil
 		},
@@ -243,8 +237,13 @@ func (a *Agent) moreHandlers() rpc.Handlers {
 			if err != nil {
 				return nil, err
 			}
-			b := sw.ServiceLogs(call.Ctx, p.ID, int(p.Tail), p.Timestamps == nil || *p.Timestamps)
-			return FitFrame(dockerx.Demux(b, false), LogsAnswer), nil
+			tty, err := sw.TTY(call.Ctx, p.ID)
+			if err != nil {
+				return nil, dockerx.Err(err)
+			}
+			stamps := p.Timestamps == nil || *p.Timestamps
+			b := sw.ServiceLogs(call.Ctx, p.ID, int(p.Tail), stamps)
+			return FitFrame(dockerx.Demux(b, tty, stamps), LogsAnswer), nil
 		},
 		"swarm.service.logs.follow": func(call *rpc.Call) (any, error) {
 			p, err := params[struct {
@@ -255,16 +254,8 @@ func (a *Agent) moreHandlers() rpc.Handlers {
 			if err != nil {
 				return nil, err
 			}
-			var spec struct {
-				Spec struct {
-					TaskTemplate struct {
-						ContainerSpec struct {
-							TTY bool `json:"TTY"`
-						} `json:"ContainerSpec"`
-					} `json:"TaskTemplate"`
-				} `json:"Spec"`
-			}
-			if err := a.engine.JSON(call.Ctx, dockerx.Req{Path: "/services/" + dockerx.Esc(p.ID), Kind: "service"}, &spec); err != nil {
+			tty, err := sw.TTY(call.Ctx, p.ID)
+			if err != nil {
 				return nil, dockerx.Err(err)
 			}
 			q := map[string][]string{}
@@ -275,7 +266,7 @@ func (a *Agent) moreHandlers() rpc.Handlers {
 			if err != nil {
 				return nil, dockerx.Err(err)
 			}
-			dockerx.Follow(call.Ctx, res.Body, spec.Spec.TaskTemplate.ContainerSpec.TTY, func(d any) { _ = call.Emit(d) })
+			dockerx.Follow(call.Ctx, res.Body, tty, p.Timestamps == nil || *p.Timestamps, func(d any) { _ = call.Emit(d) })
 			return map[string]bool{"ok": true}, nil
 		},
 		"swarm.service.remove": func(call *rpc.Call) (any, error) {
@@ -334,9 +325,9 @@ func (a *Agent) moreHandlers() rpc.Handlers {
 			mine := []swarm.Service{}
 			ids := map[string]bool{}
 			for _, s := range services {
-				if swarm.Labels(s["Spec"].(swarm.M)["Labels"])["com.docker.stack.namespace"] == p.Name {
-					mine = append(mine, swarm.MapService(s, tasks, len(nodes)))
-					ids[s["ID"].(string)] = true
+				if sv := swarm.MapService(s, tasks); sv.Stack == p.Name {
+					mine = append(mine, sv)
+					ids[sv.ID] = true
 				}
 			}
 			ts := []swarm.Task{}
@@ -670,7 +661,7 @@ func (a *Agent) moreHandlers() rpc.Handlers {
 			var wg sync.WaitGroup
 			for i, n := range nets {
 				wg.Add(1)
-				go func() {
+				safe.Go(func() {
 					defer wg.Done()
 					full := n
 					var x dockerx.RawNetwork
@@ -705,10 +696,10 @@ func (a *Agent) moreHandlers() rpc.Handlers {
 					}
 					sort.SliceStable(cs, func(i, j int) bool { return dockerx.LocaleLess(cs[i]["name"].(string), cs[j]["name"].(string)) })
 					out[i] = map[string]any{"id": full.ID, "name": full.Name, "driver": full.Driver, "scope": full.Scope, "internal": full.Internal, "attachable": full.Attachable, "ingress": full.Ingress, "subnets": full.Subnets(), "gateways": gws, "labels": labels, "containers": cs}
-				}()
+				})
 			}
 			wg.Wait()
-			return out, nil
+			return slices.DeleteFunc(out, func(n map[string]any) bool { return n == nil }), nil
 		},
 		"fleet.swarm.rotate": func(call *rpc.Call) (any, error) {
 			p, err := params[struct {
@@ -1146,7 +1137,11 @@ func (a *Agent) msbHandlers() rpc.Handlers {
 			if r.Code != 0 {
 				return nil, errors.New(msb.Said(r))
 			}
-			return msb.ParseLogLines(r.Out, p.Sessions), nil
+			if r.Cut {
+				// its first line is the end of one, no JSON to read
+				_, r.Out, _ = strings.Cut(r.Out, "\n")
+			}
+			return FitFrame(msb.ParseLogLines(r.Out, p.Sessions), LogsAnswer), nil
 		},
 		"msb.logs.follow": func(call *rpc.Call) (any, error) {
 			p, err := params[struct {

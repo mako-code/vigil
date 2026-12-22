@@ -262,10 +262,13 @@ async function pollServer(s: Resource<'Server'>) {
     snap.error = undefined;
     if (!s.config.collect_stats) snap.stats = undefined;
     if (stats) {
+      // the time it was read here: a server whose clock is wrong would have its history where nobody looks for it
+      stats.ts = Date.now();
       snap.stats = stats;
       snap.stats_at = Date.now();
       bus.emit({ type: 'server_stats', server_id: s.id, stats });
-      if (Date.now() - (lastStored.get(s.id) ?? 0) >= 15_000) {
+      // (a clock set back leaves no gap as long as the step)
+      if (Math.abs(Date.now() - (lastStored.get(s.id) ?? 0)) >= 15_000) {
         lastStored.set(s.id, Date.now());
         core.db.run('INSERT INTO stats (server_id, ts, data) VALUES (?, ?, ?)', s.id, stats.ts, JSON.stringify(compact(stats)));
       }

@@ -53,6 +53,8 @@ export function dueForRestart(
     if (
       !s.config.autoheal ||
       c.state !== 'running' ||
+      // Vigil's own container is nobody's to restart from here: the agent that would do it is in it
+      c.self ||
       c.health !== 'unhealthy' ||
       c.labels?.['vigil.autoheal'] === 'false' ||
       !inCareScope(c.name)

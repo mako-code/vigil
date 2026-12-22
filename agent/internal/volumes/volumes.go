@@ -1,7 +1,7 @@
 // Package volumes is named volumes beyond reading them: backups (a tar made by
 // a throwaway helper container, gzipped, optionally encrypted to the backup key's public half, hashed here, to a folder
 // on this server or to S3, a manifest beside it), restores (the archive's checksum checked against the one Core
-// recorded, every entry checked strictly, then the volume emptied and the archive extracted), single files out of a
+// recorded, every entry checked, then the volume emptied and the archive extracted), single files out of a
 // backup, and edits of a volume's files. Every helper runs with no network, every capability dropped but the few its
 // job needs, no new privileges, a read-only root, and the named volume as its only mount; names and paths are
 // arguments of a fixed script ("$1"), never part of it.
@@ -36,6 +36,8 @@ import (
 	"github.com/mako-code/vigil/agent/internal/proc"
 	"github.com/mako-code/vigil/agent/internal/rpc"
 	"github.com/mako-code/vigil/agent/internal/s3"
+	"github.com/mako-code/vigil/agent/internal/safe"
+	"github.com/mako-code/vigil/agent/internal/self"
 	"github.com/mako-code/vigil/agent/internal/tarx"
 	"github.com/mako-code/vigil/agent/internal/text"
 )
@@ -56,6 +58,9 @@ const (
 	ManifestFilesMax = 200_000
 	// ListMax is the most entries a backup's file list read from its archive holds.
 	ListMax = 1_000_000
+	// FolderMax is the most entries of one folder an answer holds, a volume's or a backup's: 20 000 names of 255
+	// characters fit what Core takes, and more is no list anybody reads
+	FolderMax = 20_000
 	// RestoreSlack is what an S3 restore's download may run past the size recorded for it.
 	RestoreSlack = 64 * 1024
 )
@@ -190,18 +195,23 @@ var exitWords = map[int]string{
 	9:  "There is nothing of that name in the volume",
 	10: "That is a link: links are not written through",
 	11: "The upload was cut short; nothing was written",
+	13: "There is no room for it: the volume is full. Nothing was written",
 }
 
 const parent = `f="$1"; d=$(dirname -- "$f"); b=$(basename -- "$f"); r=$(readlink -f -- "/v/$d") || exit 4; case "$r" in /v|/v/*) ;; *) exit 3;; esac; [ -d "$r" ] || exit 4; p="$r/$b"`
 
 // Scripts are the helper's fixed scripts.
 var Scripts = map[string]string{
-	"write":   parent + `; if [ -L "$p" ]; then exit 10; fi; if [ -e "$p" ]; then [ -f "$p" ] || exit 6; [ "$(stat -c %s "$p")" -le "$2" ] || exit 7; tr -d '\000' < "$p" | cmp -s - "$p" || exit 8; o=$(stat -c %u:%g "$p"); m=$(stat -c %a "$p"); else o=$(stat -c %u:%g "$r"); m=644; fi; t=$(mktemp "$r/.vigil-edit-XXXXXX") || exit 4; head -c "$3" > "$t"; [ "$(stat -c %s "$t")" = "$3" ] || { rm -f -- "$t"; exit 11; }; chown -h "$o" "$t"; chmod "$m" "$t"; mv -f -- "$t" "$p"`,
-	"upload":  parent + `; if [ -e "$p" ] || [ -L "$p" ]; then exit 5; fi; t=$(mktemp "$r/.vigil-upload-XXXXXX") || exit 4; head -c "$2" > "$t"; [ "$(stat -c %s "$t")" = "$2" ] || { rm -f -- "$t"; exit 11; }; chown -h "$(stat -c %u:%g "$r")" "$t"; chmod 644 "$t"; mv -n -T -- "$t" "$p" && [ ! -e "$t" ] || { rm -f -- "$t"; exit 5; }`,
-	"mkdir":   parent + `; if [ -e "$p" ] || [ -L "$p" ]; then exit 5; fi; mkdir -- "$p" || exit 5; chown -h "$(stat -c %u:%g "$r")" "$p"`,
-	"delete":  parent + `; if [ ! -e "$p" ] && [ ! -L "$p" ]; then exit 9; fi; rm -rf -- "$p"`,
-	"move":    `f="$1"; r1=$(readlink -f -- "/v/$(dirname -- "$f")") || exit 9; case "$r1" in /v|/v/*) ;; *) exit 3;; esac; s="$r1/$(basename -- "$f")"; if [ ! -e "$s" ] && [ ! -L "$s" ]; then exit 9; fi; g="$2"; r2=$(readlink -f -- "/v/$(dirname -- "$g")") || exit 4; case "$r2" in /v|/v/*) ;; *) exit 3;; esac; [ -d "$r2" ] || exit 4; t="$r2/$(basename -- "$g")"; if [ -e "$t" ] || [ -L "$t" ]; then exit 5; fi; mv -n -T -- "$s" "$t" && [ ! -e "$s" ] && [ ! -L "$s" ] || exit 5`,
-	"restore": `set -e; cd /v; rm -rf -- ./* ./.[!.]* ./..?*; exec tar -x -f - -C /v --numeric-owner`,
+	"write":  parent + `; if [ -L "$p" ]; then exit 10; fi; if [ -e "$p" ]; then [ -f "$p" ] || exit 6; [ "$(stat -c %s "$p")" -le "$2" ] || exit 7; tr -d '\000' < "$p" | cmp -s - "$p" || exit 8; o=$(stat -c %u:%g "$p"); m=$(stat -c %a "$p"); else o=$(stat -c %u:%g "$r"); m=644; fi; t=$(mktemp "$r/.vigil-edit-XXXXXX") || exit 12; head -c "$3" > "$t" || { n=$(stat -f -c %a "$r"); rm -f -- "$t"; [ "$n" != 0 ] || exit 13; exit 12; }; [ "$(stat -c %s "$t")" = "$3" ] || { rm -f -- "$t"; exit 11; }; chown -h "$o" "$t"; chmod "$m" "$t"; mv -f -- "$t" "$p"`,
+	"upload": parent + `; if [ -e "$p" ] || [ -L "$p" ]; then exit 5; fi; t=$(mktemp "$r/.vigil-upload-XXXXXX") || exit 12; head -c "$2" > "$t" || { n=$(stat -f -c %a "$r"); rm -f -- "$t"; [ "$n" != 0 ] || exit 13; exit 12; }; [ "$(stat -c %s "$t")" = "$2" ] || { rm -f -- "$t"; exit 11; }; chown -h "$(stat -c %u:%g "$r")" "$t"; chmod 644 "$t"; mv -n -T -- "$t" "$p" && [ ! -e "$t" ] || { rm -f -- "$t"; exit 5; }`,
+	"mkdir":  parent + `; if [ -e "$p" ] || [ -L "$p" ]; then exit 5; fi; mkdir -- "$p" || exit 5; chown -h "$(stat -c %u:%g "$r")" "$p"`,
+	"delete": parent + `; if [ ! -e "$p" ] && [ ! -L "$p" ]; then exit 9; fi; rm -rf -- "$p"`,
+	"move":   `f="$1"; r1=$(readlink -f -- "/v/$(dirname -- "$f")") || exit 9; case "$r1" in /v|/v/*) ;; *) exit 3;; esac; s="$r1/$(basename -- "$f")"; if [ ! -e "$s" ] && [ ! -L "$s" ]; then exit 9; fi; g="$2"; r2=$(readlink -f -- "/v/$(dirname -- "$g")") || exit 4; case "$r2" in /v|/v/*) ;; *) exit 3;; esac; [ -d "$r2" ] || exit 4; t="$r2/$(basename -- "$g")"; if [ -e "$t" ] || [ -L "$t" ]; then exit 5; fi; mv -n -T -- "$s" "$t" && [ ! -e "$s" ] && [ ! -L "$s" ] || exit 5`,
+	// find empties it: with very many files at the top, their names are more than one command line holds
+	"restore": `set -e; find /v -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; exec tar -x -f - -C /v --numeric-owner`,
+	// the room for a restore, in KB: what is free and, when that is not enough, what the volume holds now. A file system
+	// that packs what it holds has more room than it says: it is not asked
+	"room":    `set -- "$1" $(stat -f -c '%a %S %T' /v); case "$4" in zfs|btrfs) exit 0;; esac; f=$(($2*$3/1024)); [ "$f" -ge "$1" ] || echo "$f $(du -sk /v | cut -f1)"`,
 	"look":    `cd /v || exit 4; while IFS= read -r line; do k=${line%% *}; p=${line#* }; case "$k" in a|d) if [ -L "$p" ]; then echo "L $p"; elif [ -e "$p" ] && [ ! -d "$p" ]; then if [ "$k" = a ]; then echo "N $p"; else echo "E $p"; fi; fi;; f) if [ -L "$p" ] || [ -e "$p" ]; then if [ -d "$p" ] && [ ! -L "$p" ]; then echo "D $p"; else echo "E $p"; fi; fi;; esac; done`,
 	"clear":   `cd /v || exit 4; while IFS= read -r p; do if [ -d "$p" ] && [ ! -L "$p" ]; then continue; fi; rm -f -- "$p" || exit 5; done`,
 	"extract": `cd /v || exit 4; exec tar -x -k -f - -C /v --numeric-owner`,
@@ -245,15 +255,45 @@ type helper struct {
 	stop   func() bool
 	// removed is closed when a cancelled helper's container is gone
 	removed chan struct{}
+	// vanished are the files tar found gone when it came to them, wrong what else it said
+	line            []byte
+	vanished, wrong int
 }
+
+var vanishedLine = regexp.MustCompile(`^tar: (.+: No such file or directory|error exit delayed from previous errors)$`)
 
 func (h *helper) Write(p []byte) (int, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	h.line = append(h.line, p...)
+	for {
+		nl := bytes.IndexByte(h.line, '\n')
+		if nl < 0 {
+			break
+		}
+		if vanishedLine.Match(h.line[:nl]) {
+			h.vanished++
+		} else {
+			h.wrong++
+		}
+		h.line = h.line[nl+1:]
+	}
 	if h.stderr.Len() < 8192 {
 		h.stderr.Write(p)
 	}
 	return len(p), nil
+}
+
+// gone is how many files went away (tar ends with a line of its own about them).
+func (h *helper) gone() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return max(1, h.vanished-strings.Count(h.stderr.String(), "error exit delayed"))
+}
+
+func (h *helper) firstLine() string {
+	t := strings.SplitN(h.errText(), "\n", 2)[0]
+	return strings.TrimSuffix(strings.TrimPrefix(t, "tar: "), ": No such file or directory")
 }
 
 func (h *helper) errText() string {
@@ -266,6 +306,13 @@ func rmContainer(name string) {
 	cmd := exec.Command("docker", "rm", "-f", name)
 	cmd.Env = proc.CleanEnv()
 	_ = cmd.Run()
+}
+
+// abort ends a helper whose work failed. Its container is removed: a signal does nothing to the first process of one, and
+// tar would read the whole volume before anybody heard of the failure.
+func (h *helper) abort() {
+	_ = h.cmd.Process.Signal(syscall.SIGTERM)
+	rmContainer(h.name)
 }
 
 // spawn starts a helper; a cancelled call removes it (killing the docker client alone leaves the container running).
@@ -320,6 +367,9 @@ func (h *helper) failure(code int) error {
 		return errors.New(w)
 	}
 	if e := h.errText(); e != "" {
+		if code == 12 {
+			return errors.New("The file could not be written: " + e)
+		}
 		return errors.New(e)
 	}
 	return fmt.Errorf("The helper stopped (%d)", code)
@@ -480,6 +530,9 @@ func plural(n int, w string) string {
 	if n == 1 {
 		return fmt.Sprintf("%d %s", n, w)
 	}
+	if w == "entry" {
+		return fmt.Sprintf("%d entries", n)
+	}
 	return fmt.Sprintf("%d %ss", n, w)
 }
 
@@ -511,18 +564,19 @@ type Volumes struct {
 	Helper string
 	Dir    string
 
-	stopped journal
+	stopped journal[stoppedContainer]
+	scaled  journal[scaledService]
 	// startingLeft is closed when StartLeft is through (nil: it had nothing to do)
 	startingLeft chan struct{}
 
 	mu    sync.Mutex
-	busy  map[string]string
+	busy  map[string]*turn
 	lists []listEntry
 }
 
 // New is an agent's volume calls: backups are kept in dir, what must outlive the agent in data.
 func New(d *dockerx.Client, helper, dir, data string) *Volumes {
-	return &Volumes{D: d, Helper: helper, Dir: dir, stopped: journal{path: filepath.Join(data, StoppedFile)}}
+	return &Volumes{D: d, Helper: helper, Dir: dir, stopped: journal[stoppedContainer]{path: filepath.Join(data, StoppedFile)}, scaled: journal[scaledService]{path: filepath.Join(data, ScaledFile)}}
 }
 
 type listEntry struct {
@@ -541,10 +595,21 @@ func mustName(n string) (string, error) {
 }
 
 type user struct {
-	ID      string
-	Name    string
+	ID   string
+	Name string
+	// Running is whether it can write to the volume: one that runs, one that starts again and again, one that is paused
 	Running bool
+	Paused  bool
+	// Service is the id of the swarm service it is a task of
+	Service string
+	// scaled is a service scaled to 0 (its replicas before), in place of a container
+	scaled *scaledService
+	self   bool
 }
+
+// uses says whether a container in a state holds on to its volumes. One that is restarting is between two starts: it
+// would come up on a volume half restored.
+func uses(state string) bool { return state == "running" || state == "restarting" || state == "paused" }
 
 func (v *Volumes) usersOf(ctx context.Context, name string) ([]user, error) {
 	cs, err := v.D.List(ctx, true, map[string][]string{"volume": {name}})
@@ -559,7 +624,7 @@ func (v *Volumes) usersOf(ctx context.Context, name string) ([]user, error) {
 				if n == "" {
 					n = c.ID
 				}
-				out = append(out, user{c.ID, n, c.State == "running"})
+				out = append(out, user{ID: c.ID, Name: n, Running: uses(c.State), Paused: c.State == "paused", Service: c.Labels["com.docker.swarm.service.id"], self: self.Mine().Is(c.ID, n)})
 				break
 			}
 		}
@@ -767,13 +832,13 @@ func (v *Volumes) fileList(ctx context.Context, p Ref) ([]FileRow, string, error
 			return nil, "", err
 		}
 		rd := &tarx.Reader{OnEntry: func(e tarx.PickEntry) (bool, error) {
-			if e.Path == "" || e.Type == "other" {
+			if e.Path == "" || e.Why != "" || e.Type == "other" {
 				return false, nil
 			}
 			if len(rows) >= ListMax {
 				return false, fmt.Errorf("This backup holds more than %d entries: its files cannot be listed one by one. Restore it whole.", ListMax)
 			}
-			rows = append(rows, FileRow{e.Path, kindChar[e.Type], e.Size})
+			rows = append(rows, FileRow{tarx.Shown(e.Path), kindChar[e.Type], e.Size})
 			return false, nil
 		}}
 		if _, err := copyCtx(ctx, rd, tr); err != nil {
@@ -861,30 +926,25 @@ func (v *Volumes) archiveHere(ctx context.Context, p Ref, archiveSize float64, L
 	return tmp, tmp, nil
 }
 
-func (v *Volumes) lines(ctx context.Context, volume, script string, input []string, write bool) ([]string, error) {
-	args, err := HelperArgs(v.Helper, volume, helperName(), write, true, nil, []string{"sh", "-c", script})
+// linesMax is the most a script's answer may weigh: more is an error, never the part of it that fitted.
+var linesMax = 512 * 1024 * 1024
+
+func (v *Volumes) lines(ctx context.Context, volume, script string, input []string, write bool, args ...string) ([]string, error) {
+	args, err := HelperArgs(v.Helper, volume, helperName(), write, true, nil, append([]string{"sh", "-c", script, "sh"}, args...))
 	if err != nil {
 		return nil, err
 	}
-	h, err := spawn(context.Background(), args, true)
+	h, err := spawn(ctx, args, true)
 	if err != nil {
 		return nil, err
 	}
 	var out bytes.Buffer
 	done := make(chan struct{})
-	go func() {
-		buf := make([]byte, 32*1024)
-		for {
-			n, err := h.stdout.Read(buf)
-			if n > 0 && out.Len() < 4*1024*1024 {
-				out.Write(buf[:n])
-			}
-			if err != nil {
-				close(done)
-				return
-			}
-		}
-	}()
+	safe.Go(func() {
+		defer close(done)
+		_, _ = io.Copy(&out, io.LimitReader(h.stdout, int64(linesMax)+1))
+		_, _ = io.Copy(io.Discard, h.stdout)
+	})
 	in := ""
 	if len(input) > 0 {
 		in = strings.Join(input, "\n") + "\n"
@@ -893,8 +953,14 @@ func (v *Volumes) lines(ctx context.Context, volume, script string, input []stri
 	h.stdin.Close()
 	<-done
 	code := h.wait()
+	if ctx.Err() != nil {
+		return nil, ctx.Err()
+	}
 	if code != 0 {
 		return nil, h.failure(code)
+	}
+	if out.Len() > linesMax {
+		return nil, errors.New("There are too many files there to look at one by one: choose fewer")
 	}
 	var res []string
 	for _, l := range strings.Split(out.String(), "\n") {
@@ -957,97 +1023,55 @@ func (v *Volumes) lookIn(ctx context.Context, volume string, writes []struct {
 	return looked{links: of("L"), notDirs: append(of("N"), of("D")...), existing: of("E")}, nil
 }
 
-func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, error) {
-	var stopped []user
-	var running []user
-	for _, c := range list {
-		if c.Running {
-			running = append(running, c)
-		}
-	}
-	if len(running) == 0 {
-		return stopped, nil
-	}
-	names := make([]string, len(running))
-	for i, c := range running {
-		names[i] = c.Name
-	}
-	L.Stage("Stop containers", "docker stop "+strings.Join(names, " "))
-	for _, c := range running {
-		if err := ctx.Err(); err != nil {
-			return stopped, err
-		}
-		now, err := v.look(ctx, c.ID)
-		if err != nil {
-			return stopped, err
-		}
-		if err := v.stopped.change(c.ID, &stoppedContainer{c.ID, c.Name, now.State.StartedAt}); err != nil {
-			return stopped, fmt.Errorf("%s was not stopped: the agent could not note that it has to be started again: %w", c.Name, err)
-		}
-		stopped = append(stopped, c)
-		// Docker goes on with a stop whose caller went away, and a start asked before it is through does nothing: a
-		// cancelled call sees the stop end, then starts the container again
-		if err := v.D.JSON(context.WithoutCancel(ctx), dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/stop", Kind: "container"}, nil); err != nil && dockerx.Status(err) != 304 {
-			return stopped, err
-		}
-		L.Out("Stopped " + c.Name)
-	}
-	if err := ctx.Err(); err != nil {
-		return stopped, err
-	}
-	L.End(true)
-	return stopped, nil
+// turn is who works on a volume now.
+type turn struct {
+	what string
+	over chan struct{}
 }
 
-func (v *Volumes) startAll(L *Steps, list []user) {
-	if len(list) == 0 {
-		return
-	}
-	names := make([]string, len(list))
-	for i, c := range list {
-		names[i] = c.Name
-	}
-	L.Stage("Start containers", "docker start "+strings.Join(names, " "))
-	ok := true
-	for _, c := range list {
-		err := v.D.JSON(context.Background(), dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/start", Kind: "container"}, nil)
-		started := err == nil || dockerx.Status(err) == 304
-		if started {
-			L.Out("Started " + c.Name)
-		} else {
-			ok = false
-			L.Err(c.Name + " did not start: " + err.Error())
-		}
-		if started || dockerx.IsNotFound(err) {
-			if err := v.stopped.change(c.ID, nil); err != nil {
-				L.Err("Could not take " + c.Name + " off the note of stopped containers: " + err.Error())
-			}
-		}
-	}
-	L.End(ok)
-}
-
-func (v *Volumes) lock(name, what string) (func(), error) {
-	v.mu.Lock()
-	defer v.mu.Unlock()
-	if v.busy == nil {
-		v.busy = map[string]string{}
-	}
-	if cur := v.busy[name]; cur != "" {
-		return nil, fmt.Errorf("%s is being %s now; try again when that is done", name, cur)
-	}
-	v.busy[name] = what
-	return func() {
+// lock is the volume's turn: one backup or restore of it at a time, the next waits. Two rules due at the same minute are
+// two backups, not one and a failure.
+func (v *Volumes) lock(ctx context.Context, L *Steps, name, what string) (func(), error) {
+	mine := &turn{what: what, over: make(chan struct{})}
+	said := false
+	for {
 		v.mu.Lock()
-		delete(v.busy, name)
+		if v.busy == nil {
+			v.busy = map[string]*turn{}
+		}
+		cur := v.busy[name]
+		if cur == nil {
+			v.busy[name] = mine
+		}
 		v.mu.Unlock()
-	}, nil
+		if cur == nil {
+			if said {
+				L.End(true)
+			}
+			return func() {
+				v.mu.Lock()
+				delete(v.busy, name)
+				v.mu.Unlock()
+				close(mine.over)
+			}, nil
+		}
+		if !said {
+			said = true
+			L.Stage("Wait", "")
+			L.Out(name + " is being " + cur.what + " now: this goes on when that is done")
+		}
+		select {
+		case <-cur.over:
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		}
+	}
 }
 
 func (v *Volumes) restoring(name string) bool {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	return v.busy[name] == "restored"
+	return v.busy[name] != nil && v.busy[name].what == "restored"
 }
 
 func (v *Volumes) inspectVolume(ctx context.Context, name string) (map[string]any, error) {
@@ -1078,7 +1102,7 @@ func (v *Volumes) edit(ctx context.Context, name, script string, args []string, 
 	if err != nil {
 		return err
 	}
-	go func() { _, _ = io.Copy(io.Discard, h.stdout) }()
+	safe.Go(func() { _, _ = io.Copy(io.Discard, h.stdout) })
 	if stdin != nil {
 		_, _ = h.stdin.Write(stdin)
 		h.stdin.Close()
@@ -1169,11 +1193,12 @@ func (v *Volumes) Upload(c *rpc.Call, name, path string, size float64) (map[stri
 	if err != nil {
 		return nil, err
 	}
-	h, err := spawn(ctx, args, true)
+	// not ended with the call: the script removes the part it wrote when its input ends early
+	h, err := spawn(context.Background(), args, true)
 	if err != nil {
 		return nil, err
 	}
-	go func() { _, _ = io.Copy(io.Discard, h.stdout) }()
+	safe.Go(func() { _, _ = io.Copy(io.Discard, h.stdout) })
 	type piece struct {
 		Seq  json.RawMessage `json:"seq"`
 		Data string          `json:"data"`
@@ -1209,16 +1234,13 @@ loop:
 				break loop
 			}
 			if _, err := h.stdin.Write(chunk); err != nil {
-				failed = "The upload was cut short; nothing was written"
+				// the script ended: it says why
 				break loop
 			}
 			var seq any
 			_ = json.Unmarshal(x.Seq, &seq)
 			_ = c.Emit(map[string]any{"ack": seq})
 		}
-	}
-	if failed != "" {
-		_ = h.cmd.Process.Signal(syscall.SIGTERM)
 	}
 	h.stdin.Close()
 	code := h.wait()
@@ -1333,7 +1355,7 @@ func (v *Volumes) File(c *rpc.Call, p Ref, path string) (map[string]int64, error
 	found := false
 	rd := &tarx.Reader{
 		OnEntry: func(e tarx.PickEntry) (bool, error) {
-			if e.Path != want {
+			if e.Why != "" || tarx.Shown(e.Path) != want {
 				return false, nil
 			}
 			switch e.Type {
@@ -1426,6 +1448,21 @@ type BackupSpec struct {
 	} `json:"encrypt,omitempty"`
 }
 
+// PartsKept is how long a half-written archive nobody writes to is left: the writing of one never pauses that long.
+const PartsKept = time.Hour
+
+// SweepParts removes the archives an agent that ended in the middle of a backup left half written. No list names them, so
+// nobody else would.
+func SweepParts(dir string, now time.Time) {
+	found, _ := filepath.Glob(filepath.Join(dir, "*", "*.part"))
+	for _, p := range found {
+		stamp, _, _ := strings.Cut(filepath.Base(p), ".")
+		if st, err := os.Lstat(p); err == nil && st.Mode().IsRegular() && BackupStamp.MatchString(stamp) && now.Sub(st.ModTime()) > PartsKept {
+			_ = os.Remove(p)
+		}
+	}
+}
+
 // Backup is a VolumeBackup.
 type Backup struct {
 	Manifest
@@ -1458,9 +1495,10 @@ func (v *Volumes) BackupVolume(ctx context.Context, p BackupSpec, emit proc.Emit
 		return nil, errors.New("No S3 settings were sent")
 	}
 	L := NewSteps(emit, s3Secrets(p.S3)...)
-	unlock, err := v.lock(name, "backed up")
+	unlock, err := v.lock(ctx, L, name, "backed up")
 	if err != nil {
-		return nil, err
+		L.Fail("Cancelled")
+		return map[string]any{"logs": L.Logs}, nil
 	}
 	t0 := proc.Now()
 	var stopped []user
@@ -1499,6 +1537,7 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 	if err := v.ensureHelper(ctx); err != nil {
 		return nil, err
 	}
+	SweepParts(v.Dir, time.Now())
 	using, err := v.usersOf(ctx, name)
 	if err != nil {
 		return nil, err
@@ -1581,9 +1620,12 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 	}
 	var rows []FileRow
 	truncated := false
-	check := tarx.NewCheck(false, func(e tarx.Entry) {
+	check := tarx.NewCheck(func(e tarx.PickEntry, why string) {
+		if e.Path == "" || why != "" {
+			return
+		}
 		if len(rows) < ManifestFilesMax {
-			rows = append(rows, FileRow{e.Path, kindChar[e.Type], e.Size})
+			rows = append(rows, FileRow{tarx.Shown(e.Path), kindChar[e.Type], e.Size})
 		} else {
 			truncated = true
 		}
@@ -1623,10 +1665,16 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 	}
 	_, cerr := copyCtx(ctx, io.MultiWriter(check, gz), h.stdout)
 	if cerr != nil {
-		_ = h.cmd.Process.Signal(syscall.SIGTERM)
-		go func() { _, _ = io.Copy(io.Discard, h.stdout) }()
+		safe.Go(func() { _, _ = io.Copy(io.Discard, h.stdout) })
+		h.abort()
 	}
 	code := h.wait()
+	// a volume in use changes while it is read: a file that was gone when tar came to it is not in the backup, and no
+	// reason to have none
+	if cerr == nil && code == 1 && h.vanished > 0 && h.wrong == 0 && len(running) > 0 && !p.Stop {
+		L.Out(fmt.Sprintf("%s went away while the volume was copied (tar named %s)", plural(h.gone(), "file"), h.firstLine()))
+		code = 0
+	}
 	if cerr == nil && code != 0 {
 		e := h.errText()
 		if e == "" {
@@ -1672,7 +1720,7 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 		if len(probs) > 5 {
 			probs = probs[:5]
 		}
-		L.Err(fmt.Sprintf("%d %s a restore would refuse (a link pointing outside the volume, a device file): %s", check.Refusals, word, strings.Join(probs, "; ")))
+		L.Err(fmt.Sprintf("%d %s a restore leaves out: %s", check.Refusals, word, strings.Join(probs, "; ")))
 	}
 	L.End(true)
 	labels := map[string]string{}
@@ -1722,6 +1770,8 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 		}
 	}
 	if p.Destination == "local" {
+		// with no manifest it is no backup: the archive goes with it when it cannot be written
+		*partFile = local.archive
 		f, err := os.OpenFile(local.manifest, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
 		if err != nil {
 			return nil, err
@@ -1731,14 +1781,19 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 			werr = cerr
 		}
 		if werr != nil {
+			_ = os.Remove(local.manifest)
 			return nil, werr
 		}
+		*partFile = ""
 	} else {
 		ct := "application/json"
 		if rcpt != nil {
 			ct = "application/octet-stream"
 		}
 		if err := p.S3.Put(ctx, remote.manifest, body, ct); err != nil {
+			dctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), time.Minute)
+			defer cancel()
+			_ = p.S3.Delete(dctx, remote.archive)
 			return nil, err
 		}
 	}
@@ -1767,7 +1822,9 @@ func (v *Volumes) DeleteBackup(ctx context.Context, p Ref) error {
 			return err
 		}
 		for _, f := range []string{l.plainArchive, l.plainManifest, l.encArchive, l.encManifest} {
-			_ = os.Remove(f)
+			if err := os.Remove(f); err != nil && !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
 		}
 		_ = syscall.Rmdir(l.folder)
 		return nil

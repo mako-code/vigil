@@ -281,7 +281,7 @@ func ioCounters(proc string) (read, write float64, net map[string][2]float64, or
 				continue
 			}
 			n := strings.TrimSpace(name)
-			if n == "lo" || strings.HasPrefix(n, "veth") || strings.HasPrefix(n, "br-") || n == "docker0" {
+			if n == "lo" || strings.HasPrefix(n, "veth") || strings.HasPrefix(n, "br-") || n == "docker0" || n == "docker_gwbridge" {
 				continue
 			}
 			v := strings.Fields(rest)

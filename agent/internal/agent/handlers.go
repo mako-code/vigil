@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 
 	"github.com/mako-code/vigil/agent/internal/compose"
 	"github.com/mako-code/vigil/agent/internal/dockerx"
@@ -20,6 +21,7 @@ import (
 	"github.com/mako-code/vigil/agent/internal/paths"
 	"github.com/mako-code/vigil/agent/internal/proc"
 	"github.com/mako-code/vigil/agent/internal/rpc"
+	"github.com/mako-code/vigil/agent/internal/safe"
 	"github.com/mako-code/vigil/agent/internal/terminals"
 )
 
@@ -240,7 +242,8 @@ func (a *Agent) containersAction(ctx context.Context, p namesParams) ([]proc.Log
 	for _, n := range p.Names {
 		want[n] = true
 	}
-	logs := []proc.Log{}
+	var todo []string
+	self := ""
 	for _, x := range all {
 		if len(p.Names) > 0 && !want[x.Name] {
 			continue
@@ -254,9 +257,30 @@ func (a *Agent) containersAction(ctx context.Context, p namesParams) ([]proc.Log
 		default:
 			ok = x.State == "running"
 		}
-		if ok {
-			logs = append(logs, a.containerAction(ctx, x.Name, p.Action, "", nil))
+		switch {
+		case ok && x.Self:
+			self = x.Name
+		case ok:
+			todo = append(todo, x.Name)
 		}
+	}
+	// a few at a time: one after the other, a host full of containers that each take their ten seconds to stop takes longer
+	// than anybody waits
+	logs := make([]proc.Log, len(todo))
+	var wg sync.WaitGroup
+	free := make(chan struct{}, 8)
+	for i, name := range todo {
+		wg.Add(1)
+		free <- struct{}{}
+		safe.Go(func() {
+			defer func() { <-free; wg.Done() }()
+			logs[i] = proc.Note(p.Action+" "+name, "It did not finish", false)
+			logs[i] = a.containerAction(ctx, name, p.Action, "", nil)
+		})
+	}
+	wg.Wait()
+	if self != "" {
+		logs = append(logs, proc.Note("Left alone", self+" is Vigil's own container: an action on every container never touches it.", true))
 	}
 	if len(logs) == 0 {
 		logs = append(logs, proc.Note(p.Action+" all", "Nothing to do: no container is in a state this applies to.", true))
@@ -324,7 +348,6 @@ func randHex(n int) string {
 }
 
 var notNameChar = regexp.MustCompile(`[^a-zA-Z0-9_.-]`)
-var composeLine = regexp.MustCompile(`^(\S+?)\s+\|\s?(.*)$`)
 
 func (a *Agent) baseHandlers() rpc.Handlers {
 	c := a.Config
@@ -375,7 +398,7 @@ func (a *Agent) baseHandlers() rpc.Handlers {
 			if err != nil {
 				return nil, dockerx.Err(err)
 			}
-			dockerx.Follow(call.Ctx, res.Body, info.Config.Tty, func(d any) { _ = call.Emit(d) })
+			dockerx.Follow(call.Ctx, res.Body, info.Config.Tty, p.Timestamps == nil || *p.Timestamps, func(d any) { _ = call.Emit(d) })
 			return map[string]bool{"ok": true}, nil
 		},
 		"docker.container.stats": func(call *rpc.Call) (any, error) {
@@ -905,47 +928,19 @@ func (a *Agent) baseHandlers() rpc.Handlers {
 			if err != nil {
 				return nil, err
 			}
-			s := p.Spec
-			if s.Dir, err = g.Dir(p.Dir); err != nil {
+			if _, err := g.Dir(p.Dir); err != nil {
 				return nil, err
 			}
-			sub := []string{"logs", "--no-color", "--tail", js.NumberString(p.Tail)}
-			if p.Timestamps == nil || *p.Timestamps {
-				sub = append(sub, "--timestamps")
-			}
-			// a service is a name, never an option of `compose logs`
-			for _, x := range p.Services {
+			// a service is a name, never an option
+			for _, x := range append([]string{p.Project}, p.Services...) {
 				if _, err := compose.NameArg(x, "a service name"); err != nil {
 					return nil, err
 				}
 			}
-			sub = append(sub, p.Services...)
-			l := compose.Run(s, sub, "Logs", compose.Ctx{Ctx: call.Ctx}, nil, nil)
-			lines := []dockerx.LogLine{}
-			for _, rawLine := range strings.Split(l.Stdout+l.Stderr, "\n") {
-				if js.Trim(rawLine) == "" {
-					continue
-				}
-				m := composeLine.FindStringSubmatch(rawLine)
-				body := rawLine
-				src := ""
-				if m != nil {
-					body, src = m[2], m[1]
-				}
-				x := dockerx.ParseTimestamp("stdout", body)
-				x.Source = src
-				lines = append(lines, x)
+			lines, err := a.composeLogs(call.Ctx, p.Project, p.Services, int(p.Tail), p.Timestamps == nil || *p.Timestamps)
+			if err != nil {
+				return nil, dockerx.Err(err)
 			}
-			sort.SliceStable(lines, func(i, j int) bool {
-				var a, b int64
-				if lines[i].TS != nil {
-					a = *lines[i].TS
-				}
-				if lines[j].TS != nil {
-					b = *lines[j].TS
-				}
-				return a < b
-			})
 			return FitFrame(lines, LogsAnswer), nil
 		},
 		"compose.files": func(call *rpc.Call) (any, error) {

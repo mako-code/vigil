@@ -1,10 +1,16 @@
 package upgrade
 
 import (
+	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/mako-code/vigil/agent/internal/dockerx"
+	"github.com/mako-code/vigil/agent/internal/self"
 )
 
 const D = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
@@ -127,5 +133,27 @@ func TestHelperBindsAndResult(t *testing.T) {
 	}
 	if !AgentConnected.MatchString(`time=x level=INFO msg="Connected to Core at wss://v as edge"`) {
 		t.Fatal("the Go agent's line")
+	}
+}
+
+// An agent started with --rm is never swapped: Docker removes it when it stops, and there is nothing to roll back to.
+func TestNoSwapOfAContainerThatRemovesItself(t *testing.T) {
+	var made bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		made = made || r.Method == http.MethodPost
+		if strings.HasPrefix(r.URL.Path, "/images/") {
+			_, _ = w.Write([]byte(`{"Id":"sha256:x","Config":{"Env":["VIGIL_VERSION=1.2.3"],"Labels":{"org.opencontainers.image.title":"vigil-agent"}}}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"Id":"` + id + `","Name":"/agent-1","HostConfig":{"AutoRemove":true}}`))
+	}))
+	defer srv.Close()
+	t.Setenv("DOCKER_HOST", "tcp://"+strings.TrimPrefix(srv.URL, "http://"))
+	d, err := dockerx.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Start(context.Background(), d, "r/vigil-agent@"+D, "1.2.3", "1.2.2", "agent", 60, self.Marks{ID: id}); err == nil || !strings.Contains(err.Error(), "agent-1 was started with --rm") || made {
+		t.Fatalf("%v, made something: %v", err, made)
 	}
 }

@@ -435,7 +435,7 @@ the handlers).
 | `build.run` | `docker_off` | `BuildSpec` | `{ logs: Log[]; hash?: string; message?: string; dockerfile?: string }` |
 | `command.run` | works | `CommandSpec & { redact?: string[]; mkdir?: boolean }` | `Log` |
 | `compose.config` | `docker_off` | `ComposeSpec & { scratch?: boolean }` | `ComposeConfigResult` |
-| `compose.deploy` | `docker_off` | `AppDeploySpec` | `{ logs: Log[]; services: { service_name: string; container_name: string; image: string }[]; config?: string; hash?: string; message?: string; repo_secrets?: RepoSecretScan }` |
+| `compose.deploy` | `docker_off` | `AppDeploySpec` | `{ logs: Log[]; services: { service_name: string; container_name: string; image: string }[]; config?: string; hash?: string; message?: string; repo_secrets?: RepoSecretScan; unscanned?: ImageToRun[]; checked?: boolean }` |
 | `compose.files` | `docker_off` | `{ dir: string; git?: GitSource; checkout_dir?: string; files: string[]; env_files?: string[] }` | `{ files: FileContents[]; errors: FileContents[]; hash?: string; message?: string }` |
 | `compose.logs` | `docker_off` | `ComposeSpec & { tail: number; timestamps?: boolean; services?: string[] }` | `LogLine[]` |
 | `compose.run` | `docker_off` | `ComposeSpec & { command: 'start' \| 'stop' \| 'restart' \| 'pause' \| 'unpause' \| 'pull' \| 'down' \| 'build'; args?: string[] }` | `Log[]` |
@@ -469,13 +469,13 @@ the handlers).
 | `docker.network.remove` | `docker_off` | `{ name: string }` | `Log` |
 | `docker.networks` | `docker_off` | `Record<string, never>` | `NetworkListItem[]` |
 | `docker.prune` | `docker_off` | `{ what: 'containers' \| 'networks' \| 'images' \| 'volumes' \| 'builders' \| 'system'; all?: boolean }` | `Log` |
-| `docker.volume.browse` | `docker_off` | `{ name: string; path: string }` | `{ entries: { name: string; dir: boolean; size: number; mtime: number }[] }` |
+| `docker.volume.browse` | `docker_off` | `{ name: string; path: string }` | `{ entries: { name: string; dir: boolean; size: number; mtime: number }[]; total?: number }` |
 | `docker.volume.create` | `docker_off` | `{ name: string; driver?: string; labels?: Record<string, string> }` | `Log` |
 | `docker.volume.delete` | `docker_off` | `{ name: string; path: string }` | `{ ok: true }` |
 | `docker.volume.inspect` | `docker_off` | `{ name: string }` | `VolumeInspection` |
 | `docker.volume.mkdir` | `docker_off` | `{ name: string; path: string }` | `{ ok: true }` |
 | `docker.volume.move` | `docker_off` | `{ name: string; from: string; to: string }` | `{ ok: true }` |
-| `docker.volume.read` | `docker_off` | `{ name: string; path: string }` | `{ contents: string; truncated: boolean }` |
+| `docker.volume.read` | `docker_off` | `{ name: string; path: string }` | `{ contents: string; truncated: boolean; utf8?: boolean }` |
 | `docker.volume.remove` | `docker_off` | `{ name: string; force?: boolean }` | `Log` |
 | `docker.volume.upload` | `docker_off` | `{ name: string; path: string; size: number }` | `{ size: number }` |
 | `docker.volume.write` | `docker_off` | `{ name: string; path: string; contents: string }` | `{ size: number }` |
@@ -562,7 +562,7 @@ the handlers).
 | `volume.backup.dir` | `docker_off` | `Record<string, never>` | `{ dir: string }` |
 | `volume.backup.extract` | `docker_off` | `BackupRef & { sha256: string; archive_size?: number; paths: string[]; into: string; target: string; overwrite: boolean }` | `{ logs: Log[] }` |
 | `volume.backup.file` | `docker_off` | `BackupRef & { path: string }` | `{ size: number }` |
-| `volume.backup.files` | `docker_off` | `BackupRef & { path: string }` | `{ entries: BackupFolderEntry[]; total: number; from: 'manifest' \| 'archive' }` |
+| `volume.backup.files` | `docker_off` | `BackupRef & { path: string }` | `{ entries: BackupFolderEntry[]; total: number; from: 'manifest' \| 'archive'; here?: number }` |
 | `volume.backup.plan` | `docker_off` | `BackupRef & { paths: string[]; into: string; target: string }` | `{ files: number; dirs: number; links: number; bytes: number; existing: string[]; existing_count: number; links_in_the_way: string[] }` |
 | `volume.backup.read` | `docker_off` | `BackupRef` | `{ size: number }` |
 | `volume.restore` | `docker_off` | `BackupRef & { sha256: string; target: string; create: boolean; labels?: Record<string, string>; stop?: boolean; archive_size?: number }` | `{ logs: Log[] }` |

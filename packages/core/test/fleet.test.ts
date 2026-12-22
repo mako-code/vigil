@@ -505,7 +505,7 @@ test('a Swarm resource goes Healthy, and its reads and service operations work',
     assert.deepEqual(cfg.in_use_by, [SVC]);
     const raw = await v.read('InspectSwarmConfig', { swarm: sw.id, config: cfg.id });
     assert.equal(Buffer.from(raw.Spec.Data, 'base64').toString(), 'version=2');
-    assert.ok(!(await v.read('ListSwarmConfigs', { swarm: sw.id })).some((c: any) => c.name.includes('vigil-rotate')));
+    assert.ok(!(await v.read('ListSwarmConfigs', { swarm: sw.id })).some((c: any) => c.name.startsWith(`${CFG}-vigil-rotate`)));
     u = await v.run('RotateSwarmSecret', { swarm: sw.id, secret: SEC, data: `${secretValue}-2` }, 240_000);
     assert.ok(u.success, v.logsOf(u));
     assert.ok(!JSON.stringify(u).includes(secretValue), 'secret data leaked into the rotate update');

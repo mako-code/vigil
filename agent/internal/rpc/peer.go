@@ -16,6 +16,7 @@ import (
 
 	"github.com/mako-code/vigil/agent/internal/js"
 	"github.com/mako-code/vigil/agent/internal/protocol"
+	"github.com/mako-code/vigil/agent/internal/safe"
 )
 
 // Error is a call's failure as it travels: words and, when there is one, a code Core acts on.
@@ -113,7 +114,7 @@ func (c *Call) OnInput(cb func(json.RawMessage)) {
 		c.early = nil
 		c.inputsMu.Unlock()
 		for _, d := range early {
-			cb(d)
+			c.hand(cb, d)
 		}
 		c.inputsMu.Lock()
 	}
@@ -132,8 +133,26 @@ func (c *Call) input(d json.RawMessage) {
 	cbs := append([]func(json.RawMessage){}, c.inputs...)
 	c.inputsMu.Unlock()
 	for _, cb := range cbs {
-		cb(d)
+		c.hand(cb, d)
 	}
+}
+
+// hand gives one input to its callback. It runs on the goroutine that reads the connection: a panic there ends this
+// call, as one in its handler does, never the agent.
+func (c *Call) hand(cb func(json.RawMessage), d json.RawMessage) {
+	if err := safe.Do(func() { cb(d) }); err != nil {
+		c.cancel(&inputFailed{err})
+	}
+}
+
+type inputFailed struct{ error }
+
+func failedIn(method string, err error) error {
+	var p *safe.Panic
+	if errors.As(err, &p) {
+		return fmt.Errorf("the agent failed in %s: %v", method, p.Value)
+	}
+	return err
 }
 
 // Handler answers one call: a result to send as JSON (nil is null) or an error.
@@ -353,7 +372,9 @@ func ownNumber(raw json.RawMessage) (int64, bool) {
 }
 
 // Receive takes one frame that arrived (already opened by the sealed channel).
-func (p *Peer) Receive(text []byte) {
+func (p *Peer) Receive(text []byte) { _ = safe.Do(func() { p.receive(text) }) }
+
+func (p *Peer) receive(text []byte) {
 	var f frame
 	if json.Unmarshal(text, &f) != nil || f == nil {
 		return
@@ -485,6 +506,10 @@ func (p *Peer) serve(c *Call) {
 	if errors.Is(context.Cause(ctx), errEventTooLarge) && err == nil {
 		err = &Error{Message: fmt.Sprintf("One event of %s was more than the %s that call may take: the call stopped", m, mib(protocol.EventMax)), Code: "too_large"}
 	}
+	var broke *inputFailed
+	if errors.As(context.Cause(ctx), &broke) {
+		err = failedIn(m, broke.error)
+	}
 	if err != nil {
 		var re *Error
 		body := errBody{Message: err.Error()}
@@ -510,12 +535,10 @@ func (p *Peer) serve(c *Call) {
 
 // run calls a handler; a panic in one is that call's failure, never the agent's end.
 func run(h Handler, c *Call) (r any, err error) {
-	defer func() {
-		if x := recover(); x != nil {
-			r, err = nil, fmt.Errorf("the agent failed in %s: %v", c.Method, x)
-		}
-	}()
-	return h(c)
+	if e := safe.Do(func() { r, err = h(c) }); e != nil {
+		return nil, failedIn(c.Method, e)
+	}
+	return r, err
 }
 
 // Close is the transport gone: every call this side made fails, every handler's context ends.

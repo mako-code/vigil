@@ -47,6 +47,7 @@ import { secretNamesHidden } from '../key-scope.ts';
 import { everySecretValue, searchRedacted } from '../secrets.ts';
 import { redactDeep } from '../secrets.ts';
 import { containerSecrets, projectName } from './apps.ts';
+import { lookForGone, volumesHere } from './volumes.ts';
 import { generateIdentity, saveIdentity, fingerprint, nonce, verifyRotation } from '@vigil/shared/node/keys';
 import { join } from 'node:path';
 import { configForDb } from '../at-rest.ts';
@@ -473,7 +474,14 @@ export function registerServers() {
   read('ListImages', (p: { server: string }, ctx) => none(serverFor(p, ctx.user), (s) => agent(s.id).call('docker.images', {})));
   read('ListNetworks', (p: { server: string }, ctx) => none(serverFor(p, ctx.user), (s) => agent(s.id).call('docker.networks', {})));
   read('ListVolumes', (p: { server: string; sizes?: boolean }, ctx) =>
-    none(serverFor(p, ctx.user), (s) => agent(s.id).call('docker.volumes', { sizes: p.sizes })),
+    none(serverFor(p, ctx.user), async (s) => {
+      const vols = await agent(s.id).call('docker.volumes', { sizes: p.sizes });
+      volumesHere(
+        s.id,
+        vols.map((v) => v.name),
+      );
+      return vols;
+    }),
   );
   read('InspectImage', (p: { server: string; image: string }, ctx) =>
     agent(serverFor(p, ctx.user, 'View', 'Inspect').id).call('docker.image.inspect', { name: p.image }),
@@ -529,6 +537,20 @@ export function registerServers() {
   });
 
   // ---------------------------------------------------------------- container executions
+  /** How long a stop may take: the time asked for, or else the container's own, and a minute for Docker around it. */
+  const stopTime = async (sid: string, container: string, time?: number) => {
+    const own =
+      time ??
+      (await agent(sid)
+        .call('docker.container.inspect', { name: container }, { timeout: 20_000 })
+        .then(
+          (i) => Number((i as { Config?: { StopTimeout?: number } }).Config?.StopTimeout ?? 10),
+          // one that is not there says so when it is acted on
+          () => 10,
+        ));
+    // below 0 Docker waits for ever
+    return own < 0 ? 0 : Math.max(120, own + 60) * 1000;
+  };
   const containerAction = (name: string, action: 'start' | 'stop' | 'restart' | 'pause' | 'unpause' | 'remove') =>
     execute(name, async (p: { server: string; container: string; signal?: string; time?: number; reason?: string }, ctx) => {
       const s = getResource('Server', p.server);
@@ -547,7 +569,7 @@ export function registerServers() {
         await agent(s.id).call(
           'docker.container.action',
           { name: p.container, action, signal: p.signal, time: p.time },
-          { timeout: 120_000 },
+          { timeout: action === 'stop' || action === 'restart' ? await stopTime(s.id, p.container, p.time) : 120_000 },
         ),
       );
       await refreshContainers(s.id);
@@ -561,7 +583,7 @@ export function registerServers() {
   const allAction = (name: string, action: 'start' | 'stop' | 'restart' | 'pause' | 'unpause') =>
     execute(name, async (p: { server: string }, ctx) => {
       const s = getResource('Server', p.server);
-      ctx.update.pushAll(await agent(s.id).call('docker.containers.action', { action }, { timeout: 600_000 }));
+      ctx.update.pushAll(await agent(s.id).call('docker.containers.action', { action }, { timeout: 1_800_000 }));
       await refreshContainers(s.id);
     });
   allAction('StartAllContainers', 'start');
@@ -579,6 +601,7 @@ export function registerServers() {
           await agent(s.id).call('docker.prune', { what, all: p.all }, { timeout: 600_000, onEvent: ctx.update.onStream }),
         ]);
         await refreshContainers(s.id);
+        if (what === 'volumes') await lookForGone(s.id);
       },
       { type: '{ server: string; all?: boolean }' },
     );
@@ -595,7 +618,9 @@ export function registerServers() {
     ctx.update.push(await agent(getResource('Server', p.server).id).call('docker.image.remove', { name: p.image, force: p.force }));
   });
   execute('DeleteVolume', async (p: { server: string; volume: string; force?: boolean }, ctx) => {
-    ctx.update.push(await agent(getResource('Server', p.server).id).call('docker.volume.remove', { name: p.volume, force: p.force }));
+    const s = getResource('Server', p.server);
+    ctx.update.push(await agent(s.id).call('docker.volume.remove', { name: p.volume, force: p.force }));
+    await lookForGone(s.id);
   });
   // pull an image and create networks, volumes and containers from the UI
   execute(

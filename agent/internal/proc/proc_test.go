@@ -46,3 +46,33 @@ func TestCancelAndFailure(t *testing.T) {
 		t.Fatal(ArgvString("docker", []string{"run", "a b", "it's"}))
 	}
 }
+
+// One long line, with no secret to hide, once ended the agent; and its start was sent ahead of the lines before it.
+func TestALongLineIsSentWholeAndInOrder(t *testing.T) {
+	for _, secrets := range [][]string{nil, {"S3CR3T-VALUE"}} {
+		for _, n := range []int{8192, 8193, 9000, 100_000} {
+			var sent strings.Builder
+			want := "one\ntwo\n" + strings.Repeat("ä", n) + "\nlast"
+			l := Run("cat", nil, Options{Stage: "x", Input: &want, Redact: secrets, Emit: func(e any) {
+				if o, ok := e.(Out); ok {
+					sent.WriteString(o.Text)
+				}
+			}})
+			if !l.Success || sent.String() != want || l.Stdout != want {
+				t.Fatalf("%d characters, secrets %v: success %v, sent %d bytes of %d", n, secrets, l.Success, sent.Len(), len(want))
+			}
+		}
+	}
+}
+
+// Whatever breaks while output is passed on fails that command, never the agent.
+func TestAPanicWhileStreamingFailsTheCommandOnly(t *testing.T) {
+	l := Run("echo", []string{"hello"}, Options{Stage: "x", Emit: func(e any) {
+		if _, ok := e.(Out); ok {
+			panic("broken")
+		}
+	}})
+	if l.Success || !strings.Contains(l.Stderr, "the agent failed: broken") {
+		t.Fatalf("%+v", l)
+	}
+}

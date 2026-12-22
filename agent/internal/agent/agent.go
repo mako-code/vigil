@@ -87,6 +87,7 @@ func New(c *config.Config, log *slog.Logger) (*Agent, error) {
 	// scratch checks a stopped agent left behind (their files were interpolated)
 	_ = os.RemoveAll(filepath.Join(c.RootDir, ".cache", "validate"))
 	SweepTemp(c.RootDir, c.VolumeBackupDir, 24*time.Hour, time.Now())
+	volumes.SweepParts(a.backupDir(), time.Now())
 	return a, nil
 }
 

@@ -259,7 +259,8 @@ export interface VolumeAgentMethods {
   /** a folder of a backup: from its manifest's list, or (older backups) read from its archive */
   'volume.backup.files': {
     p: BackupRef & { path: string };
-    r: { entries: BackupFolderEntry[]; total: number; from: 'manifest' | 'archive' };
+    /** here: how many entries this folder has, when that is more than one answer holds (the first 20 000 are here) */
+    r: { entries: BackupFolderEntry[]; total: number; from: 'manifest' | 'archive'; here?: number };
   };
   /** what restoring these paths would write, and what of it is already in the target volume */
   'volume.backup.plan': {

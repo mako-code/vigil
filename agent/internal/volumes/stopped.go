@@ -4,14 +4,17 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
 	"github.com/mako-code/vigil/agent/internal/dockerx"
+	"github.com/mako-code/vigil/agent/internal/safe"
 )
 
 // StoppedFile is where the agent notes, in its data folder, the containers it stopped and has not started again.
@@ -23,16 +26,20 @@ type stoppedContainer struct {
 	Name string `json:"name"`
 	// StartedAt is when it had last started: one still running since then may be stopping yet
 	StartedAt string `json:"started_at"`
+	// Paused is one that was paused: it is again, once it started
+	Paused bool `json:"paused,omitempty"`
 }
 
-// journal is that note, written before a container is stopped: an agent killed in the middle of a backup reads it when
-// it starts again, so an app is never left down.
-type journal struct {
+func (c stoppedContainer) key() string { return c.ID }
+
+// journal is that note, written before a container is stopped (or a service scaled to 0): an agent killed in the middle
+// of a backup reads it when it starts again, so an app is never left down.
+type journal[T interface{ key() string }] struct {
 	mu   sync.Mutex
 	path string
 }
 
-func (j *journal) read() ([]stoppedContainer, error) {
+func (j *journal[T]) read() ([]T, error) {
 	b, err := os.ReadFile(j.path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -40,12 +47,12 @@ func (j *journal) read() ([]stoppedContainer, error) {
 	if err != nil {
 		return nil, err
 	}
-	var list []stoppedContainer
+	var list []T
 	return list, json.Unmarshal(b, &list)
 }
 
 // write puts the whole list in place at once: a kill leaves the old note or the new one, never half of one.
-func (j *journal) write(list []stoppedContainer) error {
+func (j *journal[T]) write(list []T) error {
 	if len(list) == 0 {
 		err := os.Remove(j.path)
 		if errors.Is(err, os.ErrNotExist) {
@@ -61,7 +68,7 @@ func (j *journal) write(list []stoppedContainer) error {
 		return err
 	}
 	// a temporary file is made 0600
-	f, err := os.CreateTemp(filepath.Dir(j.path), StoppedFile+".*")
+	f, err := os.CreateTemp(filepath.Dir(j.path), filepath.Base(j.path)+".*")
 	if err != nil {
 		return err
 	}
@@ -81,8 +88,8 @@ func (j *journal) write(list []stoppedContainer) error {
 	return err
 }
 
-// change writes the list without the container id, and with add when there is one.
-func (j *journal) change(id string, add *stoppedContainer) error {
+// change writes the list without the one of this id, and with add when there is one.
+func (j *journal[T]) change(id string, add *T) error {
 	if j.path == "" {
 		return nil
 	}
@@ -91,7 +98,7 @@ func (j *journal) change(id string, add *stoppedContainer) error {
 	// a note that cannot be read names nobody; it must not keep every later backup from running
 	list, _ := j.read()
 	n := len(list)
-	list = slices.DeleteFunc(list, func(c stoppedContainer) bool { return c.ID == id })
+	list = slices.DeleteFunc(list, func(c T) bool { return c.key() == id })
 	if add == nil && len(list) == n {
 		return nil
 	}
@@ -125,19 +132,26 @@ func (v *Volumes) StartLeft(ctx context.Context, log *slog.Logger) {
 	if err != nil {
 		log.Warn("The note of the containers a backup or a restore had stopped cannot be read, so none is started again: " + err.Error())
 	}
-	if len(left) == 0 {
+	scaled, err := v.scaled.read()
+	if err != nil {
+		log.Warn("The note of the services a backup or a restore had scaled to 0 cannot be read, so none is scaled back: " + err.Error())
+	}
+	if len(left)+len(scaled) == 0 {
 		return
 	}
 	done := make(chan struct{})
 	v.startingLeft = done
-	go func() {
+	safe.Go(func() {
 		defer close(done)
 		var wg sync.WaitGroup
 		for _, c := range left {
-			wg.Go(func() { v.startOneLeft(ctx, log, c) })
+			wg.Go(func() { _ = safe.Do(func() { v.startOneLeft(ctx, log, c) }) })
+		}
+		for _, x := range scaled {
+			wg.Go(func() { _ = safe.Do(func() { v.scaleOneLeft(ctx, log, x) }) })
 		}
 		wg.Wait()
-	}()
+	})
 }
 
 func (v *Volumes) startOneLeft(ctx context.Context, log *slog.Logger, c stoppedContainer) {
@@ -194,6 +208,7 @@ func (v *Volumes) startOneLeft(ctx context.Context, log *slog.Logger, c stoppedC
 		err = v.D.JSON(ctx, dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/start", Kind: "container"}, nil)
 		switch {
 		case err == nil || dockerx.Status(err) == 304:
+			v.pauseAgain(ctx, c)
 			forget()
 			log.Info("Started " + c.Name + " again: the agent stopped in the middle of a backup or a restore that had stopped it")
 			return
@@ -220,5 +235,146 @@ func (v *Volumes) afterLeft(ctx context.Context) error {
 		return nil
 	case <-ctx.Done():
 		return ctx.Err()
+	}
+}
+
+// pauseAgain pauses a container that was paused before it was stopped.
+func (v *Volumes) pauseAgain(ctx context.Context, c stoppedContainer) {
+	if c.Paused {
+		_ = v.D.JSON(ctx, dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/pause", Kind: "container"}, nil)
+	}
+}
+
+func namesOf(list []user) string {
+	names := make([]string, len(list))
+	for i, c := range list {
+		names[i] = c.Name
+	}
+	return strings.Join(names, " ")
+}
+
+// stopAll stops what runs of these: services first (scaled to 0, or the swarm would start a task again at once), then
+// containers. What cannot be stopped is known before anything is. It answers what it stopped, also when it fails.
+func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, error) {
+	var stopped, running []user
+	services := map[string]bool{}
+	var ids []string
+	for _, c := range list {
+		switch {
+		case !c.Running:
+		case c.self:
+			return nil, fmt.Errorf("%s is Vigil's own container, and stopping it would end this too. Nothing was stopped. Vigil's own data is backed up under Settings, Backups.", c.Name)
+		case c.Service != "":
+			if !services[c.Service] {
+				services[c.Service] = true
+				ids = append(ids, c.Service)
+			}
+		default:
+			running = append(running, c)
+		}
+	}
+	var scale []*scaledService
+	for _, id := range ids {
+		x, err := v.scalable(ctx, id)
+		if err != nil {
+			return nil, fmt.Errorf("%w. Nothing was stopped.", err)
+		}
+		if x != nil {
+			scale = append(scale, x)
+		}
+	}
+	for _, x := range scale {
+		L.Stage("Scale to 0", "docker service scale "+x.Name+"=0")
+		if err := v.scaled.change(x.ID, x); err != nil {
+			return stopped, fmt.Errorf("%s was not scaled to 0: the agent could not note that it has to be scaled back: %w", x.Name, err)
+		}
+		stopped = append(stopped, user{ID: x.ID, Name: x.Name, scaled: x})
+		if err := v.scaleDown(ctx, x); err != nil {
+			return stopped, err
+		}
+		L.Out(fmt.Sprintf("Scaled %s from %d to 0: its tasks have stopped", x.Name, x.Replicas))
+		L.End(true)
+	}
+	if len(running) == 0 {
+		return stopped, nil
+	}
+	L.Stage("Stop containers", "docker stop "+namesOf(running))
+	for _, c := range running {
+		if err := ctx.Err(); err != nil {
+			return stopped, err
+		}
+		now, err := v.look(ctx, c.ID)
+		if err != nil {
+			return stopped, err
+		}
+		note := &stoppedContainer{ID: c.ID, Name: c.Name, StartedAt: now.State.StartedAt, Paused: c.Paused}
+		if err := v.stopped.change(c.ID, note); err != nil {
+			return stopped, fmt.Errorf("%s was not stopped: the agent could not note that it has to be started again: %w", c.Name, err)
+		}
+		stopped = append(stopped, c)
+		// Docker goes on with a stop whose caller went away, and a start asked before it is through does nothing: a
+		// cancelled call sees the stop end, then starts the container again
+		if err := v.D.JSON(context.WithoutCancel(ctx), dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/stop", Kind: "container"}, nil); err != nil && dockerx.Status(err) != 304 {
+			return stopped, err
+		}
+		// one that restarts by itself can have started once more before the stop came
+		if now, err := v.look(context.WithoutCancel(ctx), c.ID); err == nil && now.State.StartedAt != note.StartedAt {
+			note.StartedAt = now.State.StartedAt
+			_ = v.stopped.change(c.ID, note)
+		}
+		L.Out("Stopped " + c.Name)
+	}
+	if err := ctx.Err(); err != nil {
+		return stopped, err
+	}
+	L.End(true)
+	return stopped, nil
+}
+
+func (v *Volumes) startAll(L *Steps, list []user) {
+	var containers []user
+	for _, c := range list {
+		if c.scaled == nil {
+			containers = append(containers, c)
+		}
+	}
+	if len(containers) > 0 {
+		L.Stage("Start containers", "docker start "+namesOf(containers))
+		ok := true
+		for _, c := range containers {
+			err := v.D.JSON(context.Background(), dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/start", Kind: "container"}, nil)
+			started := err == nil || dockerx.Status(err) == 304
+			if started {
+				v.pauseAgain(context.Background(), stoppedContainer{ID: c.ID, Paused: c.Paused})
+				L.Out("Started " + c.Name)
+			} else {
+				ok = false
+				L.Err(c.Name + " did not start: " + err.Error())
+			}
+			if started || dockerx.IsNotFound(err) {
+				if err := v.stopped.change(c.ID, nil); err != nil {
+					L.Err("Could not take " + c.Name + " off the note of stopped containers: " + err.Error())
+				}
+			}
+		}
+		L.End(ok)
+	}
+	for _, c := range list {
+		if c.scaled == nil {
+			continue
+		}
+		L.Stage("Scale back", fmt.Sprintf("docker service scale %s=%d", c.Name, c.scaled.Replicas))
+		said, err := v.scaleBack(context.Background(), *c.scaled)
+		if err != nil {
+			// the note stays: the agent tries once more when it next starts
+			L.Err(c.Name + " was not scaled back: " + err.Error())
+			L.End(false)
+			continue
+		}
+		L.Out(said)
+		if err := v.scaled.change(c.ID, nil); err != nil {
+			L.Err("Could not take " + c.Name + " off the note of scaled services: " + err.Error())
+		}
+		L.End(true)
 	}
 }
