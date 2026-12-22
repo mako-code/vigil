@@ -43,7 +43,7 @@ export default {
   'diagnostics.fixCompose': "Installiere das Docker-Compose-Plugin auf {name}: Apps werden damit deployt.",
   'diagnostics.fixConnect': "Prüfe, ob der Agent auf {name} läuft und ob Agent und Core einander erreichen.",
   'diagnostics.fixEngine': "Prüfe, ob {engine} auf {name} läuft und ob der Agent {socket} öffnen kann.",
-  'diagnostics.fixForwarder': "Wenn das dein Reverse-Proxy ist, setz VIGIL_TRUSTED_PROXIES auf {address}: Bis dahin zählen alle dahinter als eine Adresse, und falsche Anmeldungen sperren sie gemeinsam aus. Wenn du keinen Proxy betreibst, hat jemand den Header selbst gesendet.",
+  'diagnostics.fixForwarder': "Wenn das dein Reverse-Proxy ist, füg {address} zu VIGIL_TRUSTED_PROXIES hinzu (mehrere Adressen durch Kommas getrennt): Bis dahin zählen alle dahinter als eine Adresse, und falsche Anmeldungen sperren sie gemeinsam aus. Wenn du keinen Proxy betreibst, hat jemand den Header selbst gesendet.",
   'diagnostics.fixOthersOpen': "Gib ihre Tokens, Passwörter und Adressen erneut ein: Der Vault-Schlüssel, mit dem sie versiegelt wurden, ist nicht hier.",
   'diagnostics.fixReach': "Prüfe {domain} vom Host von Core aus: DNS, ein Proxy oder eine Firewall könnte im Weg sein.",
   'diagnostics.fixSecretsOpen': "Gib diese Secrets erneut ein: Der Vault-Schlüssel, mit dem sie versiegelt wurden, ist nicht hier. Wenn du ihn noch hast, leg ihn in keys/old im Datenverzeichnis von Core ab und starte Core neu.",
