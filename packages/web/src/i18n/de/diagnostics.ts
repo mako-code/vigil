@@ -47,7 +47,7 @@ export default {
   'diagnostics.fixOthersOpen': "Gib ihre Tokens, Passwörter und Adressen erneut ein: Der Vault-Schlüssel, mit dem sie versiegelt wurden, ist nicht hier.",
   'diagnostics.fixReach': "Prüfe {domain} vom Host von Core aus: DNS, ein Proxy oder eine Firewall könnte im Weg sein.",
   'diagnostics.fixSecretsOpen': "Gib diese Secrets erneut ein: Der Vault-Schlüssel, mit dem sie versiegelt wurden, ist nicht hier. Wenn du ihn noch hast, leg ihn in keys/old im Datenverzeichnis von Core ab und starte Core neu.",
-  'diagnostics.fixSetting': "Korrigiere den Wert dort, wo die Umgebung von Core steht (in der Compose-Datei oder ihrer .env), und starte Core neu. Das Log von Core sagt, was die Einstellung annimmt.",
+  'diagnostics.fixSetting': "Korrigiere den Wert dort, wo die Umgebung von Core steht (in der Compose-Datei oder ihrer .env), und starte Core neu. Im Log von Core steht, welche Werte gelten.",
   'diagnostics.forwarderNotTrusted': "{address} gibt Clients in X-Forwarded-For an, und Core vertraut dieser Adresse nicht",
   'diagnostics.gitAndRegistries': "Git und Registrys",
   'diagnostics.gitProvider': "Git-Provider",

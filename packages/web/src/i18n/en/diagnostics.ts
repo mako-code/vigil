@@ -45,7 +45,7 @@ export default {
   'diagnostics.fixOthersOpen': "Enter their tokens, passwords and addresses again: the vault key that sealed them is not here.",
   'diagnostics.fixReach': "Check {domain} from Core's host: its DNS, a proxy or a firewall in the way.",
   'diagnostics.fixSecretsOpen': "Enter these secrets again: the vault key that sealed them is not here. If you still have it, put it into keys/old in Core's data directory and restart Core.",
-  'diagnostics.fixSetting': "Correct it where Core's environment is set (the compose file or its .env), then restart Core. Core's log says what the setting takes.",
+  'diagnostics.fixSetting': "Correct it where Core's environment is set (the compose file or its .env), then restart Core. Core's log names the values it accepts.",
   'diagnostics.forwarderNotTrusted': "{address} names clients in X-Forwarded-For, and Core does not trust it",
   'diagnostics.gitAndRegistries': "Git and registries",
   'diagnostics.gitProvider': "Git provider",

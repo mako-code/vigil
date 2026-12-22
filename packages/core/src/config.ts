@@ -31,7 +31,7 @@ const wrong = (name: string, value: string, takes: string) =>
   new Error(`VIGIL_${name}: ${JSON.stringify(value.slice(0, 200))} is not ${takes}`);
 
 /** A setting whose value Core cannot use, and what it goes by instead ('' when the value is left out). */
-export interface IgnoredSetting {
+interface IgnoredSetting {
   name: string;
   value: string;
   used: string;
