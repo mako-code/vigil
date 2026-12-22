@@ -37,7 +37,7 @@ let v: Vigil;
 const sweep = () => {
   for (const id of tryDind('service', 'ls', '-q', '--filter', `name=${P}`).split('\n').filter(Boolean)) tryDind('service', 'rm', id);
   for (const id of tryDind('ps', '-aq', '--filter', `name=${P}`).split('\n').filter(Boolean)) tryDind('rm', '-f', id);
-  for (const kind of ['config', 'secret'])
+  for (const kind of ['config', 'secret', 'network'])
     for (const id of tryDind(kind, 'ls', '-q', '--filter', `name=${P}`).split('\n').filter(Boolean)) tryDind(kind, 'rm', id);
 };
 before(async () => {
