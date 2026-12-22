@@ -25,12 +25,14 @@ import {
   parseAllDocuments,
   Scalar,
   YAMLMap,
+  YAMLSeq,
   type Node,
   type Pair,
 } from 'yaml';
 import { RESOURCE_META, RESOURCE_TYPES, type ResourceType } from './common.ts';
-import { CONFIG_SCHEMAS, RoleConfigSchema, RoleDocSchema, SecretDeclSchema, stepKindOf } from './resources.ts';
+import { CONFIG_SCHEMAS, inferAppSource, RoleConfigSchema, RoleDocSchema, SecretDeclSchema, stepKindOf } from './resources.ts';
 import { secretKey } from './secret-paths.ts';
+import { composeEnvLine, readComposeEnvLine } from './compose-env.ts';
 import { EXECUTIONS, type ExecutionMeta } from './executions.ts';
 import { coreText } from './i18n/core.ts';
 import type { Locale } from './i18n/locales.ts';
@@ -77,6 +79,8 @@ interface ReadResource extends Placed {
   deploy: boolean;
   after: string[];
   config: Obj;
+  /** an app whose file names no `source`: the one in `config` is read off what it declares */
+  source_inferred?: true;
 }
 /** One value of a secret (kind `Secret`): its name in its folder, for the base environment, one environment, or one server or swarm. */
 interface ReadSecret extends Placed {
@@ -413,7 +417,8 @@ function walk(w: Walk, node: unknown, schema: JS | undefined, path: Path, seen: 
     return out;
   }
   if (isMap(n)) {
-    // the shorthand: `environment` written as a map, where the schema has text (KEY=value lines)
+    // the shorthand: `environment` written as a map, where the schema has text (KEY=value lines, quoted where compose
+    // would cut the value or take its own quotes off)
     if (kinds && kinds.has('string') && !kinds.has('object') && lastKey(path) === 'environment') {
       const lines: string[] = [];
       for (const it of n.items) {
@@ -421,7 +426,7 @@ function walk(w: Walk, node: unknown, schema: JS | undefined, path: Path, seen: 
         let v = it.value as unknown;
         if (isAlias(v)) v = v.resolve(w.doc);
         if (v === null || v === undefined || (isScalar(v) && v.value === null)) lines.push(`${k}=`);
-        else if (isScalar(v)) lines.push(`${k}=${v.type === 'PLAIN' ? String(v.source ?? v.value) : String(v.value)}`);
+        else if (isScalar(v)) lines.push(composeEnvLine(k, v.type === 'PLAIN' ? String(v.source ?? v.value) : String(v.value)));
         else w.problem([...path, k], 'err.sync.wrongType', { key: k, expected: 'string', value: '…' });
       }
       return lines.length ? `${lines.join('\n')}\n` : '';
@@ -574,6 +579,8 @@ function prepConfig(type: ResourceType, raw: unknown): Obj {
       c.source ??= 'image';
       delete c.image;
     }
+    // no `source`: what it declares says it (a repository, an image, a folder), before the schema fills in its default
+    c.source ??= inferAppSource(c);
     const svc = c.service;
     if (isObj(svc)) {
       if ('build' in svc) {
@@ -639,10 +646,15 @@ function parseConfig(
 }
 
 // ------------------------------------------------------------------ references
+/** Text a run fills in (`${{ inputs.X }}`, `${{ secrets.X }}`, `${{ steps.X }}`): what it names is decided then. */
+const filledLater = (v: unknown): v is string => typeof v === 'string' && v.includes('${{');
 /** Every name a config points at: where it is (Vigil's keys) and the kind it names. */
-function referencesOf(type: ResourceType, c: Obj): { path: Path; kind: ResourceType; name: string }[] {
-  const out: { path: Path; kind: ResourceType; name: string }[] = [];
+export function referencesOf(type: ResourceType, c: Obj): { path: Path; kind: ResourceType; name: string; later?: true }[] {
+  const out: { path: Path; kind: ResourceType; name: string; later?: true }[] = [];
   const one = (path: Path, kind: ResourceType, v: unknown) => typeof v === 'string' && v && out.push({ path, kind, name: v });
+  /** in a workflow's step a name may be filled in as it runs (`${{ inputs.app }}`): nothing to look up before (`later`) */
+  const inStep = (path: Path, kind: ResourceType, v: unknown) =>
+    filledLater(v) ? void out.push({ path, kind, name: v, later: true }) : void one(path, kind, v);
   one(['server_id'], 'Server', c.server_id);
   one(['swarm_id'], 'Swarm', c.swarm_id);
   if (Array.isArray(c.server_ids)) c.server_ids.forEach((x, i) => one(['server_ids', i], 'Server', x));
@@ -653,11 +665,11 @@ function referencesOf(type: ResourceType, c: Obj): { path: Path; kind: ResourceT
     const step = (x: Obj, path: Path) => {
       if (x.kind === 'parallel' || Array.isArray(x.steps))
         return ((x.steps as Obj[]) ?? []).forEach((y, j) => y && step(y, [...path, 'steps', j]));
-      if (x.kind === 'checkout' || 'repo' in x) return one([...path, 'server'], 'Server', x.server);
+      if (x.kind === 'checkout' || 'repo' in x) return inStep([...path, 'server'], 'Server', x.server);
       const meta = (EXECUTIONS as Record<string, ExecutionMeta>)[String(x.call ?? '')];
       const params = x.params as Obj | undefined;
       if (!meta || meta.target === 'System' || !meta.key || !params || (typeof x.targets === 'string' && x.targets.trim())) return;
-      one([...path, 'params', meta.key], meta.target, params[meta.key]);
+      inStep([...path, 'params', meta.key], meta.target, params[meta.key]);
     };
     ((c.steps as Obj[]) ?? []).forEach((x, i) => x && typeof x === 'object' && step(x, ['steps', i]));
   }
@@ -783,8 +795,11 @@ export function readSyncFiles(files: SyncFile[], o: ReadOptions = {}): ReadResul
     }
     const config = parsed.config;
     if (t === 'Server') delete config.local;
+    const declares = isObj(p.value.config) ? p.value.config : {};
+    // an image written alone (`image:`) says it is an image app
+    const source_inferred = t === 'App' && declares.source === undefined && typeof declares.image !== 'string';
     for (const ref of referencesOf(t, config)) {
-      if (declared.get(ref.kind)?.has(ref.name)) continue;
+      if (ref.later || declared.get(ref.kind)?.has(ref.name)) continue;
       const known = o.known?.(ref.kind);
       if (known?.includes(ref.name)) continue;
       // offline, a reference is checked only against a kind the files declare
@@ -805,6 +820,7 @@ export function readSyncFiles(files: SyncFile[], o: ReadOptions = {}): ReadResul
       deploy: p.value.deploy === true,
       after: Array.isArray(p.value.after) ? p.value.after.map(String) : [],
       config,
+      ...(source_inferred ? { source_inferred: true as const } : {}),
       ...place,
     });
   }
@@ -914,6 +930,7 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
   const found: Pending[] = [];
   const local: SyncProblem[] = [];
   let anyKind = false;
+  const textLines = docs.some((d) => d.errors.length) ? text.split('\n') : [];
   docs.forEach((doc, di) => {
     const refLines = new Set<number>();
     for (const e of doc.errors) {
@@ -922,7 +939,7 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
         .slice(e.pos[0], e.pos[0] + 64)
         .split('\n')[0]
         .trim();
-      const lineText = text.split('\n')[(at?.line ?? 1) - 1] ?? '';
+      const lineText = textLines[(at?.line ?? 1) - 1] ?? '';
       // `params: { url: ${{ secrets.HOOK }} }`: braces inside braces or brackets end the value; quoted, it is one
       const ref = /(?<!["'])\$\{\{[^}\n]*\}\}/.exec(lineText)?.[0];
       if (
@@ -941,8 +958,7 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
         refLines.add(at?.line ?? 0);
       } else if (e.code === 'BAD_ALIAS' || (e.code === 'MISSING_CHAR' && word.startsWith('*')) || word.startsWith('*')) {
         // `pattern: *` reads as an alias in YAML
-        const line = text.split('\n')[(at?.line ?? 1) - 1] ?? '';
-        const km = /^\s*-?\s*([\w.-]+)\s*:/.exec(line);
+        const km = /^\s*-?\s*([\w.-]+)\s*:/.exec(lineText);
         local.push({
           level: 'error',
           file: f.path,
@@ -952,8 +968,7 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
           params: { key: km?.[1] ?? 'value', text: word || '*' },
         });
       } else if (e.code === 'DUPLICATE_KEY') {
-        const line = text.split('\n')[(at?.line ?? 1) - 1] ?? '';
-        const km = /^\s*-?\s*([\w.$-]+)\s*:/.exec(line);
+        const km = /^\s*-?\s*([\w.$-]+)\s*:/.exec(lineText);
         local.push({
           level: 'error',
           file: f.path,
@@ -1067,16 +1082,15 @@ function styled(doc: Document, flowMaps = true) {
   const visit = (n: unknown, depth: number, key: string, item = false) => {
     if (isSeq(n)) {
       const plain = n.items.every((x) => isScalar(x) && (typeof x.value !== 'string' || !x.value.includes('\n')));
-      if (plain && width(n) <= 64) n.flow = true;
+      if (plain && width(n) <= 64) onOneLine(n);
       n.items.forEach((x) => visit(x, depth + 1, key, true));
     } else if (isMap(n)) {
       // a small map below the document's own keys and its config reads best on one line ({ type: Sleep, params: … });
       // a list's item stays a block (`- execution: { … }`)
       if (flowMaps && !item && depth >= 2 && key !== 'config' && n.items.length && width(n) <= 64) {
-        n.flow = true;
         const flowAll = (x: unknown) => {
           if (isSeq(x) || isMap(x)) {
-            x.flow = true;
+            onOneLine(x);
             for (const it of x.items) flowAll(isPair(it) ? it.value : it);
           }
         };
@@ -1084,55 +1098,35 @@ function styled(doc: Document, flowMaps = true) {
         return;
       }
       for (const it of n.items as Pair[]) visit(it.value, depth + 1, String(isScalar(it.key) ? it.key.value : ''));
-    } else if (isScalar(n) && typeof n.value === 'string' && n.value.includes('\n')) n.type = 'BLOCK_LITERAL';
+    } else if (isScalar(n) && typeof n.value === 'string' && n.value.includes('\n'))
+      // a block of nothing but white space does not say how much of it is the text
+      n.type = /\S/.test(n.value) ? 'BLOCK_LITERAL' : 'QUOTE_DOUBLE';
   };
   visit(doc.contents, 0, '');
 }
-/** Flow lists without the padding flow maps have: `[main, dev]` beside `{ push: [main] }` (outside quoted text). */
-function tightLists(text: string): string {
-  let out = '';
-  let q: '"' | "'" | '' = '';
-  const flow: string[] = [];
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (q) {
-      out += c;
-      if (c === '\\' && q === '"') out += text[++i] ?? '';
-      else if (c === q) q = '';
-      continue;
-    }
-    if (c === '\n') flow.length = 0;
-    if ((c === '"' || c === "'") && (flow.length || /[:\-[{,]\s*$/.test(out.slice(-3)))) {
-      q = c;
-      out += c;
-      continue;
-    }
-    const before = out.replace(/[ \t]+$/, '').slice(-1);
-    if ((c === '[' || c === '{') && (flow.length || before === ':' || before === '-' || before === '')) {
-      flow.push(c);
-      out += c;
-      if (c === '[' && text[i + 1] === ' ') i++;
-      continue;
-    }
-    if (flow.length && (c === ']' || c === '}')) {
-      const open = flow.pop();
-      if (open === '[' && out.endsWith(' ')) out = out.slice(0, -1);
-      out += c;
-      continue;
-    }
-    out += c;
-  }
-  return out;
+/** A list on one line: without the padding maps on one line have (`[main, dev]` beside `{ push: [main] }`). */
+function onOneLine(n: YAMLMap | YAMLSeq) {
+  n.flow = true;
+  const pad = isSeq(n) ? '' : ' ';
+  const draw = n.toString;
+  // the library pads both alike, so each says its own as it is written: the finished text is never searched for brackets,
+  // which stand in people's own text too (`[ -f x ]` in a script)
+  Object.defineProperty(n, 'toString', {
+    value(this: typeof n, ctx?: object, ...rest: []) {
+      return draw.call(this, (ctx ? { ...ctx, flowCollectionPadding: pad } : ctx) as never, ...rest);
+    },
+  });
 }
 /** One document as YAML text: keys in reading order, multi-line text as a block (`|`), short lists in a line. */
 export function yamlDocument(o: Obj): string {
   const doc = new Document(ordered(o), { version: '1.2' } as never);
   styled(doc);
-  return tightLists(doc.toString({ lineWidth: 0, blockQuote: 'literal', flowCollectionPadding: true } as never));
+  return doc.toString({ lineWidth: 0, blockQuote: 'literal' });
 }
 /** Documents as one file: the schema line (when given), then each document after `---`. */
 export function yamlFile(docs: string[], schemaUrl?: string): string {
-  const body = docs.map((d) => d.trimEnd()).join('\n---\n');
+  // one line end only: a document may end in a text whose own blank lines count (`|+`)
+  const body = docs.map((d) => d.replace(/\n$/, '')).join('\n---\n');
   return `${schemaUrl ? `${schemaLine(schemaUrl)}\n` : ''}${body}${docs.length ? '\n' : ''}`;
 }
 
@@ -1151,9 +1145,7 @@ const lineEnd = (src: string, at: number) => {
 function pairText(key: string, v: unknown, indent: number): string {
   const doc = new Document({ [key]: v }, { version: '1.2' } as never);
   styled(doc);
-  const lines = tightLists(doc.toString({ lineWidth: 0, blockQuote: 'literal', flowCollectionPadding: true } as never))
-    .replace(/\n$/, '')
-    .split('\n');
+  const lines = doc.toString({ lineWidth: 0, blockQuote: 'literal' }).replace(/\n$/, '').split('\n');
   return lines.map((l, i) => (i === 0 || !l ? l : ' '.repeat(indent) + l)).join('\n');
 }
 /** a value in flow style (inside `{ … }` or `[ … ]`) */
@@ -1161,12 +1153,12 @@ function flowText(v: unknown): string {
   const doc = new Document(v, { version: '1.2' } as never);
   const mark = (n: unknown) => {
     if (isSeq(n) || isMap(n)) {
-      n.flow = true;
+      onOneLine(n);
       for (const it of n.items) mark(isPair(it) ? it.value : it);
-    }
+    } else if (isScalar(n) && typeof n.value === 'string' && n.value.includes('\n')) n.type = 'QUOTE_DOUBLE';
   };
   mark(doc.contents);
-  return tightLists(doc.toString({ lineWidth: 0, flowCollectionPadding: true } as never)).replace(/\n$/, '');
+  return doc.toString({ lineWidth: 0 }).replace(/\n$/, '');
 }
 
 /**
@@ -1177,24 +1169,43 @@ function flowText(v: unknown): string {
  * key (`<<: *base`) is never edited there: the document gets a key of its own instead. `defaults`: what a key left out
  * means (where a merge supplies another value for it, the default is written as the document's own key).
  */
-export function editYamlDocument(text: string, index: number, want: Obj, defaults: Obj = {}): string {
+export const editYamlDocument = (text: string, index: number, want: Obj, defaults: Obj = {}): string =>
+  editYamlDocuments(text, [{ index, want, defaults }]);
+/** Several documents of one file at once (each at most once): the file is read and written once, whatever it holds. */
+export function editYamlDocuments(text: string, edits: { index: number; want: Obj; defaults?: Obj }[]): string {
   const { docs, text: src } = parseYamlDocs(text);
-  const doc = docs[index];
-  if (!doc || doc.errors.length || !isMap(doc.contents)) return text;
   const splices: Splice[] = [];
+  for (const e of edits) editDocument(docs[e.index], src, e.want, e.defaults ?? {}, splices);
+  if (!splices.length) return text;
+  // two put in at one place stay in the order they were found (a map's last key before its parent's next one)
+  const at = new Map(splices.map((s, i) => [s, i]));
+  splices.sort((a, b) => a.from - b.from || a.to - b.to || at.get(a)! - at.get(b)!);
+  const out: string[] = [];
+  let from = 0;
+  for (const s of splices) {
+    out.push(src.slice(from, s.from), s.text);
+    from = s.to;
+  }
+  return restoreDirectives(text, `${out.join('')}${src.slice(from)}`);
+}
+function editDocument(doc: Document | undefined, src: string, want: Obj, defaults: Obj, splices: Splice[]) {
+  if (!doc || doc.errors.length || !isMap(doc.contents)) return;
   const js = (n: unknown): unknown => (n === null || n === undefined ? undefined : (n as { toJS: (d: Document) => unknown }).toJS(doc));
   const same = (a: unknown, b: unknown) => canonical(a) === canonical(b);
   const range = (n: unknown) => (n as Ranged | null)?.range;
+  /** text in lines of its own (`|`, `>`): its range takes in the line end after it, so it is never replaced in its place alone */
+  const isBlockText = (n: unknown) => isScalar(n) && (n.type === 'BLOCK_LITERAL' || n.type === 'BLOCK_FOLDED');
 
   const scalarText = (n: Scalar, v: unknown, flow: boolean): string | undefined => {
     if (typeof v === 'number' || typeof v === 'boolean') return String(v);
     if (typeof v !== 'string' || v.includes('\n')) return undefined;
-    if (n.type === 'QUOTE_SINGLE') return `'${v.replace(/'/g, "''")}'`;
-    if (n.type === 'QUOTE_DOUBLE') return JSON.stringify(v);
+    // eslint-disable-next-line no-control-regex
+    if (n.type === 'QUOTE_SINGLE' && !/[\x00-\x1f]/.test(v)) return `'${v.replace(/'/g, "''")}'`;
+    if (n.type === 'QUOTE_SINGLE' || n.type === 'QUOTE_DOUBLE') return JSON.stringify(v);
     if (n.type !== 'PLAIN') return undefined;
     const plain =
-      /^[A-Za-z_./@~^$-][\w ./:@+~^=$*,()'-]*$/.test(v) &&
-      !/[: ]$|: | #/.test(v) &&
+      /^[A-Za-z_./~^$-][\w ./:@+~^=$*,()'-]*$/.test(v) &&
+      !/[: ]$|: | #|^-(?:$| |--)|^\.\.\./.test(v) &&
       !/^(true|false|null|~)$/i.test(v) &&
       !(flow && /[,[\]{}]/.test(v));
     return plain ? v : JSON.stringify(v);
@@ -1209,16 +1220,21 @@ export function editYamlDocument(text: string, index: number, want: Obj, default
   };
   const envLines = (m: YAMLMap) =>
     (m.items as Pair[])
-      .map(
-        (it) =>
-          `${isScalar(it.key) ? it.key.value : ''}=${isScalar(it.value) ? String(it.value.type === 'PLAIN' ? (it.value.source ?? it.value.value ?? '') : (it.value.value ?? '')) : ''}`,
+      .map((it) =>
+        composeEnvLine(
+          isScalar(it.key) ? String(it.key.value) : '',
+          isScalar(it.value) ? String(it.value.type === 'PLAIN' ? (it.value.source ?? it.value.value ?? '') : (it.value.value ?? '')) : '',
+        ),
       )
       .join('\n');
   const envMap = (v: string): Obj | undefined => {
-    const lines = v.replace(/\n$/, '').split('\n');
-    return lines.every((l) => /^[A-Za-z_][\w.-]*=/.test(l))
-      ? Object.fromEntries(lines.map((l) => [l.slice(0, l.indexOf('=')), l.slice(l.indexOf('=') + 1)]))
-      : undefined;
+    // only lines a map says back exactly, each name once: anything else (a comment, another way of quoting) stays lines
+    const read = v
+      .replace(/\n$/, '')
+      .split('\n')
+      .map((l) => (/^[A-Za-z_][\w.-]*=/.test(l) ? readComposeEnvLine(l) : undefined));
+    if (!read.every((x) => x !== undefined) || new Set(read.map((x) => x.key)).size !== read.length) return undefined;
+    return Object.fromEntries(read.map((x) => [x.key, x.value]));
   };
 
   /** the lines of a block map's pair: from its key (or the line's start) to the end of its value's last line */
@@ -1281,7 +1297,7 @@ export function editYamlDocument(text: string, index: number, want: Obj, default
         Array.isArray(v) &&
         cur.items.length === v.length &&
         !cur.flow &&
-        cur.items.every((it) => !isAlias(it) && range(it))
+        cur.items.every((it) => !isAlias(it) && range(it) && !isBlockText(it))
       ) {
         cur.items.forEach((it, i) => {
           const want = v[i];
@@ -1345,7 +1361,7 @@ export function editYamlDocument(text: string, index: number, want: Obj, default
     const k = String(isScalar(pair.key) ? pair.key.value : '');
     const vr = cur && !isAlias(cur) ? cur.range : (cur as Ranged | null)?.range;
     const blockish = (Array.isArray(v) || isObj(v) || (typeof v === 'string' && v.includes('\n'))) && !inFlow;
-    if (!blockish && vr) {
+    if (!blockish && vr && !isBlockText(cur)) {
       into.push({
         from: vr[0],
         to: vr[1],
@@ -1367,9 +1383,6 @@ export function editYamlDocument(text: string, index: number, want: Obj, default
   };
 
   reconcile(doc.contents as YAMLMap, want, defaults, true);
-  let out = src;
-  for (const s of splices.sort((a, b) => b.from - a.from || b.to - a.to)) out = `${out.slice(0, s.from)}${s.text}${out.slice(s.to)}`;
-  return restoreDirectives(text, out);
 }
 /** a %YAML line made a comment for reading is put back as it was */
 function restoreDirectives(original: string, edited: string): string {
@@ -1392,7 +1405,7 @@ export function removeYamlDocument(text: string, index: number): string | null {
 /** A file with a document added at its end. */
 export function appendYamlDocument(text: string, docText: string): string {
   if (!text.trim()) return docText;
-  return `${text.replace(/\s*$/, '\n')}---\n${docText}`;
+  return `${text}${text.endsWith('\n') ? '' : '\n'}---\n${docText}`;
 }
 
 /** JSON with sorted keys: two values equal as data compare equal as text. */
@@ -1404,12 +1417,18 @@ export function canonical(v: unknown): string {
 }
 
 /** The documents a file holds as read (merges resolved): their kind and name, for finding where a resource lives. */
-export function documentsOf(text: string): { kind?: string; name?: string; key?: string; index: number }[] {
+export function documentsOf(text: string): { kind?: string; name?: string; key?: string; config?: Obj; index: number }[] {
   const { docs } = parseYamlDocs(text);
   return docs.map((d, index) => {
     if (d.errors.length || !isMap(d.contents)) return { index };
     const v = d.toJS() as Obj;
     const kind = typeof v.kind === 'string' ? v.kind : undefined;
-    return { kind, name: typeof v.name === 'string' ? v.name : undefined, key: kind ? identityOf(kind, v) : undefined, index };
+    return {
+      kind,
+      name: typeof v.name === 'string' ? v.name : undefined,
+      key: kind ? identityOf(kind, v) : undefined,
+      ...(isObj(v.config) ? { config: v.config } : {}),
+      index,
+    };
   });
 }

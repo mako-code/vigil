@@ -269,7 +269,9 @@ async function fleetStatus(_a: Args, h: ToolHelpers) {
 async function listResources(a: Args, h: ToolHelpers) {
   const t = a.type as ResourceType;
   const q = String(a.query ?? '').toLowerCase();
-  let xs = await call<any[]>(h, 'read', `List${RESOURCE_PLURALS[t]}`, {});
+  // a tag by its name or its id, as the list itself takes one; the rows carry ids, and are shown with the names
+  let xs = await call<any[]>(h, 'read', `List${RESOURCE_PLURALS[t]}`, a.tag ? { query: { tags: [a.tag] } } : {});
+  const tags = new Map((await call<any[]>(h, 'read', 'ListTags').catch(() => [])).map((x) => [x.id, x.name]));
   if (q)
     xs = xs.filter(
       (r) =>
@@ -279,7 +281,6 @@ async function listResources(a: Args, h: ToolHelpers) {
           .includes(q),
     );
   if (a.state) xs = xs.filter((r) => String(r.state).toLowerCase() === String(a.state).toLowerCase());
-  if (a.tag) xs = xs.filter((r) => (r.tags ?? []).includes(a.tag));
   const total = xs.length;
   return {
     type: t,
@@ -290,7 +291,7 @@ async function listResources(a: Args, h: ToolHelpers) {
       state: r.state,
       ...(r.template ? { template: true } : {}),
       ...(r.description ? { description: r.description } : {}),
-      ...(r.tags?.length ? { tags: r.tags } : {}),
+      ...(r.tags?.length ? { tags: r.tags.map((x: string) => tags.get(x) ?? x) } : {}),
       facts: r.info,
     })),
   };

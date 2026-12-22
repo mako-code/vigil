@@ -20,7 +20,7 @@
 import { basename } from 'node:path';
 import type { ComposeFolders, ComposeProjectDetail, ImportWarning } from '@vigil/shared';
 import { plainName } from './komodo.ts';
-import { envOfText, sharedFolder, type Found, type FoundApp, type FoundShared } from './found.ts';
+import { envOfFiles, sharedFolder, type Found, type FoundApp, type FoundShared } from './found.ts';
 
 /** the layers of a folder's environment, the first read first (a later key wins), as the tools layer them */
 const LAYERS = ['.env.git', 'stack.env', '.env', 'project.env'];
@@ -42,13 +42,14 @@ export function foundOfFolders(server: { id: string; name: string }, read: Compo
   for (const e of read.errors) notes.push({ code: 'fileUnread', params: { file: `${dir}/${e.path}`, why: e.contents.slice(0, 200) } });
   const shared: FoundShared[] = [];
   if (read.shared.length) {
-    const values = envOfText(...read.shared.map((f) => f.contents));
+    const { env: values, unread } = envOfFiles(read.shared.map((f) => f.contents));
     shared.push({
       id: dir,
       name: read.shared.map((f) => `${dir}/${f.path}`).join(', '),
       folder: sharedFolder(basename(dir) || 'root'),
       values,
       masked: [],
+      unread,
     });
   }
   const apps: FoundApp[] = [];
@@ -80,7 +81,10 @@ export function foundOfFolders(server: { id: string; name: string }, read: Compo
     else if (!near || !(near.running ?? near.containers ?? 1)) warnings.push({ code: 'notRunning', params: { project } });
     const layers = LAYERS.filter((l) => f.files.some((x) => x.path === l));
     if (layers.length > 1) warnings.push({ code: 'envLayered', params: { files: layers.join(', ') } });
-    const env = envOfText(...layers.map((l) => f.files.find((x) => x.path === l)!.contents));
+    const { env, unread } = envOfFiles(
+      layers.map((l) => f.files.find((x) => x.path === l)!.contents),
+      shared[0]?.values,
+    );
     // a project found by its labels is known by its project's name (Portainer's folders are numbers)
     let name = plainName(near ? near.name : f.name === '.' ? basename(dir) || 'app' : f.name, 200).trim() || 'app';
     if (used.has(name)) name = `${name}-${apps.length + 1}`;
@@ -95,6 +99,7 @@ export function foundOfFolders(server: { id: string; name: string }, read: Compo
       directory,
       files: f.compose_file ? [f.compose_file] : [],
       env,
+      env_unread: unread,
       ...(shared.length ? { shared: dir } : {}),
       hand_over: false,
       ...(elsewhere ? { skip_only: true } : {}),

@@ -22,8 +22,18 @@
  * goes on each read), makes one request at a time, and stops at the first refusal of the key (no retry).
  * Bounded: one answer MAX_ANSWER, everything MAX_TOTAL, MAX_PER_KIND of a kind, each request REQUEST_TIMEOUT.
  */
-import { parseEnv, type ImportListKind, type ImportWarning } from '@vigil/shared';
-import { branchOf, durationSeconds, gitOf, pathParts, type Found, type FoundAccount, type FoundApp, type FoundServer } from './found.ts';
+import type { ImportListKind, ImportWarning } from '@vigil/shared';
+import {
+  branchOf,
+  durationSeconds,
+  envOfFiles,
+  gitOf,
+  pathParts,
+  type Found,
+  type FoundAccount,
+  type FoundApp,
+  type FoundServer,
+} from './found.ts';
 import { CertificateNotTrusted, SourceError, sourceJson, type SourceAddress } from './source-http.ts';
 import { plainName, READ_DEADLINE } from './komodo.ts';
 
@@ -212,9 +222,12 @@ export async function readPortainer(address: SourceAddress, key: string): Promis
     const endpoint = String(num(k?.EndpointId));
     const g = k?.GitConfig && typeof k.GitConfig === 'object' ? k.GitConfig : undefined;
     const warnings: ImportWarning[] = [];
-    const env = arr(k?.Env)
-      .map((p) => ({ key: str(p?.name, 200), value: str(p?.value) }))
-      .filter((p) => p.key);
+    // Portainer writes them into an env file for compose, a NAME=value line each: what compose reads there is the value
+    const { env, unread } = envOfFiles(
+      arr(k?.Env)
+        .filter((p) => str(p?.name, 200))
+        .map((p) => `${str(p?.name, 200)}=${str(p?.value)}`),
+    );
     const autoUpdate = !!(k?.AutoUpdate && (str(k.AutoUpdate.Interval) || str(k.AutoUpdate.Webhook)));
     const sourceId = num(k?.GitSourceId);
     const polled = sources.find((s) => s.id === sourceId && s.interval);
@@ -279,6 +292,7 @@ export async function readPortainer(address: SourceAddress, key: string): Promis
           ...(pollS ? { poll_s: pollS } : {}),
         },
         env,
+        env_unread: unread,
         hand_over: autoUpdate || !!polled,
         warnings,
       };
@@ -301,6 +315,7 @@ export async function readPortainer(address: SourceAddress, key: string): Promis
         source: 'vigil',
         compose,
         env,
+        env_unread: unread,
         hand_over: false,
         warnings,
       };
@@ -351,7 +366,10 @@ export async function readPortainer(address: SourceAddress, key: string): Promis
         server: env,
         project: '',
         source: 'image',
-        env: parseEnv(envList.join('\n')),
+        // the engine's own list: each entry a name, `=`, and the value as it is
+        env: envList
+          .filter((e) => e.indexOf('=') > 0)
+          .map((e) => ({ key: e.slice(0, e.indexOf('=')), value: e.slice(e.indexOf('=') + 1) })),
         service: {
           name: cname,
           image: str(info?.Config?.Image, 1000) || image,

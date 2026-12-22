@@ -32,15 +32,16 @@ config:
 
 | Field | | Default |
 |---|---|---|
+| `name` | what the check is called; each check of an app needs a name of its own | `web` |
 | `kind` | `http` (a request) or `tcp` (a connection) | `http` |
 | `url` | HTTP: the address to ask | |
 | `host`, `port` | TCP: where to connect | |
 | `expect` | HTTP: the status codes that pass: `200-399`, `200,204`, `2xx` | `200-399` |
 | `keyword`, `keyword_absent` | HTTP: a word the answer must hold (or must not) | |
-| `interval_s` | seconds between probes, 5 to 86,400 | 60 |
+| `interval_s` | seconds between probes, 5 to 86,400; a shorter one counts from the save | 60 |
 | `timeout_s` | seconds a probe may take, 1 to 120 | 10 |
 | `retries` | failures in a row that are forgiven | 1 |
-| `tls_warn_days` | HTTPS: warn this many days before the certificate ends (0: never) | 14 |
+| `tls_warn_days` | HTTPS: warn this many days before the certificate ends (0: never, and an open warning closes) | 14 |
 | `tls_verify` | HTTPS checks verify the certificate and host name before sending the request. Turn this off only for trusted test endpoints without credentials. | on |
 | `enabled` | off keeps the check without probing | on |
 

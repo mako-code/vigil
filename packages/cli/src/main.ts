@@ -41,7 +41,8 @@
  *   vigil app start|stop|restart|pull|destroy <app>   that, and wait for it
  *   vigil app adopt <server> --project <p> | --container <c> [--name n]   what already runs there as an app (a
  *                                           container's first deploy recreates it under compose)
- *   vigil ssh <server> [command]            a shell on the server; with a command and no TTY (a pipe, --no-tty), its output and exit status
+ *   vigil ssh <server> [command]            a shell on the server; with a command and no TTY (a pipe, --no-tty), its output and exit status;
+ *                                           options after the command's first word are the command's own (this CLI's go before it)
  *   vigil exec <server> <container> [shell] a shell in a container
  *   vigil attach <server> <container>      attach to a container's main process (Ctrl-P Ctrl-Q detaches)
  *   vigil activity [-n 20]                  recent runs and changes
@@ -104,7 +105,7 @@
  *                                           volume; a file already there is replaced only with `--yes`)
  *   vigil decrypt-backup <file> --key-file <key> [-o out]   open an encrypted backup (.vgb) on this machine, no
  *                                           Core needed: Core's database back to a .db, a volume's to its .tar.gz
- *   vigil read|write <Name> [json]          any API call
+ *   vigil read|write <Name> [json | k=v…]   any API call
  *   vigil mcp                               Vigil's MCP server on stdin/stdout, for AI clients that run a command
  *                                           (Claude Desktop, editors): relays to Core's /mcp with this profile's key
  *   vigil profiles                          the profiles kept in ~/.config/vigil/config.json
@@ -121,7 +122,7 @@
  *   vigil version                           this CLI's version (also --version)
  *
  * Global: --profile <name> (or VIGIL_PROFILE), --url, --key, --secret (or VIGIL_URL, VIGIL_API_KEY, VIGIL_API_SECRET),
- *   --output text|json|github (github by default inside GitHub Actions).
+ *   --output text|json|github (github by default inside GitHub Actions); --json is --output json.
  *   --oidc (or VIGIL_OIDC=1) with --url: any command signs in with the CI job's own identity instead of a key
  *   (--rule <name> or VIGIL_OIDC_RULE; --audience or VIGIL_OIDC_AUDIENCE when it is not the URL).
  *   Prefer VIGIL_API_SECRET to --secret: other people on this machine can read a command line (ps).
@@ -174,7 +175,7 @@ const args: string[] = [];
 /** every option some command takes: one that none does is a slip of the hand, never passed over in silence */
 const KNOWN_FLAGS = new Set(
   `access address admin allow-http audience blueprint clear-admin-networks code comment commit container covers data-dir decidable
-  dry-run env expires fingerprint folder follow format from groups hand-over help hours if-changed image images insecure into key
+  dry-run env expires fingerprint folder follow format from groups hand-over help hours if-changed image images insecure into json key
   key-file markdown-file masked mine name no-inherit no-tty no-wait oidc only output password-stdin path pattern plain profile
   project quiet recursive ref required resources revoke-keys rule run secret server sign-in skip source-key split status stdin tags
   target timeout to url values version wait wait-approval yes`.split(/\s+/),
@@ -182,8 +183,18 @@ const KNOWN_FLAGS = new Set(
 const unknownFlags: string[] = [];
 /** what follows a bare `--`: a command of the person's own (`vigil secrets run -- npm start`), never read as flags */
 let command: string[] = [];
+/**
+ * `vigil ssh <server> <command>`: past the command's first word every argument is the command's (`rm -f x`, `tail -n 5`),
+ * as with ssh. Not when the command came as one quoted text ("df -h"), and never a last --no-tty, which is this CLI's.
+ */
+const inRemoteCommand = (i: number) =>
+  args[0] === 'ssh' && args.length > 2 && !/\s/.test(args[2]!) && !(i === argv.length - 1 && argv[i] === '--no-tty');
 for (let i = 0; i < argv.length; i++) {
   const a = argv[i];
+  if (inRemoteCommand(i)) {
+    args.push(a);
+    continue;
+  }
   if (a === '--') {
     command = argv.slice(i + 1);
     break;
@@ -201,6 +212,7 @@ for (let i = 0; i < argv.length; i++) {
         'version',
         'follow',
         'help',
+        'json',
         'quiet',
         'admin',
         'stdin',
@@ -562,7 +574,7 @@ const OUTPUTS = ['text', 'json', 'github'] as const;
 type Output = (typeof OUTPUTS)[number];
 const onGitHub = process.env.GITHUB_ACTIONS === 'true';
 function outputMode(): Output {
-  const o = String(flags.output ?? (onGitHub ? 'github' : 'text'));
+  const o = String(flags.json ? 'json' : (flags.output ?? (onGitHub ? 'github' : 'text')));
   if (!(OUTPUTS as readonly string[]).includes(o)) die('--output is text, json or github');
   return o as Output;
 }
@@ -595,6 +607,41 @@ function guardLog<T>(title: string, f: () => Promise<T>): Promise<T> {
   });
 }
 
+/** The wait ended before the run did, as with --timeout. */
+class GoesOn extends Error {}
+/** how long a wait goes on while Vigil does not answer (it restarts, a proxy in front of it does) */
+const OUT_OF_REACH_MS = 2 * 60_000;
+/**
+ * A run while it is waited for. Vigil out of reach for a moment says nothing of the run, so it is asked again; so does a
+ * CI job's credential that ended and cannot be renewed: the run goes on in Vigil (exit status 2).
+ */
+async function readRun(id: string, p: Profile, signal: AbortSignal): Promise<Run> {
+  for (let since = 0; ; await new Promise((r) => setTimeout(r, 2000))) {
+    signal.throwIfAborted();
+    await fresh(p);
+    const reply = await request('GetRun', { id }, p.url, authHeaders(p), signal).catch((e: Error) => {
+      signal.throwIfAborted();
+      return { ok: false as const, status: 0, error: `Cannot reach ${p.url}: ${e.message}` };
+    });
+    if (reply.ok) return reply.data as Run;
+    if (reply.status === 401 && p.token) {
+      printError("The job's credential ended after 15 minutes, and the run is not over: it goes on in Vigil");
+      throw new GoesOn();
+    }
+    if (![0, 429, 502, 503, 504].includes(reply.status)) {
+      printError(`GetRun: ${reply.error}`);
+      return exitAfterOutput(1);
+    }
+    if (!since) {
+      since = Date.now();
+      logLine(c.amber(`Vigil does not answer (${clean(reply.error)}): asking again`));
+    } else if (Date.now() - since > OUT_OF_REACH_MS) {
+      printError(clean(reply.error));
+      throw new GoesOn();
+    }
+  }
+}
+
 function waitRun(id: string, o: { deadline?: number }, p = profile()) {
   // CI job tokens are HTTP-only. Other clients can follow live until the connection closes.
   const socket = p.token
@@ -606,9 +653,12 @@ function waitRun(id: string, o: { deadline?: number }, p = profile()) {
   return followRun(id, {
     socket,
     deadline: o.deadline,
-    read: (signal) => api<Run>('GetRun', { id }, p, { signal }),
+    read: (signal) => readRun(id, p, signal),
     stage: (name, command) => logLine(c.bold(`▸ ${clean(name)}`) + (command ? c.dim(`  ${clean(command)}`) : '')),
     write: (text) => logWrite(c.dim(clean(text))),
+  }).catch((e): { u?: undefined; timedOut: true } => {
+    if (e instanceof GoesOn) return { timedOut: true };
+    throw e;
   });
 }
 
@@ -1073,18 +1123,28 @@ async function runPlain(server: string, command: string, p = profile()): Promise
   return exitAfterOutput(code ?? 255);
 }
 
+/** Parameters that are text whatever they look like: a commit of digits, the version 1.10, the tag 1e5. */
+const ALWAYS_TEXT = /(?:^|_)(?:commit|sha|version|tag|image|branch)$/i;
+/**
+ * A value typed as name=value: JSON where it is a list, an object, quoted text, true, false, null or a number that reads
+ * the same written back; anything else is the text as typed (1.10 is no 1.1, and 12e4567 no number at all).
+ */
+function typed(name: string, text: string): unknown {
+  if (ALWAYS_TEXT.test(name) && !/^\s*[[{"]/.test(text)) return text;
+  try {
+    const v: unknown = JSON.parse(text);
+    return typeof v === 'number' && String(v) !== text ? text : v;
+  } catch {
+    return text;
+  }
+}
 const params = (rest: string[]) => {
   const o: Record<string, unknown> = {};
   for (const kv of rest) {
     const at = kv.indexOf('=');
     if (at < 0) continue;
     const k = kv.slice(0, at);
-    const v = kv.slice(at + 1);
-    try {
-      o[k] = JSON.parse(v);
-    } catch {
-      o[k] = v;
-    }
+    o[k] = typed(k, kv.slice(at + 1));
   }
   return o;
 };
@@ -1424,15 +1484,15 @@ async function main() {
     }
     case 'ssh': {
       const server = rest[0] ?? die('Usage: vigil ssh <server> [command]');
-      const command = rest.slice(1).join(' ');
+      const remote = [...rest.slice(1), ...command].join(' ');
       // a command from a script or a pipe runs with no TTY (and so does one with --no-tty)
-      if (command.trim() && (!process.stdin.isTTY || flags['no-tty'])) return runPlain(server, command);
+      if (remote.trim() && (!process.stdin.isTTY || flags['no-tty'])) return runPlain(server, remote);
       const terminal = `cli-${process.pid}`;
       await api('CreateTerminal', {
         server,
         name: terminal,
         target: { type: 'Server', params: { server } },
-        command: rest.slice(1).join(' ') || undefined,
+        command: remote || undefined,
         recreate: 'Always',
       });
       return interactive('terminal', { server, terminal });
@@ -1732,7 +1792,16 @@ async function main() {
     case 'read':
     case 'write': {
       const name = rest[0] ?? die(`Usage: vigil ${cmd} <Name> [json]`);
-      const body = rest[1] ? JSON.parse(rest[1]) : params(rest.slice(1));
+      const stray = rest.slice(2).find((x) => !/^\w+=/.test(x));
+      let body: object;
+      if (rest[1] === undefined || /^\w+=/.test(rest[1])) body = params(rest.slice(1));
+      else
+        try {
+          body = JSON.parse(rest[1]) as object;
+        } catch (e) {
+          die(`The parameters are not JSON (${(e as Error).message}). Write them as '{"app": "web"}' or as app=web. Nothing was sent.`);
+        }
+      if (stray !== undefined) die(`"${stray}" is no parameter: write it as name=value. Nothing was sent.`);
       return console.log(JSON.stringify(await api(name, body), null, 2));
     }
     case 'mcp': {

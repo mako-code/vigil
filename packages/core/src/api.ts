@@ -17,7 +17,7 @@ import { batchMatches, findResource, stateOf } from './resources.ts';
 import { UpdateLog } from './updates.ts';
 import { HttpError } from './users.ts';
 import { workflowsHint } from './workflows-user.ts';
-import { ACCOUNT_WRITES, keyRefusal, limitedKey } from './key-scope.ts';
+import { ACCOUNT_WRITES, keyRefusal, limitedKey, WORKFLOW_KEY_PREFIX } from './key-scope.ts';
 import { refuseBeyondKeyReach } from './key-reach.ts';
 import { audit } from './audit.ts';
 import { AUDIT_EXECUTIONS } from './audit-map.ts';
@@ -410,10 +410,25 @@ const startGuards: ((name: string, target: ResourceTarget, params: Record<string
 export const onExecutionStart = (g: (name: string, target: ResourceTarget, params: Record<string, unknown>) => void) =>
   void startGuards.push(g);
 
-/** Start an execution: permission, a run, the work in the background. */
+/** The workflow run a call comes from, when it was made with the key of a script step of a run still under way. */
+function runOfScript(user: User): string | undefined {
+  const name = user.key_scope?.name ?? '';
+  if (!name.startsWith(WORKFLOW_KEY_PREFIX)) return undefined;
+  const id = name.slice(WORKFLOW_KEY_PREFIX.length).split(':')[0]!;
+  return running.has(id) ? id : undefined;
+}
+
+/**
+ * Start an execution: permission, a run, the work in the background. One started by another run (`ctx.parent`, or a
+ * workflow's script) ends when that one is cancelled, and a run already cancelled starts nothing more.
+ */
 export function startExecution(name: string, params: Record<string, unknown>, ctx: ApiContext): StartedExecution {
   const reg = executes.get(name);
   if (!reg) throw new HttpError(404, { code: 'err.api.unknownExecutionName', params: { name } });
+  const parent = ctx.parent ?? runOfScript(ctx.user);
+  if (parent !== ctx.parent) ctx = { ...ctx, parent };
+  const above = parent === undefined ? undefined : running.get(parent)?.abort.signal;
+  if (above?.aborted) throw new HttpError(409, { code: 'err.workflow.cancelled' });
   refuseBeyondKey('execute', ctx, name, params);
   const target = resolveExecutionTarget(name, params, ctx.user);
   // an execution that asks for proof starts only for the person who has just given it (`dispatch`): a workflow's step,
@@ -465,6 +480,8 @@ export function startExecution(name: string, params: Record<string, unknown>, ct
   verdict?.started?.(update.id);
   const abort = new AbortController();
   running.set(update.id, { abort, target, operation: name, run_id: update.id });
+  const stop = () => abort.abort();
+  above?.addEventListener('abort', stop, { once: true });
   if (word) setBusy(target, word, true);
   const done = (async () => {
     try {
@@ -484,6 +501,7 @@ export function startExecution(name: string, params: Record<string, unknown>, ct
       // what a CI job handed this run is gone with it
       endRunValues(run_values);
       running.delete(update.id);
+      above?.removeEventListener('abort', stop);
       if (word) setBusy(target, word, false);
       // an execution that is a security event (a backup made, a restore staged) says how it ended
       const action = AUDIT_EXECUTIONS[name];

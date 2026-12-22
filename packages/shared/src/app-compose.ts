@@ -14,7 +14,7 @@
  * - its memory and CPU limits go under `deploy.resources.limits` (compose applies them to the container, a swarm to
  *   each task); its healthcheck command runs with the container's shell (`CMD-SHELL`), as `--health-cmd` does.
  */
-import { stringify } from 'yaml';
+import { Document, isMap, isScalar } from 'yaml';
 import type { AppService } from './resources.ts';
 import { lines } from './text.ts';
 
@@ -115,5 +115,11 @@ export function imageAppCompose(svc: AppService, o: ImageComposeOptions): string
   const named = [...new Set(volumes.map(namedVolume).filter((x): x is string => !!x))];
   if (named.length) doc.volumes = Object.fromEntries(named.map((n) => [n, { name: n }]));
   if (!mode && external.length) doc.networks = Object.fromEntries(external.map((n) => [n, { external: true }]));
-  return stringify(doc, { lineWidth: 0 });
+  const out = new Document(doc);
+  // every label in quotes: compose reads a bare date, 1_000 or 0b11 as a value of its own and gives the container that
+  for (const at of [['labels'], ['deploy', 'labels']]) {
+    const m = out.getIn(['services', svc.name || 'app', ...at], true);
+    if (isMap(m)) for (const it of m.items) if (isScalar(it.value)) it.value.type = 'QUOTE_DOUBLE';
+  }
+  return out.toString({ lineWidth: 0 });
 }

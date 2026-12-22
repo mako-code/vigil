@@ -38,7 +38,7 @@ import { registerDiagnostics } from './diagnostics.ts';
 import { registerSandboxes } from './sandboxes.ts';
 import { registerWorkflowTemplates } from './workflow-templates.ts';
 import { registerContainerCare } from './container-care.ts';
-import { registerVolumes } from './volumes.ts';
+import { registerVolumes, startVolumeAlertCleanup } from './volumes.ts';
 import { registerTemplateSources, startTemplateRefresh } from './template-sources.ts';
 import { registerLists } from './lists.ts';
 import { registerSecretsPassword } from './secrets-password.ts';
@@ -152,4 +152,5 @@ export function startModuleJobs() {
   startImportCleanup();
   startShareCleanup();
   startSecretRotation();
+  startVolumeAlertCleanup();
 }

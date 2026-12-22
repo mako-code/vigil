@@ -221,7 +221,15 @@ Resources point at each other by name, with these words:
 
 The API's own names (`server_id`, `swarm_id`, `server_ids`) are not used in files: write `server_id` and Vigil says "server_id: no such app setting. Did you mean server?". A workflow's calls name their target by name too: `{ call: DeployApp, params: { app: shop } }`.
 
+A workflow's step may leave the name to its run: `{ app: "${{ inputs.app }}" }` passes, and the plan says it is decided when the workflow runs. What any other setting names must exist.
+
 A name that does not exist in the files or in Vigil stops the plan: "There is no server named web-3. Servers: web-1, web-2".
+
+### Where an app comes from
+
+An app's `source` is `git`, `image`, `host` or `vigil` (a compose file written in Vigil). Leave it out and Vigil reads it off what you declare: `repo` makes it `git`, `image` or `service` an image app, `directory` alone files on its server, `compose` one written in Vigil.
+
+An app Vigil has already keeps the source it was saved with. If its file leaves `source` out and gives nothing for the saved one to deploy, the plan says so and names the line to add, for example `source: git`.
 
 ### Shorthands
 
@@ -245,7 +253,7 @@ environment: |
   DATABASE_URL=${{ secrets.SHOP_DATABASE_URL }}
 ```
 
-or as a map, which Vigil turns into the same lines:
+or as a map, which Vigil turns into the same lines. In a map the value is what counts: one with ` #`, quotes, spaces at its ends or a line break reaches the container whole, as Vigil quotes its line. `$NAME` in it is still filled in by compose:
 
 ```yaml
 environment:
@@ -406,7 +414,7 @@ config:
 | Setting | YAML | |
 |---|---|---|
 | Source | `repo`, `files_on_host`, `file_contents` | a repository, a folder on Core's host, or YAML written in the app |
-| Resource paths | `paths` | files or folders, relative to the repository (empty: all of it), or on Core's host (relative paths are under Core's data folder) |
+| Resource paths | `paths` | files or folders, relative to the repository (empty: all of it), or on Core's host (relative paths are under the blueprint's folder in Core's data folder, `blueprints/<its name>`, which moves with it when you rename the blueprint) |
 | Resources | `manage_resources` | apply the resources (on by default) |
 | Secrets | `include_secrets` | apply the secrets' values too |
 | User groups and roles | `manage_user_groups` | apply the user groups and roles too |
@@ -458,7 +466,7 @@ A blueprint's page has **Overview** (with the number of changes waiting on its t
 - **Files** shows the YAML the blueprint reads. A blueprint written in the app has one editor, named `vigil.yaml`; one from git or Core's host shows each of its files.
 - **Export everything**, under **More**, opens everything you can read as YAML in a panel, with **Copy** and **Download** (`vigil.yaml`).
 
-**Apply blueprint** (`ApplyBlueprint`) applies it: what others point at first (servers before the apps on them), then the deploys, in the order `after` gives. Every change is recorded in Activity that keeps the YAML before and after (the [Activity](/observability/activity) page shows it as a diff). While changes wait, a **BlueprintChangesPending** alert stays open (**Alert while changes are pending**, `alert_while_pending`, on by default).
+**Apply blueprint** (`ApplyBlueprint`) applies it: what others point at first (servers before the apps on them), then the deploys, in the order `after` gives. To apply only some resources, name them (`resources`) or their type (`resource_type`): nothing else is applied, no secret, group or role either, and the run says what it left out. Cancelling the run stops it before its next change, deletes included, and ends the deploys it started. Every change is recorded in Activity that keeps the YAML before and after (the [Activity](/observability/activity) page shows it as a diff). While changes wait, a **BlueprintChangesPending** alert stays open (**Alert while changes are pending**, `alert_while_pending`, on by default).
 
 A push can also apply it directly (`/listener/github/blueprint/<name>/apply`). A push from the GitHub App only ever refreshes the plan for review: a person applies it.
 
@@ -498,7 +506,7 @@ Commit edits your files the way you would:
 - **Each resource is changed in the file that declares it**, and nothing else there moves: comments, the order of keys, blank lines and anchors stay. A changed value is replaced where it is.
 - **A value that comes from an anchor is left alone.** The document that uses it gets a key of its own with the new value, so the other documents sharing the anchor do not change.
 - **A new resource gets a file of its own**, `<kind's folder>/<name>.yaml` under the blueprint's first path (`vigil/apps/cache.yaml`), or goes at the end of the blueprint's file when its path is a single file.
-- **A resource deleted in Vigil leaves its file**: its document is taken out, and a file left with nothing in it is removed.
+- **A resource deleted in Vigil leaves its file**: its document is taken out, and a file left with nothing in it is removed. What the files declare and Vigil never had, such as a file a colleague pushed since the last apply, stays, and the run names it.
 - **Secrets never go into the files.** Secret settings are written as `********` and a secret's value is left out; both keep what Vigil holds when the files are applied again.
 
 ## Checking files before they land {#ci}

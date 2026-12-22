@@ -203,8 +203,8 @@ export function compareByField(k: string, desc = false) {
 }
 
 function page<T>(xs: T[], q: ListQuery) {
-  if (!q.limit) return xs;
-  return xs.slice(q.offset ?? 0, (q.offset ?? 0) + q.limit);
+  const from = q.offset ?? 0;
+  return xs.slice(from, q.limit ? from + q.limit : undefined);
 }
 
 /**
@@ -249,12 +249,10 @@ export function registerResourceApi() {
       },
       { summary: `List ${plural.toLowerCase()} you can read, with their state` },
     );
-    read(`List${plural}WithConfig`, (p: ListQuery, ctx) =>
-      page(
-        selectResources(type, ctx.user, p, (r) => sanitize(r, ctx.user)),
-        p,
-      ),
-    );
+    read(`List${plural}WithConfig`, (p: ListQuery, ctx) => {
+      const rows = selectResources(type, ctx.user, p, (r) => sanitize(r, ctx.user));
+      return page(p.sort ? rows.sort(compareByField(p.sort, p.sort_desc)) : rows, p);
+    });
     read(
       `Get${type}`,
       (p, ctx) => {

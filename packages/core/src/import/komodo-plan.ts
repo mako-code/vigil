@@ -35,6 +35,7 @@ import {
   type ImportRow,
   type ImportWarning,
 } from '@vigil/shared';
+import { readComposeEnv, secretEnvLine } from '@vigil/shared/compose-env';
 import type { KAccount, KomodoSnapshot, KResource, KVariable } from './komodo.ts';
 
 /** what a value may be at most (the secret store's limit) */
@@ -205,8 +206,15 @@ export interface EnvOut {
  * place (it names a secret already), an empty one kept empty. Comments and blank lines go. Pure.
  *
  * `explicit`: the references name the folder (`${{ secrets['/builds/x/KEY'] }}`), for what has no folder of its own.
+ * `file`: it becomes an app's env file, so a value stands in a line that gives it back whole (one that no line holds is
+ * left out and said); `compose`: Komodo wrote its lines into a file compose read, so `${NAME}` in them is filled in as
+ * compose did, from the lines above.
  */
-export function envToSecrets(text: unknown, folder: string, o: { explicit?: boolean; rules?: RefRules } = {}): EnvOut {
+export function envToSecrets(
+  text: unknown,
+  folder: string,
+  o: { explicit?: boolean; rules?: RefRules; file?: 'compose' | 'container' } = {},
+): EnvOut {
   const out: string[] = [];
   const values: EnvOut['values'] = [];
   const warnings: ImportWarning[] = [];
@@ -214,10 +222,11 @@ export function envToSecrets(text: unknown, folder: string, o: { explicit?: bool
   const left = new Set<string>();
   let rewritten = 0;
   let cut = false;
+  const known = new Map<string, string>();
   const whole = typeof text === 'string' ? text : '';
   if (whole.length > ENV_MAX) cut = true;
   for (const { key, value: raw } of parseEnv(whole.slice(0, ENV_MAX))) {
-    const value = raw.replace(/^(["'])(.*)\1$/s, '$2');
+    let value = raw.replace(/^(["'])(.*)\1$/s, '$2');
     if (HAS_VAR.test(value)) {
       const r = rewriteVariables(raw, rules);
       for (const x of r.left) left.add(x);
@@ -228,6 +237,15 @@ export function envToSecrets(text: unknown, folder: string, o: { explicit?: bool
         out.push(`${key}=${r.text}`);
         continue;
       }
+    }
+    if (o.file === 'compose') {
+      const read = readComposeEnv([`${key}=${value}`], known).values.get(key);
+      if (read === undefined) {
+        warnings.push({ code: 'envUnresolved', params: { name: key.slice(0, 80) } });
+        known.delete(key);
+        continue;
+      }
+      known.set(key, (value = read));
     }
     if (!value) {
       out.push(`${key}=`);
@@ -241,13 +259,19 @@ export function envToSecrets(text: unknown, folder: string, o: { explicit?: bool
       warnings.push({ code: 'valueTooLong', params: { name: key } });
       continue;
     }
+    // by its key where the bare name would read something else: Core's own secret of that name
+    const ref = o.explicit || rules.cores(key) ? secretRef(secretKey(folder, key)) : secretRef(key);
+    const line = o.file ? secretEnvLine(key, ref, value) : `${key}=${ref}`;
+    if (line === undefined) {
+      warnings.push({ code: 'envNotHeld', params: { name: key } });
+      continue;
+    }
     if (values.length >= ENV_VALUES_MAX) {
       cut = true;
       break;
     }
     values.push({ path: folder, name: key, value });
-    // by its key where the bare name would read something else: Core's own secret of that name
-    out.push(`${key}=${o.explicit || rules.cores(key) ? secretRef(secretKey(folder, key)) : secretRef(key)}`);
+    out.push(line);
   }
   if (cut) warnings.push({ code: 'environmentCut', params: { n: values.length } });
   return { environment: out.join('\n'), values, rewritten, left: [...left], warnings };
@@ -898,7 +922,7 @@ export function appOfStack(s: KomodoSnapshot, k: KResource, r: Resolver | undefi
   const warnings: ImportWarning[] = [];
   const folder = into.folder ?? appFolder(k.name);
   const w = rewriter(into.rules);
-  const env = envToSecrets(c.environment, folder, { rules: into.rules });
+  const env = envToSecrets(c.environment, folder, { rules: into.rules, file: 'compose' });
   w.env(env);
   warnings.push(...env.warnings);
   if (env.values.length) warnings.push({ code: 'valuesToSecrets', params: { n: env.values.length } });
@@ -969,7 +993,7 @@ export function appOfDeployment(s: KomodoSnapshot, k: KResource, r: Resolver | u
   const warnings: ImportWarning[] = [];
   const folder = into.folder ?? appFolder(k.name);
   const w = rewriter(into.rules);
-  const env = envToSecrets(c.environment, folder, { rules: into.rules });
+  const env = envToSecrets(c.environment, folder, { rules: into.rules, file: 'container' });
   w.env(env);
   warnings.push(...env.warnings);
   if (env.values.length) warnings.push({ code: 'valuesToSecrets', params: { n: env.values.length } });
@@ -1311,7 +1335,9 @@ export function workflowOfRepo(k: KResource, r: Resolver | undefined, into: Into
   const server = r?.server(str(c.server_id));
   const w = rewriter(into.rules);
   const env = envToSecrets(c.environment, into.folder ?? workflowFolder(k.name), { rules: into.rules });
-  const path = str(c.path, 4096);
+  // Komodo takes a folder of its own or any path on the server; a checkout stays inside the agent's folder
+  const path = str(c.path, 4096).trim();
+  const inside = !/^[/~]|(^|[\\/])\.\.([\\/]|$)/.test(path);
   const pull = cmd(c.on_pull, w);
   const clone = cmd(c.on_clone, w);
   const commands = [
@@ -1335,7 +1361,7 @@ export function workflowOfRepo(k: KResource, r: Resolver | undefined, into: Into
           repo: str(c.repo, 500),
           branch: str(c.branch, 200) || 'main',
           commit: str(c.commit, 100),
-          path: path.startsWith('/') ? path : '',
+          path: inside ? path : '',
           commands,
         },
       ],
@@ -1345,7 +1371,7 @@ export function workflowOfRepo(k: KResource, r: Resolver | undefined, into: Into
     secrets: env.values,
     /** the `[[NAME]]`s of its environment that name a variable (the environment itself is not written by a checkout) */
     rewritten: env.rewritten,
-    warnings: [...env.warnings, ...w.warnings()],
+    warnings: [...env.warnings, ...w.warnings(), ...(inside ? [] : [{ code: 'settingLeft' as const, params: { setting: 'path' } }])],
   };
 }
 

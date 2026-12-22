@@ -28,6 +28,7 @@ import {
   appOfDeployment,
   buildOf,
   type VigilView,
+  workflowOfRepo,
 } from '../src/import/komodo-plan.ts';
 import { KomodoClient, readKomodo, resourceOf, idOf, type KomodoSnapshot } from '../src/import/komodo.ts';
 import { CertificateNotTrusted, SourceError, sourceAddress, sourceJson } from '../src/import/source-http.ts';
@@ -129,6 +130,33 @@ test('an environment becomes secrets: plain values in the folder, [[VAR]] lines 
     envToSecrets('TOKEN=x', '/apps/shop', { rules: refRules([], ['TOKEN']) }).environment,
     "TOKEN=${{ secrets['/apps/shop/TOKEN'] }}",
   );
+});
+
+test("a stack's environment is what compose read from Komodo's file; a repository keeps its folder inside the agent's", () => {
+  const read = (text: string, file: 'compose' | 'container') => {
+    const r = envToSecrets(text, '/apps/x', { file });
+    return [r.environment, r.values.map((x) => x.value), r.warnings.map((w) => w.code)];
+  };
+  assert.deepEqual(read('U=shop\nURL=pg://${U}@db\nX=${NOBODY}\n', 'compose'), [
+    'U=${{ secrets.U }}\nURL=${{ secrets.URL }}',
+    ['shop', 'pg://shop@db'],
+    ['envUnresolved'],
+  ]);
+  assert.deepEqual(read('URL=pg://${U}@db\nJ={"a": 1}\n', 'container'), [
+    "URL=${{ secrets.URL }}\nJ='${{ secrets.J }}'",
+    ['pg://${U}@db', '{"a": 1}'],
+    [],
+  ]);
+  const repo = (path: string) => {
+    const r = workflowOfRepo(
+      { id: '1', name: 'site', description: '', tags: [], info: {}, config: { path, repo: 'a/b' } } as never,
+      undefined,
+    );
+    return [r.config.steps[0]!.path, r.warnings];
+  };
+  assert.deepEqual(repo('sites/shop'), ['sites/shop', []]);
+  for (const path of ['/srv/shop', '~/shop', 'a/../../b'])
+    assert.deepEqual(repo(path), ['', [{ code: 'settingLeft', params: { setting: 'path' } }]]);
 });
 
 test('every Komodo execution the table maps is a Vigil execution, and every warning code is one the UI words', () => {

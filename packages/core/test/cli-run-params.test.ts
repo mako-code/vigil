@@ -1,6 +1,11 @@
-/** `vigil run` against a real Core: a param the call does not take stops it before anything runs, with the one that was meant. */
+/**
+ * `vigil run`, `read` and `ssh`: a param the call does not take stops it before anything runs, with the one that was meant;
+ * what is typed arrives as typed (a commit of digits, a remote command's own options); against a real Core and a stand-in.
+ */
 import assert from 'node:assert/strict';
 import { execFile } from 'node:child_process';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { after, before, test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { startCore, type Vigil } from './helpers.ts';
@@ -46,4 +51,86 @@ test('the params it takes go through, one written as JSON too; a call Core does 
   const app = (await v.write('CreateApp', { name: 'cli-params', config: {} })).id;
   assert.doesNotMatch((await run('DeployApp', app, 'services=["web"]', 'only_if_changed=true')).text, /takes no/);
   assert.match((await run('NoSuchCall', 'a=1')).text, /NoSuchCall/);
+});
+
+test('what is typed arrives as typed: commits and versions as text, a remote command with its own options, --json', async () => {
+  const sent: any[] = [];
+  const stand = createServer((req, res) => {
+    let body = '';
+    req.on('data', (d) => (body += d));
+    req.on('end', () => {
+      if (req.url !== '/openapi.json') sent.push(JSON.parse(body));
+      res.setHeader('content-type', 'application/json');
+      res.end(
+        req.url === '/terminal/run'
+          ? '{"exit_code":0}\n'
+          : JSON.stringify({
+              id: 'r',
+              ok: true,
+              problems: [],
+              resource_changes: [],
+              secret_changes: [],
+              group_changes: [],
+              deploys: [],
+              changes: 0,
+            }),
+      );
+    });
+  });
+  await new Promise<void>((r) => stand.listen(0, '127.0.0.1', r));
+  const url = `http://127.0.0.1:${(stand.address() as AddressInfo).port}`;
+  const vigil = (...args: string[]) =>
+    new Promise<{ code: number; out: string; err: string }>((done) => {
+      const p = execFile(
+        process.execPath,
+        [cli, ...args],
+        { env: { ...env, VIGIL_URL: url }, timeout: 30_000, cwd: import.meta.dirname + '/../../shared/src/i18n' },
+        (e, out, err) => done({ code: e ? Number(e.code ?? 1) : 0, out, err }),
+      );
+      p.stdin!.end();
+    });
+  const last = async (...args: string[]) => {
+    sent.length = 0;
+    const r = await vigil(...args);
+    assert.equal(r.code, 0, r.err);
+    return sent[0];
+  };
+  try {
+    for (const commit of ['12e4567', '1234567e1', '1234567', '0123456'])
+      assert.deepEqual(await last('run', 'DeployApp', 'shop', `commit=${commit}`, '--no-wait'), { app: 'shop', commit });
+    assert.deepEqual(
+      (
+        await last(
+          'workflow',
+          'run',
+          'w',
+          'tag=110',
+          'version=1.10',
+          'big=20261222093000123456',
+          'nap=200',
+          'on=true',
+          'list=["a"]',
+          '--no-wait',
+        )
+      ).inputs,
+      { tag: '110', version: '1.10', big: '20261222093000123456', nap: 200, on: true, list: ['a'] },
+    );
+    assert.deepEqual(await last('read', 'GetApp', 'app=web'), { app: 'web' });
+    for (const [args, command] of [
+      [['web', 'rm', '-f', '/tmp/x'], 'rm -f /tmp/x'],
+      [['web', 'tail', '-n', '5', '--follow', 'x'], 'tail -n 5 --follow x'],
+      [['web', '--', 'ls', '-la'], 'ls -la'],
+      [['web', 'df -h', '--no-tty'], 'df -h'],
+      [['--no-tty', 'web', 'uptime', '--no-tty'], 'uptime'],
+    ] as const)
+      assert.equal((await last('ssh', ...args)).command, command);
+    assert.equal(JSON.parse((await vigil('plan', '--blueprint', 'fleet', '--json')).out).ok, true);
+    sent.length = 0;
+    const bad = await vigil('read', 'GetApp', '{app: web}');
+    assert.equal(bad.code, 1);
+    assert.match(bad.err, /^The parameters are not JSON .* Nothing was sent\.\n$/);
+    assert.deepEqual(sent, []);
+  } finally {
+    stand.close();
+  }
 });

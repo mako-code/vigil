@@ -7,7 +7,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { editYamlDocument, problemText, readSyncFiles, removeYamlDocument, yamlDocument, type SyncFile } from '../src/sync-format.ts';
+import {
+  editYamlDocument,
+  editYamlDocuments,
+  problemText,
+  readSyncFiles,
+  removeYamlDocument,
+  yamlDocument,
+  yamlFile,
+  type SyncFile,
+} from '../src/sync-format.ts';
 import { vigilSchema } from '../src/vigil-schema.ts';
 
 const read = (contents: string, path = 'vigil/x.yaml', o = {}) => readSyncFiles([{ path, contents }], o);
@@ -270,4 +279,145 @@ test('the schema: a kind picks its shape, configs are closed, words for hover', 
   assert.ok(then('Secret').properties.target);
   assert.ok(then('Role').properties.config.properties.bindings);
   assert.ok(!JSON.stringify(s).includes('"$ref"'));
+});
+
+const app = (config: Record<string, unknown>, more: Record<string, unknown> = {}) => ({ kind: 'App', name: 'shop', ...more, config });
+const configOf = (text: string, i = 0) => {
+  const r = read(text);
+  assert.deepEqual(texts(r), [], text);
+  return r.resources[i]!.config as Record<string, any>;
+};
+
+test('writing: brackets in a text stay as they are; only lists of the document lose their padding', () => {
+  const compose = 'services:\n  a:\n    command: [ "sh", "-c", "x" ]\n';
+  const script = 'run: [ -f x ] && y\n- [ a ]\n';
+  const text = yamlDocument(app({ compose, environment: script, links: ['a', 'b'], service: { image: 'x' } }));
+  assert.match(text, /links: \[a, b\]/);
+  assert.match(text, /service: \{ image: x \}/);
+  assert.deepEqual([configOf(text).compose, configOf(text).environment], [compose, script]);
+  // a text whose own blank lines end the document keeps them, with another document after it
+  assert.equal(
+    configOf(yamlFile([yamlDocument(app({ environment: 'A=1\n\n' })), yamlDocument(app({}, { name: 'b' }))])).environment,
+    'A=1\n\n',
+  );
+});
+
+test('writing and editing take as long as the text is long: 20,000 lines, and 3,000 documents in a file', () => {
+  const t = Date.now();
+  const compose = (n: number) =>
+    `services:\n  a:\n    environment:\n${Array.from({ length: 20_000 }, (_, i) => `      x${i}: ${n}`).join('\n')}\n`;
+  const text = yamlDocument(app({ compose: compose(1) }));
+  assert.equal(configOf(editYamlDocument(text, 0, app({ compose: compose(2) }))).compose, compose(2));
+  const doc = (i: number, ms: number) => ({
+    kind: 'Workflow',
+    name: `w${i}`,
+    config: { steps: [{ call: 'Sleep', params: { duration_ms: ms } }] },
+  });
+  const many = yamlFile(Array.from({ length: 3000 }, (_, i) => yamlDocument(doc(i, 1))));
+  const edited = editYamlDocuments(
+    many,
+    Array.from({ length: 3000 }, (_, index) => ({ index, want: doc(index, 2) })),
+  );
+  assert.equal(read(edited).resources.length, 3000);
+  assert.ok(Date.now() - t < 10_000, `it took ${Date.now() - t} ms`);
+});
+
+test('commit-back: lines made one line, and two things added at one place, leave a file that reads as asked', () => {
+  const file = 'kind: App\nname: shop\nconfig:\n  environment: |-\n    A=1\n    B=2\n  server: web-1\n---\nkind: App\nname: b\n';
+  const one = editYamlDocument(file, 0, app({ environment: 'A=1', server: 'web-1' }));
+  assert.deepEqual([configOf(one).environment, configOf(one).server_id], ['A=1', 'web-1']);
+  const both = editYamlDocument(file, 0, app({ environment: 'A=1\nB=2', server: 'web-1', branch: 'dev' }, { description: 'The shop' }));
+  assert.equal(configOf(both).branch, 'dev');
+  assert.equal(read(both).resources[0]!.description, 'The shop');
+  // a value that would read as something else is quoted
+  for (const v of ['- a', '@here', '--- x', '1.10', 'a: b', 'x #y', '[a]']) {
+    const r = read(editYamlDocument('kind: App\nname: shop\ndescription: old\n', 0, { kind: 'App', name: 'shop', description: v }));
+    assert.deepEqual([texts(r), r.resources[0]!.description], [[], v]);
+  }
+});
+
+test('commit-back: random texts in random edits always read back as asked, and leave the documents beside alone', () => {
+  let seed = 7;
+  const random = () => (seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff;
+  const bits = [
+    'a',
+    ' ',
+    '\n',
+    '\n\n',
+    '#',
+    ' # c',
+    ': ',
+    '- ',
+    '[ ',
+    ' ]',
+    '{ ',
+    ' }',
+    '"',
+    "'",
+    '${{ secrets.A }}',
+    '*',
+    '&',
+    '!',
+    '%',
+    '@',
+    '|',
+    '>',
+    'true',
+    '1.10',
+    '~',
+    '\\',
+    '\r\n',
+    'ü',
+    '\ufeff',
+    '---',
+    'K=v',
+  ];
+  const word = () => Array.from({ length: Math.floor(random() * 7) }, () => bits[Math.floor(random() * bits.length)]).join('');
+  const make = (name: string) => {
+    const all = { compose: word(), environment: word(), links: [word(), word()], service: { command: word() } };
+    const config = Object.fromEntries(Object.entries(all).filter(() => random() < 0.7));
+    return { kind: 'App', name, ...(random() < 0.5 ? { description: word() } : {}), config };
+  };
+  const seen = (text: string) =>
+    read(text).resources.map((r) => [r.name, r.description, r.config.compose, r.config.environment, r.config.links, r.config.service]);
+  for (let i = 0; i < 1500; i++) {
+    const docs = ['x', 'y', 'z'].map(make);
+    const text = yamlFile(docs.map((d) => yamlDocument(d)));
+    const next = make('y');
+    const edited = editYamlDocument(text, 1, next);
+    assert.deepEqual(texts(read(edited)), [], `${text}\n=====\n${edited}`);
+    assert.deepEqual(seen(edited), seen(yamlFile([docs[0]!, next, docs[2]!].map((d) => yamlDocument(d)))), `${text}\n=====\n${edited}`);
+  }
+});
+
+test('an app that names no source is what it declares; one that does keeps its word', () => {
+  const source = (config: string) => {
+    const [r] = read(`kind: App\nname: s\nconfig: ${config}\n`).resources;
+    return [r!.config.source, !!r!.source_inferred];
+  };
+  assert.deepEqual(source('{ repo: acme/shop }'), ['git', true]);
+  assert.deepEqual(source('{ service: { image: nginx } }'), ['image', true]);
+  assert.deepEqual(source('{ directory: /srv/x }'), ['host', true]);
+  assert.deepEqual(source('{ compose: "services: {}" }'), ['vigil', true]);
+  assert.deepEqual(source('{ image: nginx }'), ['image', false]);
+  assert.deepEqual(source('{ source: vigil, repo: acme/shop }'), ['vigil', false]);
+});
+
+test('a name a run fills in is not looked up; one written out still is', () => {
+  const steps = (ref: string) =>
+    `kind: Workflow\nname: w\nconfig:\n  steps:\n    - { call: DeployApp, params: { app: "${ref}" } }\n    - steps:\n        - { repo: a/b, server: "${ref}" }\n`;
+  const known = { known: () => ['web'] };
+  for (const ref of ['${{ inputs.app }}', '${{ secrets.X }}', '${{ steps.X }}', 'pre-${{ inputs.app }}'])
+    assert.deepEqual(texts(read(steps(ref), undefined, known)), [], ref);
+  assert.equal(read(steps('nope'), undefined, known).problems.length, 2);
+  // an app's own server is needed before anything runs
+  assert.equal(read('kind: App\nname: a\nconfig: { server: "${{ inputs.s }}" }\n', undefined, known).problems.length, 1);
+});
+
+test('environment as a map gives each value whole, and Commit writes it back into the map', () => {
+  const file =
+    'kind: App\nname: shop\nconfig:\n  environment:\n    A: "abc #def"\n    B: \'"quoted"\'\n    C: "one\\ntwo"\n    D: true\n    E: pa$w\n';
+  assert.equal(configOf(file).environment, 'A="abc #def"\nB="\\"quoted\\""\nC="one\\ntwo"\nD=true\nE=pa$w\n');
+  const edited = editYamlDocument(file, 0, app({ environment: 'A="abc #xyz"\nB="\\"quoted\\""\nC="one\\ntwo"\nD=true\nE=pa$w\n' }));
+  assert.equal(edited, file.replace('abc #def', 'abc #xyz'));
 });

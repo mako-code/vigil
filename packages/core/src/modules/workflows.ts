@@ -288,8 +288,6 @@ interface FlowRun {
   inputs: Record<string, unknown>;
   trigger: WorkflowTrigger;
   steps: StepView[];
-  /** the calls running now, cancelled with the run */
-  live: Set<Run>;
 }
 
 function publish(run: FlowRun) {
@@ -394,10 +392,8 @@ async function startCall(call: string, params: Record<string, unknown>, view: St
     // a step's params, as interpolated, are checked as the API checks a call's (params.ts): "5" for a number is 5
     const started = startExecution(call, checkParams(call, params), { user: run.ctx.user, parent: run.ctx.update.id });
     view.run_id = started.update.id;
-    run.live.add(started.update);
     publish(run);
     const u = await started.done;
-    run.live.delete(started.update);
     view.ms = now() - t0;
     if (u.success) {
       view.status = 'ok';
@@ -520,64 +516,68 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
     writeFileSync(file, source, { mode: 0o600 });
     const env: Record<string, string> = { NODE_NO_WARNINGS: '1' };
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && ENV_KEEP.test(k)) env[k] = v;
-    const { code, killed, report } = await new Promise<{ code: number | null; killed: '' | 'timeout' | 'cancel'; report: string }>(
-      (done) => {
-        const child = spawn(process.execPath, ['--no-warnings', '--max-old-space-size=1024', HOST], {
-          cwd: dir,
-          env,
-          stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
-          // a group of its own, so a stop reaches what the script started too
-          detached: true,
-        });
-        if (child.pid) scriptGroups.add(child.pid);
-        const pending = { out: '', err: '' };
-        let reported = '';
-        const feed = (kind: 'out' | 'err', chunk: string) => {
-          pending[kind] += chunk;
-          const at = pending[kind].lastIndexOf('\n');
-          if (at < 0 && pending[kind].length < 64 * 1024) return;
-          const lines = pending[kind].slice(0, at < 0 ? undefined : at + 1);
-          pending[kind] = at < 0 ? '' : pending[kind].slice(at + 1);
-          emit(kind, lines);
-        };
-        const emit = (kind: 'out' | 'err', text: string) => {
-          if (cut || !text) return;
-          size += text.length;
-          if (size > MAX_OUTPUT) {
-            cut = true;
-            sink.write('err', `The output past ${MAX_OUTPUT / 1024 / 1024} MiB was left out.\n`);
-            return;
-          }
-          sink.write(kind, redact(text));
-        };
-        child.stdout!.setEncoding('utf8').on('data', (d: string) => feed('out', d));
-        child.stderr!.setEncoding('utf8').on('data', (d: string) => feed('err', d));
-        (child.stdio[3] as NodeJS.ReadableStream)
-          .setEncoding('utf8')
-          .on('data', (d: string) => (reported = (reported + d).slice(0, 16 * 1024)));
-        child.stdin!.on('error', () => {});
-        child.stdin!.end(JSON.stringify({ url: address.url, key, secret, file, inputs: run.inputs, trigger: run.trigger }));
-        let killed: '' | 'timeout' | 'cancel' = '';
-        const kill = (why: 'timeout' | 'cancel') => {
-          if (killed) return;
-          killed = why;
-          signalGroup(child.pid, 'SIGTERM');
-          setTimeout(() => signalGroup(child.pid, 'SIGKILL'), 3000).unref();
-        };
-        const timer = timeoutMs ? setTimeout(() => kill('timeout'), timeoutMs) : null;
-        const onAbort = () => kill('cancel');
-        ctx.signal.addEventListener('abort', onAbort, { once: true });
-        child.on('error', (e) => emit('err', `${e.message}\n`));
-        // close, not exit: every byte of output has arrived
-        child.on('close', (c) => {
-          if (timer) clearTimeout(timer);
-          if (child.pid) scriptGroups.delete(child.pid);
-          ctx.signal.removeEventListener('abort', onAbort);
-          for (const k of ['out', 'err'] as const) if (pending[k]) emit(k, pending[k].endsWith('\n') ? pending[k] : `${pending[k]}\n`);
-          done({ code: c, killed, report: reported });
-        });
-      },
-    );
+    const { code, by, killed, report } = await new Promise<{
+      code: number | null;
+      /** the signal that ended it, when nothing here sent one */
+      by: NodeJS.Signals | null;
+      killed: '' | 'timeout' | 'cancel';
+      report: string;
+    }>((done) => {
+      const child = spawn(process.execPath, ['--no-warnings', '--max-old-space-size=1024', HOST], {
+        cwd: dir,
+        env,
+        stdio: ['pipe', 'pipe', 'pipe', 'pipe'],
+        // a group of its own, so a stop reaches what the script started too
+        detached: true,
+      });
+      if (child.pid) scriptGroups.add(child.pid);
+      const pending = { out: '', err: '' };
+      let reported = '';
+      const feed = (kind: 'out' | 'err', chunk: string) => {
+        pending[kind] += chunk;
+        const at = pending[kind].lastIndexOf('\n');
+        if (at < 0 && pending[kind].length < 64 * 1024) return;
+        const lines = pending[kind].slice(0, at < 0 ? undefined : at + 1);
+        pending[kind] = at < 0 ? '' : pending[kind].slice(at + 1);
+        emit(kind, lines);
+      };
+      const emit = (kind: 'out' | 'err', text: string) => {
+        if (cut || !text) return;
+        size += text.length;
+        if (size > MAX_OUTPUT) {
+          cut = true;
+          sink.write('err', `The output past ${MAX_OUTPUT / 1024 / 1024} MiB was left out.\n`);
+          return;
+        }
+        sink.write(kind, redact(text));
+      };
+      child.stdout!.setEncoding('utf8').on('data', (d: string) => feed('out', d));
+      child.stderr!.setEncoding('utf8').on('data', (d: string) => feed('err', d));
+      (child.stdio[3] as NodeJS.ReadableStream)
+        .setEncoding('utf8')
+        .on('data', (d: string) => (reported = (reported + d).slice(0, 16 * 1024)));
+      child.stdin!.on('error', () => {});
+      child.stdin!.end(JSON.stringify({ url: address.url, key, secret, file, inputs: run.inputs, trigger: run.trigger }));
+      let killed: '' | 'timeout' | 'cancel' = '';
+      const kill = (why: 'timeout' | 'cancel') => {
+        if (killed) return;
+        killed = why;
+        signalGroup(child.pid, 'SIGTERM');
+        setTimeout(() => signalGroup(child.pid, 'SIGKILL'), 3000).unref();
+      };
+      const timer = timeoutMs ? setTimeout(() => kill('timeout'), timeoutMs) : null;
+      const onAbort = () => kill('cancel');
+      ctx.signal.addEventListener('abort', onAbort, { once: true });
+      child.on('error', (e) => emit('err', `${e.message}\n`));
+      // close, not exit: every byte of output has arrived
+      child.on('close', (c, by) => {
+        if (timer) clearTimeout(timer);
+        if (child.pid) scriptGroups.delete(child.pid);
+        ctx.signal.removeEventListener('abort', onAbort);
+        for (const k of ['out', 'err'] as const) if (pending[k]) emit(k, pending[k].endsWith('\n') ? pending[k] : `${pending[k]}\n`);
+        done({ code: c, by, killed, report: reported });
+      });
+    });
     if (code === 0 && !killed) {
       sink.end(true, '');
       return true;
@@ -608,7 +608,9 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
           ? coded('err.workflow.scriptCallRefused', { call: r.call, status: r.status, message: r.message })
           : r.kind === 'threw'
             ? coded('err.workflow.scriptThrew', { line: r.line ? String(r.line) : 'none', message: r.message })
-            : coded('err.workflow.scriptExited', { code: String(code) });
+            : by
+              ? coded('err.workflow.scriptKilled', { signal: by })
+              : coded('err.workflow.scriptExited', { code: String(code) });
     const words =
       said.code === 'err.workflow.scriptTimedOut'
         ? `The script ran past its limit of ${fmtMs(timeoutMs)} and was stopped`
@@ -616,7 +618,9 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
           ? `The script stopped: ${said.params!.call} answered ${said.params!.status}: ${said.params!.message}`
           : said.code === 'err.workflow.scriptThrew'
             ? `The script stopped${r.line ? ` at line ${r.line}` : ''}: ${said.params!.message}`
-            : `The script ended with exit code ${code}`;
+            : by
+              ? `The script was stopped by the system (${by}): most often it ran out of memory (a script has 1 GB)`
+              : `The script ended with exit code ${code}`;
     sink.end(false, words, said);
     view.error = words;
     view.error_said = said;
@@ -762,7 +766,7 @@ async function runWorkflow(
   const inputs = runInputs(wf, p.inputs);
   const trigger: WorkflowTrigger =
     triggerOf(p) ?? (ctx.parent && chains.has(ctx.parent) ? { kind: 'workflow', run: ctx.parent } : { kind: 'manual' });
-  const run: FlowRun = { wf, ctx, inputs, trigger, steps: wf.config.steps.map((s, i) => viewOf(s, String(i + 1))), live: new Set() };
+  const run: FlowRun = { wf, ctx, inputs, trigger, steps: wf.config.steps.map((s, i) => viewOf(s, String(i + 1))) };
   publish(run);
   const on = wf.config.steps.filter((s) => s.enabled).length;
   note(
@@ -772,12 +776,8 @@ async function runWorkflow(
     `Running ${wf.name}: ${on} of ${wf.config.steps.length} steps on${Object.keys(inputs).length ? `, inputs ${Object.keys(inputs).join(', ')}` : ''}; started ${trigger.kind === 'manual' ? 'by hand' : trigger.kind === 'event' ? `by an event (${trigger.on})` : `by ${trigger.kind === 'workflow' ? 'another workflow' : `its ${trigger.kind}`}`}.`,
   );
 
-  // a cancel stops the calls that are running (scripts and checkouts stop on the signal) and the steps after
-  const onAbort = () => {
-    // only the runs this one started: the same workflow or app may be run by someone else at this moment
-    for (const u of run.live) cancelRunning(u.target, [u.operation], u.id);
-  };
-  ctx.signal.addEventListener('abort', onAbort);
+  // a cancel stops what is running (the calls end with this run, api.ts; scripts and checkouts on the signal) and the
+  // steps after
   try {
     for (const [i, s] of wf.config.steps.entries()) {
       const view = run.steps[i];
@@ -805,8 +805,9 @@ async function runWorkflow(
       'Done',
       went ? `Finished; ${went} step${went === 1 ? '' : 's'} failed and the workflow went on.` : 'Finished: every step went well.',
     );
+    // it went well, also when a step that may fail left a failed log behind (a script's, a checkout's)
+    ctx.update.finish(true);
   } finally {
-    ctx.signal.removeEventListener('abort', onAbort);
     chains.delete(ctx.update.id);
     // the state follows the finished update; tell the lists after it is written
     setTimeout(() => {
