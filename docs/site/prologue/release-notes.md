@@ -40,6 +40,7 @@ A second release of fixes, more than 130 of them, most for faults older than 1.1
 - **Some services.** A deploy of a few services no longer hides that the others still run an old secret or setting.
 - **Pushes** that wait for a busy app are deployed in the order they came. An older release could end up live. Each waits an hour of its own.
 - **Moving an app** to another server: its page says that the old copy still runs, and takes it down there.
+- **Destroying or deleting an app** also takes down its services behind a Compose profile. They went on running without an app.
 - An app whose Compose file broke can still be stopped, started and restarted.
 - **Deploy an app** takes the variables of the template or file you chose last. An image named by digest is deployed as written.
 

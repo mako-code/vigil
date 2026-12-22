@@ -428,7 +428,7 @@ When you add a server again (its agent was installed anew, or you go from Core's
 
 ## Removing an app
 
-**Destroy** takes its containers down (`docker compose down`; asks first). **Delete** removes the app from Vigil, its containers, and the folder Vigil made for it on the server, with everything in it (a `./data` your compose file mounts from there too). Named volumes stay, and so do a **Host folder** and a **Checkout folder** you set yourself.
+**Destroy** takes its containers down (`docker compose down`; asks first), services behind a Compose profile too. **Delete** removes the app from Vigil, its containers, and the folder Vigil made for it on the server, with everything in it (a `./data` your compose file mounts from there too). Named volumes stay, and so do a **Host folder** and a **Checkout folder** you set yourself.
 
 ## Related
 
