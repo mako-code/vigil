@@ -5,7 +5,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import WebSocket from 'ws';
@@ -159,18 +159,14 @@ test('an unhealthy container is restarted, but never the one Vigil runs in', () 
   assert.deepEqual(dueForRestart(server, list, 5000).map((x) => x.container.name), ['app']); // prettier-ignore
 });
 
-test('an image is pulled with a registry password of any characters', { timeout: 120_000 }, async (t) => {
+test('an image is pulled with a registry password of any characters', { timeout: 120_000 }, async () => {
   ensure('registry:2');
   const dir = mkdtempSync(join(tmpdir(), 'vigil-dx-'));
   try {
     const password = 'a~~~???b~?~?~?x';
-    try {
-      execFileSync('htpasswd', ['-Bbc', join(dir, 'htpasswd'), 'u', password], { stdio: 'ignore' });
-    } catch {
-      return t.skip('no htpasswd here (the header itself is TestRegistryLoginHeader in the agent)');
-    }
     const port = runPort(27_310);
-    const auth = Buffer.from(readFileSync(join(dir, 'htpasswd'))).toString('base64');
+    // u and that password, as `htpasswd -nbB` writes them (written out: the tool is not on every machine)
+    const auth = Buffer.from('u:$2y$05$TVgi4uiEpZJ94lNY9M1R3.zhdbOIlIQjx6Xi.gNKR3Ts0ecYS/m/C\n').toString('base64');
     const env = ['REGISTRY_AUTH=htpasswd', 'REGISTRY_AUTH_HTPASSWD_REALM=r', 'REGISTRY_AUTH_HTPASSWD_PATH=/tmp/h'].flatMap((e) => [
       '-e',
       e,

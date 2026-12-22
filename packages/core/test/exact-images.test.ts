@@ -22,8 +22,8 @@ const PUB = `127.0.0.1:${runPort(42100)}`;
 const PRIV = `127.0.0.1:${runPort(42100) + 1}`;
 const USER = 'exi-user';
 const PASS = 'exi-pass-not-a-secret';
-/** exi-user:exi-pass-not-a-secret, as htpasswd -nbB writes it */
-let htpasswd = '';
+/** exi-user:exi-pass-not-a-secret, as `htpasswd -nbB` writes it (written out: the tool is not on every machine) */
+const HTPASSWD = 'exi-user:$2y$05$qHSlw5XpmX.ZviA9J.6QbeLRs8HM1TWRRN/8MfcVslO8hywV.1nFO';
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const login = mkdtempSync(join(tmpdir(), 'vigil-exi-'));
 const docker = (args: string[], input?: string) =>
@@ -83,11 +83,10 @@ async function autoUpdate(id: string): Promise<any[]> {
 
 before(async () => {
   docker(['run', '-d', '--name', `${P}reg`, '-p', `${PUB.split(':')[1]}:5000`, 'registry:2']);
-  htpasswd = execFileSync('htpasswd', ['-nbB', USER, PASS], { encoding: 'utf8' }).trim();
   docker([
     ...['run', '-d', '--name', `${P}regauth`, '-p', `${PRIV.split(':')[1]}:5000`, '-e', 'REGISTRY_AUTH=htpasswd'],
     ...['-e', 'REGISTRY_AUTH_HTPASSWD_REALM=exi', '-e', 'REGISTRY_AUTH_HTPASSWD_PATH=/htpasswd', '--entrypoint', 'sh', 'registry:2', '-c'],
-    `printf '%s\\n' '${htpasswd}' > /htpasswd; exec /entrypoint.sh /etc/docker/registry/config.yml`,
+    `printf '%s\\n' '${HTPASSWD}' > /htpasswd; exec /entrypoint.sh /etc/docker/registry/config.yml`,
   ]);
   await sleep(2_000);
   docker(['login', PRIV, '-u', USER, '--password-stdin'], PASS);
