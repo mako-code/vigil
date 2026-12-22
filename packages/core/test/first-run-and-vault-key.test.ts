@@ -219,11 +219,16 @@ test('workflows: a fresh Core makes the Workflows user on first need, never an a
   });
   await c.stop();
 
+  // (the first Core may still have been starting when the workflow was made, and have run it too)
+  const again = Date.now();
   const d = await boot(dir, port, env);
   const call2 = client(d.url, await signIn(d.url, 'admin', 'sd-admin-password'));
   const run = await until(
     'the run on Core starting',
-    async () => (await call2<any[]>('ListActivity', { limit: 50 })).find((u) => u.operation === 'RunWorkflow' && u.status === 'Complete'),
+    async () =>
+      (await call2<any[]>('ListActivity', { limit: 50 })).find(
+        (u) => u.operation === 'RunWorkflow' && u.status === 'Complete' && u.start_ts >= again,
+      ),
     60_000,
   );
   const log = logsOf(await call2('GetRun', { id: run.id }));
