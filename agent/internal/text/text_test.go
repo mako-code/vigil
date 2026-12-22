@@ -28,6 +28,14 @@ type vectors struct {
 			} `json:"out"`
 			Error string `json:"error"`
 		} `json:"interpolate"`
+		// a secret S with each value, in each place of a compose file and an env file
+		Nasty []struct {
+			Value string `json:"value"`
+			Text  string `json:"text"`
+			Kind  string `json:"kind"`
+			Out   string `json:"out"`
+			Error string `json:"error"`
+		} `json:"nasty"`
 		JoinCommand map[string]string `json:"join_command"`
 		Vars        map[string]struct {
 			Value    string `json:"value"`
@@ -112,6 +120,19 @@ func TestInterpolateAsCore(t *testing.T) {
 		if r.Text != c.Out.Text || !same(r.Used, c.Out.Used) || !same(r.Missing, c.Out.Missing) || !same(r.Secrets, c.Out.Secrets) {
 			t.Errorf("%q (%s):\n got %+v\nwant %+v", c.Text, c.Kind, r, *c.Out)
 		}
+	}
+	for _, c := range v.Text.Nasty {
+		r, err := InterpolateForCompose(c.Text, map[string]Var{"S": {c.Value, true}}, c.Kind)
+		said := ""
+		if err != nil {
+			said = err.Error()
+		}
+		if r.Text != c.Out || said != c.Error {
+			t.Errorf("%q in %q (%s):\n got %q %s\nwant %q %s", c.Value, c.Text, c.Kind, r.Text, said, c.Out, c.Error)
+		}
+	}
+	if len(v.Text.Nasty) == 0 {
+		t.Error("the vectors hold no secrets in places: npm run agent:vectors")
 	}
 	for in, want := range v.Text.JoinCommand {
 		if got := JoinCommand(in, false); got != want {

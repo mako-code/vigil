@@ -691,8 +691,40 @@ func (t *Terminals) Run(c *rpc.Call, command string) (map[string]int, error) {
 // or a ;, or not be a command at all (a quote left open): typed as it is it took the end mark behind it along, and the
 // call waited for ever. `eval` keeps it apart. `command` before it keeps a syntax error from ending the line in ash and
 // dash; zsh's own `command` runs no builtins, its `builtin` does.
+const typedEval = `$([ "$ZSH_VERSION" ] && echo builtin || echo command) eval`
+
 func typedCommand(command string) string {
-	return `$([ "$ZSH_VERSION" ] && echo builtin || echo command) eval '` + strings.ReplaceAll(command, "'", `'\''`) + "'"
+	return typedEval + ` '` + strings.ReplaceAll(command, "'", `'\''`) + "'"
+}
+
+// lineMax is how long a line Execute types may be, in bytes: ash's line editor keeps 1023 characters of one, a TTY 4095
+// (1024 on macOS, for all that waits to be read).
+const lineMax = 500
+
+// typedPieces are the assignments that put a command too long for one line into a variable of the shell, each short
+// enough for one. One that ends a line of the command is typed as two, the second its closing quote.
+func typedPieces(command, variable string) []string {
+	var out []string
+	piece := variable + "='"
+	next := func() {
+		out = append(out, piece+"'")
+		piece = variable + "=$" + variable + "'"
+	}
+	for _, r := range command {
+		c := string(r)
+		if r == '\'' {
+			c = `'\''`
+		}
+		if len(piece)+len(c) > lineMax {
+			next()
+		}
+		piece += c
+		if r == '\n' {
+			next()
+		}
+	}
+	next()
+	return out
 }
 
 // Execute types one command into a session and streams until it prints its sentinel with the exit code.
@@ -737,6 +769,10 @@ func (t *Terminals) Execute(c *rpc.Call, name, command string, init *Spec) (map[
 		s.history = before + captured + after
 	}
 	result := make(chan int, 1)
+	// a long command goes in piece by piece, each once the shell has taken the one before: what a TTY holds of input
+	// nobody reads yet is little, and on some systems the rest is dropped
+	next := "__vigil_next_" + id + "__"
+	taken := make(chan struct{}, 1)
 	var mu sync.Mutex
 	buf := ""
 	started := false
@@ -756,6 +792,12 @@ func (t *Terminals) Execute(c *rpc.Call, name, command string, init *Spec) (map[
 			buf += *m.data
 		}
 		if !started {
+			for _, nl := range []string{"\r\n", "\n"} {
+				if i := strings.Index(buf, next+nl); i >= 0 {
+					buf = buf[i+len(next+nl):]
+					taken <- struct{}{}
+				}
+			}
 			i := strings.Index(buf, start+"\r\n")
 			if i < 0 {
 				i = strings.Index(buf, start+"\n")
@@ -782,8 +824,27 @@ func (t *Terminals) Execute(c *rpc.Call, name, command string, init *Spec) (map[
 		}
 	})
 	defer s.unview(vid)
-	if !s.write("printf '%s\\n' '" + start + "'; " + typedCommand(command) + "; printf '%s:%s\\n' '" + end + "' \"$?\"\n") {
-		return nil, fmt.Errorf("%s takes no input now: it ended, or its program is not reading what was sent before", name)
+	noInput := fmt.Errorf("%s takes no input now: it ended, or its program is not reading what was sent before", name)
+	typed, forget := typedCommand(command), ""
+	if len(typed) > lineMax {
+		variable := "vigil_" + id
+		for _, piece := range typedPieces(command, variable) {
+			if !s.write(piece + "; printf '%s\\n' '" + next + "'\n") {
+				return nil, noInput
+			}
+			select {
+			case <-taken:
+			case code := <-result:
+				return map[string]int{"exit_code": code}, nil
+			case <-c.Ctx.Done():
+				s.write("\x03")
+				return map[string]int{"exit_code": 130}, nil
+			}
+		}
+		typed, forget = typedEval+` "$`+variable+`"`, "; unset "+variable
+	}
+	if !s.write("printf '%s\\n' '" + start + "'; " + typed + "; printf '%s:%s\\n' '" + end + "' \"$?\"" + forget + "\n") {
+		return nil, noInput
 	}
 	select {
 	case code := <-result:

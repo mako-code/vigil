@@ -62,16 +62,16 @@ func imageID(ctx context.Context, ref string) string {
 var imageDenied = regexp.MustCompile(`(?i)access denied|unauthorized|may require`)
 
 type configService struct {
-	Image     string          `json:"image"`
-	Build     json.RawMessage `json:"build"`
-	DependsOn json.RawMessage `json:"depends_on"`
+	Image string          `json:"image"`
+	Build json.RawMessage `json:"build"`
 }
 
 // made is whether the files build the service's image.
 func (s configService) made() bool { return len(s.Build) > 0 && string(s.Build) != "null" }
 
 // configOf is the services of these files as this deploy reads them: `docker stack deploy` fills in from the agent's
-// environment alone, never from an env file.
+// environment alone, never from an env file. Services that are named are read as `up` starts them, with those they
+// depend on, whatever their profiles; one the files do not have is an error.
 func configOf(ctx context.Context, s DeploySpec, run Spec, env map[string]string) (map[string]configService, error) {
 	var l proc.Log
 	if s.Swarm {
@@ -87,7 +87,11 @@ func configOf(ctx context.Context, s DeploySpec, run Spec, env map[string]string
 	} else {
 		// read, never shown: a secret's value in an image's name stays what it is, or no image has that name
 		run.Redact = nil
-		l = Run(run, []string{"config", "--format", "json"}, "Config", Ctx{Ctx: ctx}, env, nil)
+		// files `up` can read are read here: a wrapper around `up` may hold a variable they require
+		if contains(run.WrapperInclude, "up") {
+			run.WrapperInclude = append([]string{"config"}, run.WrapperInclude...)
+		}
+		l = Run(run, append([]string{"config", "--format", "json"}, s.Services...), "Config", Ctx{Ctx: ctx}, env, nil)
 	}
 	if !l.Success {
 		return nil, errors.New("The compose files do not read: " + text.Redact(strings.TrimSpace(l.Stderr), s.Redact))
@@ -97,6 +101,13 @@ func configOf(ctx context.Context, s DeploySpec, run Spec, env map[string]string
 	}
 	if err := json.Unmarshal([]byte(l.Stdout), &cfg); err != nil {
 		return nil, err
+	}
+	if !s.Swarm {
+		for _, name := range s.Services {
+			if _, ok := cfg.Services[name]; !ok {
+				return nil, fmt.Errorf("The compose files have no service %s", name)
+			}
+		}
 	}
 	return cfg.Services, nil
 }
@@ -182,6 +193,28 @@ func pinImages(ctx context.Context, s DeploySpec, files []string, env map[string
 	return pinsFile, true
 }
 
+// upOnly takes out of `up`'s own arguments what brings an image in as it starts (--pull and its value, --build), and
+// says whether they asked for a pull or a build: an image that is given may have no name a registry knows, or a build
+// could be tagged with. The services without one are pulled and built before `up`.
+func upOnly(args []string) (rest []string, pull, build bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		value, joined := strings.CutPrefix(a, "--pull=")
+		switch {
+		case a == "--pull" && i+1 < len(args):
+			i++
+			pull = args[i] == "always"
+		case joined:
+			pull = value == "always"
+		case a == "--build" || a == "--build=true":
+			build = true
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return rest, pull, build
+}
+
 // unpinned are the services of this deploy whose image is not given, and whether there are any.
 func unpinned(s DeploySpec, run Spec) ([]string, bool) {
 	var over struct {
@@ -217,31 +250,22 @@ func toRun(ctx context.Context, s DeploySpec, run Spec, env map[string]string, _
 	if err != nil {
 		return nil, err
 	}
-	want := map[string]bool{}
-	var add func(name string)
-	add = func(name string) {
-		svc, ok := cfg[name]
-		if !ok || want[name] {
-			return
+	// a word of the extra arguments may name a service too, one behind a profile as well: `up` starts it
+	for _, a := range s.ExtraArgs {
+		if _, err := NameArg(a, "a service name"); s.Swarm || err != nil {
+			continue
 		}
-		want[name] = true
-		var deps map[string]any
-		if json.Unmarshal(svc.DependsOn, &deps) == nil {
-			for d := range deps {
-				add(d)
+		one := s
+		one.Services = []string{a}
+		if more, err := configOf(ctx, one, run, env); err == nil {
+			for name, svc := range more {
+				cfg[name] = svc
 			}
+			s.Services = append(append([]string{}, s.Services...), a)
 		}
 	}
-	if len(s.Services) == 0 {
-		for name := range cfg {
-			add(name)
-		}
-	}
-	for _, name := range s.Services {
-		add(name)
-	}
-	names := make([]string, 0, len(want))
-	for name := range want {
+	names := make([]string, 0, len(cfg))
+	for name := range cfg {
 		names = append(names, name)
 	}
 	sort.Strings(names)

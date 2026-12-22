@@ -437,7 +437,10 @@ func Services(ctx context.Context, names func() ([]string, error), v Spec, emit 
 	if emit != nil {
 		emit(proc.StageEvent("Verify", command))
 	}
-	settledSince := int64(0)
+	// since when each service without an update of its own has all its tasks running, unbroken; and when an update was
+	// last seen under way: the swarm watches what it updates for as long as Verify does, so one may end after the deadline
+	upSince := map[string]int64{}
+	updatedAt := int64(0)
 	told := map[string]string{}
 	var toldOrder []string
 	tell := func(name, why string) {
@@ -491,7 +494,8 @@ func Services(ctx context.Context, names func() ([]string, error), v Spec, emit 
 			return l.end(false, "Could not read the services: "+err.Error())
 		}
 		var waits, waiting []string
-		updating, fresh := false, false
+		updating, settling := false, false
+		now := proc.Now()
 		for _, svc := range raw {
 			name := svc.Spec.Name
 			current := false
@@ -514,9 +518,6 @@ func Services(ctx context.Context, names func() ([]string, error), v Spec, emit 
 				return lg
 			case "paused":
 				return l.end(false, fmt.Sprintf("%s: the swarm paused the update (%s)", name, msg))
-			}
-			if !current {
-				fresh = true
 			}
 			want := -1
 			if svc.Spec.Mode.Replicated != nil {
@@ -544,7 +545,16 @@ func Services(ctx context.Context, names func() ([]string, error), v Spec, emit 
 			} else if want >= 0 && running < want {
 				waits = append(waits, fmt.Sprintf("%s has %d of %d tasks running", name, running, want))
 				waiting = append(waiting, name)
+				delete(upSince, name)
+			} else if !current {
+				if _, ok := upSince[name]; !ok {
+					upSince[name] = now
+				}
+				settling = settling || now-upSince[name] < settle
 			}
+		}
+		if updating {
+			updatedAt = now
 		}
 		if len(waiting) > 0 && proc.Now()-askedAt >= 2000 {
 			askedAt = proc.Now()
@@ -564,19 +574,15 @@ func Services(ctx context.Context, names func() ([]string, error), v Spec, emit 
 				l.say(name + ": " + why)
 			}
 		}
-		now := proc.Now()
-		if len(waits) == 0 {
-			if settledSince == 0 {
-				settledSince = now
-			}
-			if !fresh || now-settledSince >= settle {
-				l.say("Every service is running: " + strings.Join(list, ", ") + ".")
-				break
-			}
-		} else {
-			settledSince = 0
+		if len(waits) == 0 && !settling {
+			l.say("Every service is running: " + strings.Join(list, ", ") + ".")
+			break
 		}
+		now = proc.Now()
 		limit := deadline
+		if updatedAt != 0 {
+			limit = max(deadline, updatedAt+settle)
+		}
 		if updating {
 			limit = start + int64(math.Max(s, 600)*1000)
 		}
@@ -598,7 +604,7 @@ func Services(ctx context.Context, names func() ([]string, error), v Spec, emit 
 			if len(waits) > 0 {
 				return l.end(false, fmt.Sprintf("%s, after %d s%s", strings.Join(waits, "; "), int64(math.Round(float64(now-start)/1000)), because))
 			}
-			return l.end(false, fmt.Sprintf("%s had not run %d s without a stop yet, after %s s%s", strings.Join(list, ", "), int64(math.Round(float64(settle)/1000)), num(s), because))
+			return l.end(false, fmt.Sprintf("%s had not run %d s without a stop yet, after %d s%s", strings.Join(list, ", "), int64(math.Round(float64(settle)/1000)), int64(math.Round(float64(now-start)/1000)), because))
 		}
 		sleep(ctx, pollMS)
 	}

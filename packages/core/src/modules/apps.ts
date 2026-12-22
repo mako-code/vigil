@@ -664,9 +664,9 @@ async function appLogs(
 
 // ------------------------------------------------------------------ building the agent's spec
 /**
- * The agent's spec for an app. `env: 'deploy'` (a deploy) refuses an env text that cannot be written whole (a secret
- * compose would cut); any other call (stop, destroy, logs, exec…) then keeps the env file the last deploy
- * wrote instead (an app is never locked out of being stopped or read by its env).
+ * The agent's spec for an app. `env: 'deploy'` (a deploy) refuses an env text or a compose text that cannot be written
+ * whole (a secret compose would cut); any other call (stop, destroy, logs, exec…) then keeps the file the last deploy
+ * wrote instead (an app is never locked out of being stopped or read by a secret's value).
  */
 const LIFECYCLE_RUNS = JSON.stringify(['DeployApp', 'StartApp', 'RestartApp', 'RollbackApp', 'StopApp', 'DestroyApp']);
 /** The last run that brought an app up or took it down and went well; `down`: it was taken down on purpose. */
@@ -745,14 +745,20 @@ function composeSpec(
   // compose reads both files, so a secret's `$` is written `$$` there (the agent does the same for its own).
   // `docker stack deploy` reads an env_file literally (no `$$`, quotes kept): a swarm app's env file stays plain.
   let env: string | undefined;
+  let compose: string | undefined;
+  const isUi = writtenHere(s);
+  try {
+    if (isUi) compose = ip.forCompose(composeText(s), 'compose');
+  } catch (e) {
+    if (o.env === 'deploy') throw e;
+  }
   try {
     env = s.config.swarm_id ? ip.forLines(s.config.environment, "an app's environment") : ip.forCompose(s.config.environment, 'env');
   } catch (e) {
     if (o.env === 'deploy') throw e;
   }
   const write: FileContents[] = [];
-  const isUi = writtenHere(s);
-  if (isUi) write.push({ path: composeFiles(s)[0], contents: ip.forCompose(composeText(s), 'compose') });
+  if (compose !== undefined) write.push({ path: composeFiles(s)[0], contents: compose });
   if (env?.trim()) write.push({ path: s.config.env_file || '.env', contents: env.endsWith('\n') ? env : env + '\n' });
   const hasEnv = env === undefined ? !!s.config.environment.trim() : !!env.trim();
   const envFiles = [...(hasEnv ? [s.config.env_file || '.env'] : []), ...s.config.env_files.map((f) => f.path)];
@@ -1410,7 +1416,7 @@ async function deploy(
   await refreshContainers(server.id);
   // a swarm app's services are read again at the next poll
   if (s.config.swarm_id) await refreshSwarmApp(getResource('App', s.id)).catch(() => {});
-  if (!ok && verifyFailed(r.logs)) await afterFailedVerify(s, ctx, r.logs, !!extra.noAutoRollback);
+  if (!ok && verifyFailed(r.logs)) await afterFailedVerify(s, ctx, r.logs, !!extra.noAutoRollback, services);
   return { commit_hash: r.hash, ...(held_up ? { held: true } : {}) };
 }
 const noteLog = (stage: string, text: string, success = true): Log => ({
@@ -1438,7 +1444,13 @@ function refuseHidden(files: FileContents[]) {
  * Verify failed. A swarm that rolled its services back itself is said to have; otherwise, with rollback on and an
  * earlier good deploy in the history, that release is deployed again in the same Update (which stays failed).
  */
-async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: string; command: string }[], nested: boolean) {
+async function afterFailedVerify(
+  s: App,
+  ctx: ExecuteContext,
+  logs: { stage: string; command: string }[],
+  nested: boolean,
+  services?: string[],
+) {
   const say = (stdout: string, success = true) =>
     ctx.update.push({
       stage: 'Roll back',
@@ -1476,7 +1488,10 @@ async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: str
   say(`Verify failed, so ${to} is deployed again.`);
   const mark = ctx.update.mark();
   try {
-    await rollbackTo(getResource('App', s.id), d, ctx, { nested: true });
+    // one behind a compose profile is put back by its name beside the others: `up` starts it no other way
+    const all = (d.services ?? []).map((x) => x.service_name);
+    const behind = (services ?? []).filter((x) => d.ran?.[x] && !all.includes(x));
+    await rollbackTo(getResource('App', s.id), d, ctx, { nested: true, services: behind.length ? [...all, ...behind] : undefined });
   } catch (e) {
     say(`The roll back did not run: ${(e as Error).message}`, false);
   }
@@ -1496,7 +1511,7 @@ async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: str
 }
 
 /** Deploy the files, environment and commit (or tag) a history entry kept. */
-async function rollbackTo(s: App, d: AppHistory, ctx: ExecuteContext, o: { nested?: boolean; gate?: Gate } = {}) {
+async function rollbackTo(s: App, d: AppHistory, ctx: ExecuteContext, o: { nested?: boolean; gate?: Gate; services?: string[] } = {}) {
   const pins = pinsOf(d);
   // what it leaves: an auto update must not bring the same image again a few minutes later
   const left = { ...s.info.rolled_back_from };
@@ -1508,7 +1523,7 @@ async function rollbackTo(s: App, d: AppHistory, ctx: ExecuteContext, o: { neste
     for (const [name, x] of Object.entries(await ranImages(s)))
       if (x.digest && !pins[name]?.image?.endsWith(x.digest)) left[name] = x.digest;
   updateInfo('App', s.id, { rolled_back_from: Object.keys(left).length ? left : undefined });
-  return deploy(asItWas(s, d), ctx, undefined, {
+  return deploy(asItWas(s, d), ctx, o.services, {
     rollback: {
       files: d.files,
       environment: d.environment,
