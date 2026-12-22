@@ -8,6 +8,7 @@
  *   node --test packages/core/test/refusals-in-words.test.ts
  */
 import { resourceKey, type ResourceType } from '@vigil/shared';
+import { createHmac } from 'node:crypto';
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync } from 'node:fs';
@@ -284,4 +285,18 @@ test('the username rule names what it takes', async () => {
   });
   assert.equal(r.status, 400);
   assert.match(((await r.json()) as any).error, /a–z, A–Z, digits and \. _ @ \+ -/);
+});
+
+test('a signed webhook asked for an action its type does not have is told which it has', async () => {
+  const a = await v.write('CreateApp', { name: `${P}hook`, config: { webhook_secret: SECRET } });
+  made.push({ type: 'App', id: a.id });
+  const t = Math.floor(Date.now() / 1000);
+  const mac = createHmac('sha256', SECRET).update(`${t}.{}`).digest('hex');
+  const r = await fetch(`${v.url}/listener/custom/app/${a.id}/build`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-vigil-signature': `t=${t},v1=${mac}` },
+    body: '{}',
+  });
+  assert.equal(r.status, 400);
+  assert.equal(((await r.json()) as { error: string }).error, 'An app webhook does deploy or refresh, not build');
 });

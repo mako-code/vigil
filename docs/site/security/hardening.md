@@ -13,7 +13,7 @@ Vigil drives Docker on every server it manages, and whoever drives Docker is roo
 | **Core's host** (its data directory and `keys/`) | everything: every secret, every server. Guard it as you would your most trusted machine |
 | **An admin account** | everything Vigil can do, on every server; read secrets once it proves the [secrets password](./secrets#the-secrets-password) |
 | **Terminal on a server** | root on that host |
-| **Manage on an app, build or repo** that runs on a server | a shell on that server, as its agent: their pre-deploy, post-deploy, pre-build, on-clone and on-pull commands run there, and a compose file or a volume setting may mount any folder of the host. Treat it as root on that host |
+| **Manage on an app or build** that runs on a server | a shell on that server, as its agent: the commands it runs before and after a deploy, or before a build, run there, and a compose file or a volume setting may mount any folder of the host. Treat it as root on that host |
 | **Manage on a server** | change how Vigil reaches it, its volumes' files and backups |
 | **Operate on an app** | deploy whatever its config says, as configured by someone with Manage |
 | **An agent's host** | that host, and the secrets of that host alone; never Core or other servers |

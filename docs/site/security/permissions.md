@@ -100,7 +100,7 @@ Anyone signed in may create apps, sandboxes, workflows and swarms. Some kinds ar
 `VIGIL_ADMINS_CREATE_ONLY` lets only admins create anything. Whoever creates a resource gets Manage on it.
 
 ::: warning Manage on what runs on a server is that server
-An app or build runs commands of its own on its server (pre-deploy, post-deploy, pre-build, on-clone, on-pull), as the agent, and may mount any folder of the host into a container. So **Manage** on one of them, together with **Attach** on the server it runs on, is root on that host and reaches every other app there. **Operate** runs only what someone with Manage configured. See [Hardening](./hardening#what-to-trust-with-what).
+An app or build runs commands of its own on its server (before and after a deploy, before a build), as the agent, and may mount any folder of the host into a container. So **Manage** on one of them, together with **Attach** on the server it runs on, is root on that host and reaches every other app there. **Operate** runs only what someone with Manage configured. See [Hardening](./hardening#what-to-trust-with-what).
 :::
 
 ## Who a run acts as

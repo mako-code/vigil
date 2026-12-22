@@ -536,6 +536,7 @@ test('reset-password: on the host, with Core running: a new password once, sessi
   assert.equal(r.status, 0, r.stderr);
   const pw = /^\s{2}(\S+)$/m.exec(r.stdout)?.[1] ?? '';
   assert.ok(pw.length >= 24, r.stdout);
+  assert.match(r.stdout, /Change the password after signing in \(Your account › Sign-in\)/);
   assert.equal(
     (await fetch(`${v.url}/auth/me`, { headers: { cookie: old } }).then((x) => x.json() as Promise<any>)).user,
     null,

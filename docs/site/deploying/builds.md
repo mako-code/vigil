@@ -96,7 +96,7 @@ Each build has a version, `major.minor.patch`. With **Count up each build** (`bu
 | `latest` | **Tag latest** (`tag_latest`) | `acme/api:latest` |
 | the version, and its major and minor | **Tag the version** (`tag_version`) | `acme/api:1.4.2`, `acme/api:1.4`, `acme/api:1` |
 | the commit | **Tag the commit** (`tag_commit`) | `acme/api:3f9c2a1` |
-| one of your own, also added to the others as a suffix | **Extra tag** (`image_tag`) | `acme/api:edge`, `acme/api:1.4.2-edge`, `acme/api:latest-edge` |
+| one of your own, also added to the others as a suffix | **Extra image tag** (`image_tag`) | `acme/api:edge`, `acme/api:1.4.2-edge`, `acme/api:latest-edge` |
 
 With none of these, a build is still tagged `latest`.
 

@@ -130,12 +130,12 @@ export async function resetPasswordCommand(argv: string[]): Promise<number> {
   const keyLine = flags.has('--revoke-keys')
     ? `${keys === 1 ? 'Their 1 API key was' : `Their ${keys} API keys were`} deleted.`
     : keys
-      ? `${keys === 1 ? 'Their 1 API key still works' : `Their ${keys} API keys still work`}: run this again with --revoke-keys to delete ${keys === 1 ? 'it' : 'them'}, or delete them in Profile → API keys.`
+      ? `${keys === 1 ? 'Their 1 API key still works' : `Their ${keys} API keys still work`}: run this again with --revoke-keys to delete ${keys === 1 ? 'it' : 'them'}, or delete them in Your account › API keys.`
       : 'They have no API keys.';
   if (flags.has('--stdin')) console.log(`The password of ${username} is set. Their sessions have ended. ${keyLine}`);
   else
     console.log(
-      `New password for ${username} (shown once, write it down):\n\n  ${password}\n\nTheir sessions have ended. ${keyLine} Change the password after signing in (Profile → Password).`,
+      `New password for ${username} (shown once, write it down):\n\n  ${password}\n\nTheir sessions have ended. ${keyLine} Change the password after signing in (Your account › Sign-in).`,
     );
   return 0;
 }
