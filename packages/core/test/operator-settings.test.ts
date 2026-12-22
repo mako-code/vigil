@@ -250,7 +250,7 @@ test('start-up: a *_FILE that cannot be read, a setting given both ways, or a fr
     [{ VIGIL_VAULT_KEY_FILE: files }, /VIGIL_VAULT_KEY_FILE names .*not a plain file/],
     [{ VIGIL_FRAME_ANCESTORS: 'https://dash.example.com; script-src *' }, /VIGIL_FRAME_ANCESTORS: .* is not an origin/],
     [{ VIGIL_PUBLIC_URL: 'vigil.example.com' }, /VIGIL_PUBLIC_URL: .* is not an http or https address/],
-    [{ VIGIL_PORT: '84600', VIGIL_LOCAL_AGENT: 'false' }, /VIGIL_PORT: "84600" is not a port from 0 to 65535/],
+    [{ VIGIL_PORT: '84600', VIGIL_LOCAL_AGENT: 'false' }, /VIGIL_PORT: .*84600.* is not a port from 0 to 65535/],
     [{ VIGIL_SIGN_UPS: 'on' }, /VIGIL_SIGN_UPS is .*on.*: it is off or approval/],
     [{ VIGIL_SECURITY_POLICY: '{"two_step":{"required":"nobody"}}' }, /VIGIL_SECURITY_POLICY: .*two_step.required/],
     [{ VIGIL_BIND: 'no-such-host.invalid', VIGIL_LOCAL_AGENT: 'false' }, /cannot listen on VIGIL_BIND no-such-host.invalid, VIGIL_PORT/],

@@ -192,3 +192,14 @@ test('a diff is cut where it is too large to match line by line, and says how mu
     '--- current\n+++ proposed\n a19998\n a19999\n-x\n+y\n e',
   );
 });
+
+test('a group that names somebody without an account applies, is said to, and is no change for good', async () => {
+  const text = 'kind: UserGroup\nname: crew\nusers: [ghost, admin]\n';
+  const { username } = await v.read('GetUser');
+  await make('crew', text.replace('admin', username), { manage_user_groups: true, managed: true });
+  await apply('crew');
+  assert.deepEqual(await plan('crew'), { error: undefined, codes: ['err.sync.groupNamesMissing'], changes: [] });
+  // Commit keeps the name: it is reserved for who comes
+  assert.ok((await v.run('SaveToBlueprint', { blueprint: 'crew' })).success);
+  assert.match((await v.read('GetBlueprint', { blueprint: 'crew' })).config.file_contents, /users: \[ghost, /);
+});

@@ -3,7 +3,7 @@
  * its inputs, its schedules and its events (Core's WorkflowConfig, packages/shared/src/resources.ts). Pure: words, what
  * a step reaches, a blank step of a kind, a schedule's next run. No React here.
  */
-import { matchesPattern, nextRuns, type ResourceType, type WORKFLOW_EVENTS } from '@vigil/shared';
+import { matchesPattern, nextRuns, waitMs, type ResourceType, type WORKFLOW_EVENTS } from '@vigil/shared';
 import { store } from '../../lib/store';
 import { EXEC_META, kindName } from '../../lib/kinds';
 import { seeded } from '../../lib/seeded';
@@ -105,7 +105,8 @@ export function stepWords(s: Step): string {
   const label = m ? opWords(s.call) : s.call;
   if (s.call === 'Sleep') {
     const v = s.params?.duration_ms;
-    return t('workflow.waitFor', { ms: typeof v === 'string' && v.includes('${{') ? `${v} ms` : stepTime(Number(v ?? 0)) });
+    const ms = waitMs(v ?? 0);
+    return t('workflow.waitFor', { ms: ms === undefined ? String(v) : stepTime(ms) });
   }
   if (s.targets) return t('workflow.onEveryMatch', { what: label, pattern: s.targets });
   const ref = m?.key ? String(s.params?.[m.key] ?? '') : '';

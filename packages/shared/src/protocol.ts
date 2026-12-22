@@ -517,7 +517,8 @@ export interface AgentMethods extends SandboxAgentMethods, VolumeAgentMethods {
 
   'files.read': { p: { dir: string; paths: string[] }; r: { files: FileContents[]; errors: FileContents[] } };
   'files.write': { p: { dir: string; path: string; contents: string }; r: Log };
-  'files.list': { p: { dir: string }; r: { entries: { name: string; dir: boolean; size: number }[] } };
+  /** `link`: a link to a folder, or to what is not there or not to be read (never followed: `dir` is false) */
+  'files.list': { p: { dir: string }; r: { entries: { name: string; dir: boolean; size: number; link?: boolean }[] } };
   /** the importer: the compose folders under an absolute folder (each with its compose and env files), and the env
    *  files every one of them shares; bounded (agent/internal/agent/folders.go) */
   'files.compose_folders': { p: { dir: string }; r: ComposeFolders };

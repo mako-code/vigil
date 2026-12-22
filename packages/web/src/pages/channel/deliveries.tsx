@@ -8,6 +8,7 @@ import { StatusMark } from '@/etro/ui/status-mark';
 import { A } from '../../lib/router';
 import { hrefOf } from '../../lib/paths';
 import { ago, dateTime, duration } from '../../lib/format';
+import { saidOr } from '../../lib/alert-said';
 import { ALERT_WORDS } from '../../lib/alert-words';
 import { Section } from '../../components/page';
 import { Figure, Figures } from '../../components/Figures';
@@ -39,8 +40,8 @@ function DeliveryRow({ x }: { x: Delivery }) {
             {detail}
             {x.error && (detail || target) ? ' · ' : null}
             {x.error ? (
-              <span className="text-destructive-text" lang="en">
-                {x.error}
+              <span className="text-destructive-text" lang={x.error_said ? undefined : 'en'}>
+                {saidOr(x.error, x.error_said)}
               </span>
             ) : null}
           </span>

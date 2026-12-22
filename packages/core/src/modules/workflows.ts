@@ -41,6 +41,7 @@ import {
   scriptEscape,
   slugify,
   toCron,
+  waitMs,
 } from '@vigil/shared';
 import { busyFor, cancelRunning, execute, read, registry, startExecution, type ApiContext, type ExecuteContext } from '../api.ts';
 import { checkParams } from '../params.ts';
@@ -156,8 +157,19 @@ const fmtMs = (ms: number) =>
       : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`;
 const coded = (code: string, params?: Record<string, unknown>) => ({ code, ...(params ? { params } : {}) });
 
+/** What a Wait step waits (nothing said: not at all); a value that is no time is refused, never taken for none. */
+function waitOf(v: unknown): number {
+  const ms = waitMs(v ?? 0);
+  if (ms === undefined)
+    throw new HttpError(400, {
+      code: 'err.workflow.badWait',
+      params: { value: v && typeof v === 'string' ? v : (JSON.stringify(v) ?? '') },
+    });
+  return ms;
+}
+
 /** A step in words when it has no name: "DeployApp web", "PruneImages on web-*", "Script", "Checkout owner/repo". */
-function stepWords(s: WorkflowStep): string {
+function stepWords(s: WorkflowStep, inputs: Record<string, unknown>): string {
   if (s.name.trim()) return s.name.trim();
   switch (s.kind) {
     case 'script':
@@ -167,7 +179,11 @@ function stepWords(s: WorkflowStep): string {
     case 'parallel':
       return `${s.steps.length} at once`;
     case 'call': {
-      if (s.call === 'Sleep') return `Sleep ${fmtMs(Number(s.params.duration_ms ?? 0))}`;
+      if (s.call === 'Sleep') {
+        const v = fillInputs(s.params.duration_ms, inputs) ?? 0;
+        const ms = waitMs(v);
+        return `Sleep ${ms === undefined ? String(v) : fmtMs(ms)}`.trim();
+      }
       if (s.targets) return `${s.call} on ${s.targets}`;
       const meta = META[s.call];
       const ref = meta?.key ? String(s.params[meta.key] ?? '') : '';
@@ -314,12 +330,12 @@ function publish(run: FlowRun) {
   run.ctx.update.changed();
 }
 
-const viewOf = (s: WorkflowStep, key: string): StepView => ({
+const viewOf = (s: WorkflowStep, key: string, inputs: Record<string, unknown>): StepView => ({
   key,
   kind: s.kind,
-  label: stepWords(s),
+  label: stepWords(s, inputs),
   status: s.enabled ? 'pending' : 'skipped',
-  ...(s.kind === 'parallel' ? { children: s.steps.map((c, j) => viewOf(c, `${key}.${j + 1}`)) } : {}),
+  ...(s.kind === 'parallel' ? { children: s.steps.map((c, j) => viewOf(c, `${key}.${j + 1}`, inputs)) } : {}),
 });
 
 /** The last of a failed run's lines, in Core's words when it has them. */
@@ -371,9 +387,10 @@ async function runCall(s: Extract<LeafStep, { kind: 'call' }>, view: StepView, r
   const params = fillInputs(s.params, run.inputs);
   const targets = fillInputs(s.targets, run.inputs);
   if (s.call === 'Sleep') {
-    await pause(Math.max(0, Number(params.duration_ms ?? 0)), run.ctx.signal);
+    const ms = waitOf(params.duration_ms);
+    await pause(ms, run.ctx.signal);
     if (run.ctx.signal.aborted) throw new HttpError(500, { code: 'err.workflow.cancelled' });
-    note(run, view.key, view.label, `Waited ${fmtMs(Number(params.duration_ms ?? 0))}`);
+    note(run, view.key, view.label, `Waited ${fmtMs(ms)}`);
     return true;
   }
   if (targets) {
@@ -778,7 +795,7 @@ async function runWorkflow(
   const inputs = runInputs(wf, p.inputs);
   const trigger: WorkflowTrigger =
     triggerOf(p) ?? (ctx.parent && chains.has(ctx.parent) ? { kind: 'workflow', run: ctx.parent } : { kind: 'manual' });
-  const run: FlowRun = { wf, ctx, inputs, trigger, steps: wf.config.steps.map((s, i) => viewOf(s, String(i + 1))) };
+  const run: FlowRun = { wf, ctx, inputs, trigger, steps: wf.config.steps.map((s, i) => viewOf(s, String(i + 1), inputs)) };
   publish(run);
   const on = wf.config.steps.filter((s) => s.enabled).length;
   note(
@@ -1315,8 +1332,8 @@ export function registerWorkflows() {
     },
     { summary: 'Cancel the runs of a workflow (`workflow`), or one of them (`run`, its id)' },
   );
-  execute('Sleep', async (p: { duration_ms?: number }, ctx) => {
-    const ms = Math.max(0, Number(p.duration_ms ?? 0));
+  execute('Sleep', async (p: { duration_ms?: number | string }, ctx) => {
+    const ms = waitOf(p.duration_ms);
     const t0 = now();
     await pause(ms, ctx.signal);
     if (ctx.signal.aborted) throw new HttpError(500, { code: 'err.workflow.cancelled' });

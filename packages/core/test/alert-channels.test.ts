@@ -200,3 +200,44 @@ test('an end never overtakes its opening on a slow channel, and follows it when 
   held.get(said('second')[2]![2])!();
   assert.equal(said('first').length, 2, 'what was done before is not said again');
 });
+
+test('a channel for Critical alone hears the end of what it heard open, held by its window too; a dismissed alert it was never told of is not said', async () => {
+  const at = new Date(Date.now() - 60_000);
+  const [hour, minute] = [at.getUTCHours(), at.getUTCMinutes()];
+  const window = { name: 'w', schedule_type: 'Daily', hour, minute, duration_minutes: 600, timezone: 'UTC' };
+  const only = { alert_types: ['ServerUnreachable'], alert_levels: ['Critical', 'Warning'] };
+  await channel('crit', 'Custom', { url: `${base}/crit` }, only);
+  await channel('later', 'Custom', { url: `${base}/later` }, only);
+  await channel('quiet', 'Custom', { url: `${base}/quiet` }, { ...only, maintenance_windows: [window] });
+  const said = (path: string, name: string) =>
+    got
+      .filter((r) => r.path === path)
+      .map((r) => JSON.parse(r.body))
+      .filter((a) => a.target_name === name)
+      .map((a) => [a.level, a.resolved]);
+  const open = async (name: string) =>
+    (await v.read<any[]>('ListAlerts', { query: { resolved: false } })).find((a) => a.target_name === name);
+  for (const name of ['third', 'fourth']) await v.write('CreateServer', { name, config: { address: 'ws://127.0.0.1:1' } });
+  await until('the openings', () => ['third', 'fourth'].every((n) => said('/crit', n).length && said('/later', n).length));
+  // one ends while a window holds its end
+  await v.write('UpdateNotificationChannel', { channel: 'later', config: { maintenance_windows: [window] } });
+  await v.write('UpdateServer', { server: 'third', config: { enabled: false } });
+  await until('the end', () => said('/crit', 'third').length === 2);
+  assert.deepEqual(said('/crit', 'third')[1], ['Ok', true]);
+  assert.equal(said('/later', 'third').length, 1);
+  // the other is dismissed: nobody is told
+  await v.write('CloseAlert', { id: (await open('fourth')).id });
+  await v.write('UpdateServer', { server: 'fourth', config: { enabled: false } });
+  for (const name of ['later', 'quiet']) await v.write('UpdateNotificationChannel', { channel: name, config: { maintenance_windows: [] } });
+  await until('the held end', () => said('/later', 'third').length === 2);
+  await sleep(2500);
+  assert.deepEqual([said('/quiet', 'third'), said('/quiet', 'fourth'), said('/crit', 'fourth').length], [[], [], 1]);
+});
+
+test('a browser channel nobody turned on says why with a code, so the page says it in its reader’s language', async () => {
+  await channel('screens', 'Browser', {}, { alert_types: ['Custom'] });
+  await v.run('TestNotificationChannel', { channel: 'screens' });
+  const [d] = await v.read<any[]>('ListNotificationDeliveries', { channel: 'screens' });
+  assert.deepEqual(d.error_said, { code: 'err.push.noBrowserYet' });
+  assert.match(d.error, /^No browser has turned on this channel's notifications yet/);
+});
