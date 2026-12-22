@@ -182,6 +182,7 @@ export default {
   'apps.destroyContainers': "Container abbauen",
   'apps.destroyNameSContainers': "Container von {name} abbauen?",
   'apps.details': "Details",
+  'apps.digestNeedsNoTag': "Der Digest bestimmt genau ein Image, ein Tag ändert daran nichts.",
   'apps.discard': "Verwerfen",
   'apps.dockerAppDeployCFilearg': "docker stack deploy -c {fileArg} {slugify}",
   'apps.dockerAppDeployNamesThe': "docker stack deploy benennt die App so. Leer: der Name der App.",

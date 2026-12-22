@@ -135,7 +135,7 @@ Each deploy scans the clone for secrets written out in it and says what it finds
 
 ### One image
 
-An image app runs one service: an image from a registry, or one of your [builds](./builds). **Deploy an app › From an image** sets it up in three steps on the same kind of page: **What it runs** (a popular image, an image and its tag with a registry account for a private one, or one of your builds at a version, and the app's name), **Where it runs** (the server) and **Container** (ports checked against what the server already publishes, variables with your secrets, then volumes, restart, network and command folded under one line). **Deploy now**, at the end of the last step, decides whether its button is **Create and deploy** or **Create app**. **Compose instead** goes back to the compose flow. Vigil writes the compose file from it at every deploy:
+An image app runs one service: an image from a registry, or one of your [builds](./builds). **Deploy an app › From an image** sets it up in three steps on the same kind of page: **What it runs** (a popular image, an image and its tag, or an image named by digest (`nginx@sha256:…`), which takes no tag, with a registry account for a private one, or one of your builds at a version, and the app's name), **Where it runs** (the server) and **Container** (ports checked against what the server already publishes, variables with your secrets, then volumes, restart, network and command folded under one line). **Deploy now**, at the end of the last step, decides whether its button is **Create and deploy** or **Create app**. **Compose instead** goes back to the compose flow. Vigil writes the compose file from it at every deploy:
 
 ::: code-group
 

@@ -12,7 +12,7 @@
  * Deep links: ?image=nginx:alpine, ?pick=postgres, ?build=<id>, ?version=1.2.3.
  */
 import { useState } from 'react';
-import { slugify, type Version, imageRefAsWritten, imageRegistry } from '@vigil/shared';
+import { slugify, type Version, imageRegistry } from '@vigil/shared';
 import { type ReadResult, read, write } from '../../lib/api';
 import { useAppEnvironment } from '../app-new/Environment';
 import { useList, useUser } from '../../lib/store';
@@ -22,6 +22,7 @@ import { kvId, type KVPair } from '../../components/KeyValueEditor';
 import { useDeployNow } from '../../lib/attach';
 import { appServer, isAppHostOffline } from '../../lib/destinations';
 import { nameFrom, useFlowRun, useName, type Need } from '../../components/NewFlow';
+import { hasDigest, joinRef, splitRef } from './image-ref';
 import { t, locale } from '../../i18n';
 
 export type Popular = ReadResult<'ListPopularImages'>[number];
@@ -66,11 +67,6 @@ export const LATEST = '0.0.0';
 /** the tag an image is pulled at when none is named: a code, the same in every language */
 const LATEST_TAG = 'latest';
 
-/** `nginx:1.29` → ['nginx', '1.29']; `localhost:5000/app` keeps its port; a digest stays in the name (shared's reading) */
-function splitRef(ref: string): [string, string] {
-  const p = imageRefAsWritten(ref.trim());
-  return p.digest || !p.repository || p.tag === undefined ? [ref.trim(), ''] : [p.repository, p.tag];
-}
 const parseVersion = (s: string): Version => {
   const [major = 0, minor = 0, patch = 0] = s.split('.').map((n) => Number(n) || 0);
   return { major, minor, patch };
@@ -97,16 +93,16 @@ function useImageChoice(query: URLSearchParams) {
   const imageRef =
     src === 'build'
       ? `${buildItem?.info.image ?? buildItem?.name ?? 'build'}:${version === LATEST ? LATEST_TAG : version}`
-      : `${image.trim()}${tag.trim() ? `:${tag.trim()}` : ''}`;
+      : joinRef(image, tag);
   const i = image.trim();
   const imageProblem = !i
     ? ''
     : /\s/.test(i)
       ? t('apps.anImageNameHasNo')
-      : !i.includes('@') && !IMAGE.test(i)
+      : !hasDigest(i) && !IMAGE.test(i)
         ? t('apps.imageNamesAreLowercaseLetters')
         : '';
-  const tagProblem = tag.trim() && !image.includes('@') && !TAG.test(tag.trim()) ? t('apps.aTagIsLettersDigits') : '';
+  const tagProblem = tag.trim() && !hasDigest(image) && !TAG.test(tag.trim()) ? t('apps.aTagIsLettersDigits') : '';
   // a tag typed into the image field moves to the tag field once the field is left
   const settleRef = () => {
     const [n, it] = splitRef(image);

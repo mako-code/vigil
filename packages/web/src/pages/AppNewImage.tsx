@@ -81,7 +81,9 @@ function ImageSummary({ d }: { d: ImageDraft }) {
       step: 'source',
       icon: src === 'build' ? TYPE_ICON.Build : undefined,
       value: (
-        <span className="font-mono">{src === 'build' ? `${buildItem!.name} · ${version === LATEST ? 'latest' : version}` : imageRef}</span>
+        <span className="font-mono wrap-anywhere">
+          {src === 'build' ? `${buildItem!.name} · ${version === LATEST ? 'latest' : version}` : imageRef}
+        </span>
       ),
     });
   if (src === 'image' && regAccount)
@@ -147,7 +149,7 @@ function ImageSummary({ d }: { d: ImageDraft }) {
       previewLabel={t('apps.runsAs')}
       body={
         (src === 'image' ? image.trim() : buildItem) ? (
-          <p className="text-meta text-pretty text-muted-foreground">
+          <p className="text-meta text-pretty wrap-anywhere text-muted-foreground">
             {t('apps.imgCreateLine', { image: imageRef, server: serverName, name: name.final })}
           </p>
         ) : undefined

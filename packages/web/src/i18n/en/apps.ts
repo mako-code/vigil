@@ -180,6 +180,7 @@ export default {
   'apps.destroyContainers': "Destroy containers",
   'apps.destroyNameSContainers': "Destroy {name}'s containers?",
   'apps.details': "Details",
+  'apps.digestNeedsNoTag': "The digest names one exact image, so a tag would change nothing.",
   'apps.discard': "Discard",
   'apps.dockerAppDeployCFilearg': "docker stack deploy -c {fileArg} {slugify}",
   'apps.dockerAppDeployNamesThe': "docker stack deploy names the app this. Empty uses the app’s name.",
