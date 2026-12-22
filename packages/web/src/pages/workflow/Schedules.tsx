@@ -16,15 +16,16 @@ import { ToggleGroup, ToggleGroupItem } from '@/etro/ui/toggle-group';
 import { toast } from '@/etro/ui/toast';
 import { AlarmIcon, HistoryIcon, PlusIcon, SwapVerticalIcon, WorkflowIcon } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
-import { read, write, ApiError } from '../../lib/api';
+import { read, write, errorText } from '../../lib/api';
 import { onLive } from '../../lib/live';
 import { A, go, setQuery, useQuery } from '../../lib/router';
 import { ago, dateTime, tick } from '../../lib/format';
-import { mayCreate, store, type UpdateItem } from '../../lib/store';
+import { mayCreate, store, useListLevel, type UpdateItem } from '../../lib/store';
 import { useValue } from '../../lib/signal';
 import { useRead } from '../../lib/reads';
 import { kindName } from '../../lib/kinds';
-import { cronWords } from '../../lib/schedule-words';
+import { cronWords, withZone } from '../../lib/schedule-words';
+import { readCron } from '../../lib/schedule-read';
 import { countRuns } from '../../lib/schedule-count';
 import { Section } from '../../components/page';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '../../components/Table';
@@ -41,8 +42,8 @@ const hrefOf = (s: Schedule) => `/workflows/${s.target.id}?tab=triggers`;
 const keyOf = (s: Schedule) => `${s.target.id}:${s.index}`;
 const DAY = 86_400_000;
 const isOn = (s: Schedule) => s.enabled && !s.schedule_error;
-const when = (s: Schedule) => (s.cron ? cronWords(s.cron) : s.schedule);
 const zone = (s: Schedule) => s.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
+const when = (s: Schedule) => (s.cron ? withZone(cronWords(s.cron), readCron(s.cron), zone(s), s.next_run ?? Date.now()) : s.schedule);
 
 /** the card's own gutter on the table's first and last cells (5, and 4 on a phone), where Etro's table has 4 */
 const FIRST = 'first:pl-5 max-sm:first:pl-4';
@@ -65,6 +66,7 @@ export function SchedulesTab() {
   // each schedule's last run, for its outcome: the runs this page already knows (live), then Core's older ones
   const older = useRead(() => read('ListActivity', { operations: ['RunWorkflow'], limit: 200 }), [], { fallback: [] });
   const updates = useValue(store.updates);
+  const level = useListLevel();
   const qp = useQuery();
   const q = qp.get('q') ?? '';
   const sort = (qp.get('sort') as Sort) || 'next';
@@ -120,6 +122,9 @@ export function SchedulesTab() {
       const w = await read('GetWorkflow', {
         workflow: s.target.id,
       });
+      // the row says which of its schedules by its place: one that is another by now is not touched
+      const now = w.config.schedules[s.index];
+      if (now?.schedule.trim() !== s.schedule.trim() || now.format !== s.format) throw new Error(t('schedules.changedMeanwhile'));
       const schedules = w.config.schedules.map((x, i) => (i === s.index ? { ...x, enabled: v } : x));
       await write('UpdateWorkflow', {
         workflow: s.target.id,
@@ -127,7 +132,7 @@ export function SchedulesTab() {
       });
       soon.current(150);
     } catch (e) {
-      toast.error(t('schedules.nameDidNotChange', { name: s.name }), { description: e instanceof ApiError ? e.message : String(e) });
+      toast.error(t('schedules.nameDidNotChange', { name: s.name }), { description: errorText(e) });
       list.refetch();
     }
   };
@@ -292,12 +297,16 @@ export function SchedulesTab() {
                           )}
                         </TableCell>
                         <TableCell className={cn('py-2.5 text-right', LAST)}>
-                          <Switch
-                            checked={s.enabled}
-                            onCheckedChange={(v) => void toggle(s, v)}
-                            aria-label={t('schedules.nameRunsOnItsSchedule', { name: s.name })}
-                            disabled={!!s.schedule_error}
-                          />
+                          {level('Workflow', s.target.id) === 'Manage' ? (
+                            <Switch
+                              checked={s.enabled}
+                              onCheckedChange={(v) => void toggle(s, v)}
+                              aria-label={t('schedules.nameRunsOnItsSchedule', { name: s.name })}
+                              disabled={!!s.schedule_error}
+                            />
+                          ) : (
+                            <span className="text-muted-foreground">{s.enabled ? t('schedules.on') : t('schedules.paused')}</span>
+                          )}
                         </TableCell>
                       </TableRow>
                     );

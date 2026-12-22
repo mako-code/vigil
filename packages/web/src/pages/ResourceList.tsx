@@ -506,7 +506,12 @@ function useResourceList(type: ResourceType) {
                   add
                     ? {
                         // each row keeps its own tags and gains these, as its own write (a row you may not change says so)
-                        one: (r) => write('UpdateResourceDetails', { target: { type, id: r.id }, tags: [...new Set([...r.tags, ...add])] }),
+                        one: (r) =>
+                          write('UpdateResourceDetails', {
+                            target: { type, id: r.id },
+                            tags: [...new Set([...r.tags, ...add])],
+                            was_tags: r.tags,
+                          }),
                         working: t('fleet.addingTags'),
                       }
                     : null,

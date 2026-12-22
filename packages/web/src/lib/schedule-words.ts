@@ -1,5 +1,5 @@
 import { fmt, t, locale } from '../i18n';
-import { readCron, readSchedule, type Reading } from './schedule-read';
+import { readCron, readSchedule, zoneToSay, type Reading } from './schedule-read';
 
 /** a weekday's name in the person's language (0 = Sunday), from Intl */
 const dayName = (d: number) =>
@@ -35,6 +35,12 @@ function say(r: Reading): string {
 
 /** a cron in words, in the person's language; the cron as written when it is none of the readings */
 export const cronWords = (cron: string): string => say(readCron(cron));
+
+/** `words` with the schedule's zone behind them, where its times are not the person's own (`zoneToSay`) */
+export function withZone(words: string, r: Reading | undefined, zone: string, at: number): string {
+  const other = zoneToSay(r, zone, at);
+  return other ? t('schedules.wordsInZone', { words, zone: other }) : words;
+}
 
 /**
  * A schedule in the words the Schedules page says it in ("Every day at 04:30", "Every 15 minutes"), whatever way it was

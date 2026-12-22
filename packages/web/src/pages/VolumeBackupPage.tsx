@@ -89,8 +89,10 @@ export function VolumeBackupPage({ server, volume, dest, stamp }: { server: stri
   const title = made ? dateTime(made) : stamp;
 
   // its folders, read as they are opened ('' is the top)
+  const [inAll, setInAll] = useState<number>();
   const f = useFolders<BackupFolderEntry>((dir) =>
     read('ListVolumeBackupFiles', { server: sid, backup: id, path: dir }).then((x) => {
+      setInAll(x.total);
       saidOfMore(x.entries.length, x.here, dir || '/');
       return x.entries;
     }),
@@ -216,7 +218,7 @@ export function VolumeBackupPage({ server, volume, dest, stamp }: { server: stri
         top
           ? t('volume.tAtTheTopV', {
               t: t('count.item', { n: top.length }),
-              v: b?.entries ? t('volume.entriesInAll', { entries: b.entries }) : '',
+              v: inAll ? t('volume.entriesInAll', { entries: inAll }) : '',
             })
           : f.faults['']
             ? undefined

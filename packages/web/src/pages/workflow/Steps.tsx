@@ -204,7 +204,13 @@ function StepEditor(p: { c: WorkflowConfig; save: (c: Record<string, unknown>) =
                 hint={steps.length > 1 ? t('workflow.dragAStep') : null}
               >
                 {rk.keys.map((k, i) => (
-                  <ReorderItem key={k} value={k} className="items-start">
+                  // Move up and Move down stand in the card's top corner, beside the first line, which leaves them room: laid
+                  // over the card's whole height, as Etro has them, they cover what a step's body has at its right edge
+                  <ReorderItem
+                    key={k}
+                    value={k}
+                    className="items-start [&>[data-slot=reorder-move]]:inset-y-auto [&>[data-slot=reorder-move]]:top-2.5"
+                  >
                     {card(steps[i]!, i)}
                   </ReorderItem>
                 ))}
@@ -296,8 +302,8 @@ function StepCard(p: {
       onKeyDown={p.onKey}
       className={cn('grid min-w-0 gap-3', !s.enabled && 'opacity-70')}
     >
-      {/* on a phone: its place, its kind and More on the first line, More at the right edge the name field and the
-          body's fields share (nothing held free there); the name, then May fail and Runs, each a line under it */}
+      {/* on a phone: its place, its kind and More on the first line, before Move up and Move down; the name, then May
+          fail and Runs, each a line under it */}
       <header className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-2 sm:pe-14">
         <span className="grid size-6 shrink-0 place-items-center rounded-md border border-border font-mono text-meta tabular-nums">
           {p.i + 1}
@@ -324,7 +330,7 @@ function StepCard(p: {
                 variant="ghost"
                 size="icon-sm"
                 aria-label={t('workflow.moreForStep', { name: stepWords(s) })}
-                className="in-data-readonly:hidden max-sm:order-1 max-sm:ms-auto"
+                className="in-data-readonly:hidden max-sm:order-1 max-sm:ms-auto max-sm:me-13"
               />
             }
           >

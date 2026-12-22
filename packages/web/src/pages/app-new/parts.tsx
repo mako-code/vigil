@@ -97,6 +97,8 @@ export function TextInput(p: {
   onEnter?: () => void;
   onBlur?: () => void;
   autoFocus?: boolean;
+  /** nothing to type here now: `description` says why */
+  readOnly?: boolean;
   /** no label drawn: the name to a screen reader */
   bare?: boolean;
   className?: string;
@@ -113,6 +115,7 @@ export function TextInput(p: {
         spellCheck={p.mono ? false : undefined}
         autoComplete="off"
         autoFocus={p.autoFocus}
+        readOnly={p.readOnly}
         onBlur={p.onBlur}
         onKeyDown={(e) => {
           if (e.key === 'Enter' && p.onEnter) {

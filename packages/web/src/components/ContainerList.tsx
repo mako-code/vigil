@@ -720,7 +720,7 @@ function OwnerCell({ r }: { r: Row }): ReactNode {
       href={hrefOf(r.owner.type, r.owner.id)}
       data-morph-key={r.owner.id}
       title={`${kindName(r.owner.type)} ${r.owner.name}`}
-      className="inline-flex min-w-0 items-center gap-1.5 text-foreground hover:text-mark"
+      className="inline-flex max-w-44 min-w-0 items-center gap-1.5 text-foreground hover:text-mark"
     >
       <I aria-hidden="true" className="size-4 shrink-0 text-muted-foreground" />
       <span className="truncate">{r.owner.name}</span>

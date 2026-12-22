@@ -32,7 +32,10 @@ function DeploysGo({ deploys, name }: { deploys: UpdateItem[]; name: string }) {
   );
 }
 
-export function Deploys(p: { app: FullResource<'App'>; history: TargetRuns; canWrite: boolean }) {
+/** the states an app is up in: its newest deploy is what runs */
+const UP = new Set(['Running', 'Unhealthy', 'Restarting']);
+
+export function Deploys(p: { app: FullResource<'App'>; state?: string; history: TargetRuns; canWrite: boolean }) {
   const { runs } = p.history;
   const history = useRead(() => read('ListAppDeployHistory', { app: p.app.id }), [p.app.id, p.app.info.last_deployed_at], { fallback: [] });
   const deploys = useMemo(() => runs.filter((u) => /^Deploy(App|AppIfChanged)$/.test(u.operation)), [runs]);
@@ -75,8 +78,10 @@ export function Deploys(p: { app: FullResource<'App'>; history: TargetRuns; canW
                 <span className="grid min-w-0 flex-1 gap-0.5">
                   <span className="flex flex-wrap items-center gap-2 text-foreground">
                     {dateTime(h.ts)}
-                    {/* what runs now is said beside its date (never at the far end of a wide row) */}
-                    {i === 0 ? <Badge variant="outline">{t('apps.runningNow')}</Badge> : null}
+                    {/* what runs now, or ran last, is said beside its date (never at the far end of a wide row) */}
+                    {i === 0 ? (
+                      <Badge variant="outline">{UP.has(p.state ?? '') ? t('apps.runningNow') : t('apps.lastDeployed')}</Badge>
+                    ) : null}
                   </span>
                   <span className="min-w-0 text-meta break-words text-muted-foreground">
                     {h.author && h.author !== h.operator

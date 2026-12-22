@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { keepLists, keepRows, rowsById } from '../src/lib/list-index.ts';
+import { keepLists, keepRows, rowAfter, rowsById } from '../src/lib/list-index.ts';
 import type { ListItem } from '../src/lib/store';
 
 const row = (id: string): ListItem => ({
@@ -57,4 +57,15 @@ test('a bulk refresh keeps unchanged kinds and replaces only the changed rows', 
   assert.equal(next.Server, before.Server);
   assert.deepEqual(next.App[0]!.services, ['api', 'worker']);
   assert.equal(next.Server[0]!.region, 'west');
+});
+
+test('a fact that is no longer true goes from the row, whatever kind it is', () => {
+  const was = { ...row('swarm'), state: 'Unknown', info: { err: 'No manager answers', nodes: 0, server_name: 'one' } };
+  // as the socket carries it: a field with nothing in it is not in the text
+  const e = JSON.parse(JSON.stringify({ state: 'Healthy', info: { err: undefined, nodes: 1, server_name: 'one' } }));
+  assert.deepEqual(rowAfter(was, e).info, { nodes: 1, server_name: 'one' });
+  assert.equal(rowAfter(was, e).state, 'Healthy');
+  // an event that says nothing of the facts leaves them, and a meta write changes what it names
+  const named = rowAfter(was, { state: 'Ok', meta: { name: 'new', tags: undefined, description: '' } });
+  assert.deepEqual([named.info, named.name, named.tags, named.state], [was.info, 'new', [], 'Ok']);
 });

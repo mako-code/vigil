@@ -109,7 +109,8 @@ func TestPassesAGoodArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.Entries != 9 || c.Bytes != 7 || c.Refusals != 0 {
+	// (its own top, ./, is none of them)
+	if c.Entries != 8 || c.Bytes != 7 || c.Refusals != 0 {
 		t.Fatalf("%d entries, %d bytes, %v", c.Entries, c.Bytes, c.Problems)
 	}
 }

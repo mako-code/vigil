@@ -14,6 +14,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { BuildingIcon, GroupIcon, IdCardIcon, PencilIcon, PlusIcon, ShieldIcon, TrashIcon, UsersIcon } from '@/etro/ui/icons';
 import { CAPABILITIES, type Capability } from '@vigil/shared';
 import { read, write } from '../../lib/api';
+import { stableText } from '../../lib/draft-state';
 import { useRead } from '../../lib/reads';
 import { A, go } from '../../lib/router';
 import { Section } from '../../components/page';
@@ -21,7 +22,7 @@ import { TextField } from '../../components/ConfigForm';
 import { FaultNotice } from '../../components/FaultNotice';
 import { useAsk } from '../../components/AskFirst';
 import { refreshFacts } from '../../shell/settings-pages';
-import { act, AdminOnly, ItemTable, LatestChanges, NameCell, SettingsPage, Tile, useChoice } from './kit';
+import { act, AdminOnly, ItemTable, LatestChanges, NameCell, SettingsPage, Tile, useChoice, useOnFinished } from './kit';
 import { grantCount, grantLine, levelWord, TypeMatrix, type TypeGrants } from './grants';
 import { rememberGroups, rememberUsers, UserAvatar, type Group } from './people';
 import { capabilityWords, roleLine, type Role } from './roles';
@@ -40,6 +41,7 @@ function Groups() {
   const groups = useRead(() => read('ListUserGroups', {}), []);
   const users = useRead(() => read('ListUsers', {}), []);
   const roles = useRead(() => read('ListRoles'), []);
+  useOnFinished(['UpdateRole'], roles.refetch);
   const [making, setMaking] = useState(false);
   const [editing, setEditing] = useState<Role | true | null>(null);
   const { ask, Asking } = useAsk();
@@ -336,8 +338,20 @@ function RoleEditor({ role, onClose, onSaved }: { role: Role | true | null; onCl
     if (!name.trim() || busy) return;
     setBusy(true);
     const body = { name: name.trim(), description, all, capabilities: caps };
+    // of a role that is there, only what was changed here: the rest may be somebody else's change by now
+    const same = (k: keyof typeof body) => !!was && stableText(was[k]) === stableText(body[k]);
     const r = was
-      ? await act(() => write('UpdateRole', { id: was.id, ...body }), t('settings.savedName', { name: body.name }))
+      ? await act(
+          () =>
+            write('UpdateRole', {
+              id: was.id,
+              ...(same('name') ? {} : { name: body.name }),
+              ...(same('description') ? {} : { description }),
+              ...(same('all') ? {} : { all }),
+              ...(same('capabilities') ? {} : { capabilities: caps }),
+            }),
+          t('settings.savedName', { name: body.name }),
+        )
       : await act(() => write('CreateRole', { ...body, targets: [] }), t('settings.madeName', { name: body.name }));
     setBusy(false);
     if (r !== undefined) onSaved();

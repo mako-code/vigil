@@ -5,6 +5,7 @@
  */
 import { secretPlace } from '../secrets.ts';
 import type { Resource, ResourceType, User } from '@vigil/shared';
+import { mergeNames } from '../merge-list.ts';
 import { readCompose, RESOURCE_PLURALS, RESOURCE_TYPES, resourceKey } from '@vigil/shared';
 import { read, write, busyFor, type ApiContext } from '../api.ts';
 import { allows, can, canCreate, effectivePermission, isAdmin, require_, type Effective } from '../permissions.ts';
@@ -364,6 +365,7 @@ export function registerResourceApi() {
         target: { type: ResourceType; id: string };
         description?: string;
         tags?: string[];
+        was_tags?: string[];
         template?: boolean;
         base_permission?: { level: 'None' | 'View' | 'Operate' | 'Manage'; specific: [] };
       },
@@ -373,13 +375,15 @@ export function registerResourceApi() {
       require_(ctx.user, { type: p.target.type, id: cur.id }, 'Manage');
       if (p.base_permission && !ctx.user.admin) throw new HttpError(403, { code: 'err.resourcesApi.onlyAdminsSetBasePermissions' });
       const before = yamlOf(cur);
-      const r = updateMeta(p.target.type, cur.id, p);
+      const { was_tags, ...meta } = p;
+      if (meta.tags && was_tags) meta.tags = mergeNames(cur.tags, was_tags, meta.tags);
+      const r = updateMeta(p.target.type, cur.id, meta);
       const after = yamlOf(r);
       recordWrite(
         'UpdateResourceDetails',
         { type: p.target.type, id: cur.id },
         ctx.user,
-        `Updated ${Object.keys(p)
+        `Updated ${Object.keys(meta)
           .filter((k) => k !== 'target')
           .join(', ')}`,
         before !== after ? { prev_yaml: before, current_yaml: after } : {},

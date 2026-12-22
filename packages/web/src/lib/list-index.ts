@@ -31,6 +31,20 @@ export function keepRows<T extends { id: string }>(was: T[], next: T[]): T[] {
   return changed ? items : was;
 }
 
+/**
+ * A list row as Core's live event about it says it is now. An event with `info` carries all the row's facts: one that
+ * is no longer true (an error that passed, a server that answers) is left out of it, and goes.
+ */
+export function rowAfter<T extends { state: string; info: object }>(
+  row: T,
+  e: { state?: string; info?: Record<string, unknown>; meta?: Record<string, unknown> },
+): T {
+  const next = { ...row, ...(e.state ? { state: e.state } : {}), ...(e.info ? { info: e.info } : {}) } as T;
+  // a rename or a meta write says what changed
+  for (const [k, v] of Object.entries(e.meta ?? {})) if (v !== undefined) (next as Record<string, unknown>)[k] = v;
+  return next;
+}
+
 /** Reconcile each kind against its previous rows. Preserve the store snapshot when every list is unchanged. */
 export function keepLists<Rows extends Record<string, { id: string }>>(
   was: { [K in keyof Rows]: Rows[K][] },

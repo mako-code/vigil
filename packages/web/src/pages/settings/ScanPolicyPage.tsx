@@ -24,7 +24,7 @@ import { BoolRow, CodeRow, FormSection, SaveBar, SelectRow, useDraft } from '../
 import { BLOCK_AT_OPTIONS, IgnoreLine } from '../../components/ScanPolicyRows';
 import { policyWords } from '../../components/ScanHold';
 import { refreshFacts } from '../../shell/settings-pages';
-import { LatestChanges, SettingsPage, useAdmin } from './kit';
+import { LatestChanges, SettingsPage, useAdmin, useOnFinished } from './kit';
 import { RowList } from './rows';
 import { toast } from '@/etro/ui/toast';
 import { t } from '../../i18n';
@@ -36,6 +36,8 @@ const sentence = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 export function ScanPolicyPage() {
   const admin = useAdmin();
   const saved = useRead(() => read('GetScanPolicy', {}).then((r) => r.global), []);
+  // saved by somebody else meanwhile: the save bar asks about it
+  useOnFinished(['UpdateScanPolicy'], saved.refetch);
   const d = useDraft<ScanPolicy>(saved.value);
   const { ask, Asking } = useAsk();
   // no findings hold an update up any more: asked before it goes in the draft

@@ -35,7 +35,7 @@ import {
   useDraft,
   type FieldReveal,
 } from '../../components/ConfigForm';
-import { act, AdminOnly, LatestChanges, SettingsPage } from './kit';
+import { act, AdminOnly, LatestChanges, SettingsPage, useOnFinished } from './kit';
 import { ScimCard } from './ScimCard';
 import { DialogField, Row, RowList } from './rows';
 import { lower, t } from '../../i18n';
@@ -102,6 +102,8 @@ export function DirectoryPage() {
 function Directory() {
   const saved = useRead(() => read('GetLdapSettings').then((s) => ({ ...s, bind_password: '' })), []);
   const groups = useRead(() => read('ListUserGroups', {}), []);
+  // saved by somebody else meanwhile: the save bar asks about it
+  useOnFinished(['UpdateLdapSettings'], saved.refetch);
   const d = useDraft<Settings>(saved.value);
   const { ask, Asking } = useAsk();
   // the bind password: dots; the eye shows what is typed, or (an admin who may see secrets) the saved one

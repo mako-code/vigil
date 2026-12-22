@@ -116,6 +116,7 @@ func LeavesVolume(path, target string) bool {
 // Check reads a whole archive with nothing written: whether it can be read for sure (its error), and which entries a
 // restore would leave out.
 type Check struct {
+	// Entries are the files, folders and links in it (its own top is none)
 	Entries int
 	Bytes   int64
 	// Problems are the first 20 entries left out, Refusals how many there are
@@ -130,9 +131,12 @@ func NewCheck(onEntry func(e PickEntry, why string)) *Check {
 	c := &Check{}
 	rules := &Rules{}
 	c.r.OnEntry = func(e PickEntry) (bool, error) {
-		c.Entries++
 		c.Bytes += e.Size
 		e, why := rules.Judge(e)
+		// the archive's own top (./) is the volume, not something in it
+		if e.Path != "" || why != "" {
+			c.Entries++
+		}
 		if why != "" {
 			if c.Refusals++; len(c.Problems) < 20 {
 				c.Problems = append(c.Problems, leftOut(e, why))
