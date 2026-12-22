@@ -22,8 +22,9 @@ npm run test:routes -- --webkit --mobile --width 375 --height 812 --locale de-DE
 ```
 
 - **Browser workflows.** `test:browser` builds the web app and Go agent, then runs `release-check.mjs` (navigation,
-  forms, recovery, live updates and keyboard controls in Chromium and WebKit), one-time sharing and Tailscale in both
-  engines on separate test instances, and the installed-app check in Chromium. The Tailscale check uses a configured
+  forms, recovery, live updates and keyboard controls in Chromium and WebKit), one-time sharing, Tailscale and
+  `kept-work.mjs` (nothing typed, pasted or read is lost) in both engines on separate test instances, and the
+  installed-app check in Chromium. The Tailscale check uses a configured
   sidecar address without connecting to a tailnet.
 - **Installed app only.** `npm run test:pwa` (`pwa-local.mjs`) builds a temporary copy for offline startup, two
   upgrades and a local test notification. It skips Docker and Go. The temporary copy is removed even if a check fails.
