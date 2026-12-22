@@ -79,8 +79,11 @@ tar -xz -C /tmp -f /tmp/docker.tgz docker/docker
 TOOLS
 
 # ---------------------------------------------------------------- the build toolchain and the workspace's manifests
+# Always on the builder's own processor, never emulated: what comes out (the web app, the docs, the CLI and the production
+# node_modules) is JavaScript, the same for every platform. Node under QEMU can crash halfway (exit code 132), and takes
+# several times as long. A dependency with native code would come out for the wrong platform: core-deps refuses one.
 FROM ${NODE_IMAGE} AS node-dist
-FROM node-dist AS toolchain
+FROM --platform=$BUILDPLATFORM ${NODE_IMAGE} AS toolchain
 RUN apt-get update && apt-get install -y --no-install-recommends python3 make g++ ca-certificates && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY package.json package-lock.json ./
@@ -133,7 +136,9 @@ RUN VIGIL_VERSION=${VERSION} node packages/cli/build.mjs && node packages/cli/di
 FROM toolchain AS core-deps
 RUN npm ci --omit=dev --no-audit --no-fund --foreground-scripts \
      -w packages/shared -w packages/core -w packages/client -w packages/cli \
-  && prune-deps
+  && prune-deps \
+  && native="$(find node_modules -type f \( -name '*.node' -o -name '*.so' -o -name '*.so.*' -o -name binding.gyp \))" \
+  && if [ -n "$native" ]; then echo "native code, built for this machine only:"; echo "$native"; exit 1; fi
 
 # Git's HTTP push helper links Expat. Rebuild Wolfi's 2.11.0 source with upstream's
 # CVE-2026-137992 fix until a fixed package ships. Fail on package changes for re-review.
