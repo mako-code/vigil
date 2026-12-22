@@ -203,14 +203,9 @@ function mostIn(user: User, env: SecretEnv, grants: SecretGrant[]): { level: Per
     if (rank(g.level) > rank(level)) level = g.level;
     if (g.reveal) reveal = true;
   }
-  // a key does no more than it was made for (permissions.ts: one that reaches only some resources, at most Use inside its reveal paths)
+  // a key does no more than it was made for (permissions.ts: one that reaches only some resources, at most Use)
   const ks = user.key_scope;
   const limited = !!ks && whereLimited(ks.where);
-  const pathsHere = ks?.reveal_paths?.some((x) => {
-    const at = parseSecretPattern(x)?.env;
-    return at === '*' ? !env.protected : at === env.slug;
-  });
-  if (limited && !pathsHere) return { level: 'None', reveal: false };
   if (ks && ks.access === 'View' && rank(level) > rank('View')) level = 'View';
   if (limited && rank(level) > rank('Operate')) level = 'Operate';
   if (neverReveals(user) || (ks && !ks.reveal_paths?.length && readsOnlyInRevealPaths(user))) reveal = false;
