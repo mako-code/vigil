@@ -44,6 +44,8 @@ What uses a volume is stopped like this:
 
 If the agent itself ends in between, it starts the containers and scales the services back when it is up again. A restore that had already cleared the volume is the exception: see [When a restore is cut off](#when-a-restore-is-cut-off).
 
+A container that uses several volumes is started again once none of them is being restored or backed up with its containers stopped, so two restores at once never start it on a volume that is still being filled. The run says when a container stays stopped, and for which volume. One you start yourself in the meantime is left as it is.
+
 A backup that ends while Core and the server have lost each other, or while Core restarts, still counts: Vigil asks the agent how it ended once both are back, lists the backup and lets the rule's older ones go. Its run stays in progress until then, for ten minutes at most while the server is away; after that it fails, and is put right when the server returns. A backup whose end nobody knows, because the agent was killed, is removed.
 
 One backup or restore of a volume runs at a time. Another one waits for it, so two rules due at the same minute make two backups.
@@ -82,11 +84,20 @@ A restore clears the volume and fills it again. Until it clears anything you can
 
 What does stop it is the end of the agent (its container is restarted, or the server goes down; Core's own server has its agent inside Core, so a restart of Core is one there) or a failure of the server, such as a full disk. The volume then holds only part of the backup, so Vigil starts nothing on it:
 
-- The containers and services the restore had stopped stay stopped. The run names them.
+- The containers and services that were stopped stay stopped, also ones that use another volume too. The run names them. While they wait, Vigil changes the restart policy of a container with `always` to `unless-stopped`, and of one with `on-failure` to `no`, or Docker would start it when the server is back. It gets its own policy back when it starts.
 - A **VolumeRestoreIncomplete** alert (Critical) opens, naming the volume and the backup.
-- A backup of the volume is refused while nothing runs on it, so half a volume never takes the place of a good backup.
+- A backup of the volume is refused, by hand and by a rule, so half a volume never takes the place of a good backup. So is a backup that would have to stop a container which also uses such a volume, since Vigil could not start it again.
 
-To put it right, run the restore again: it clears what is there, fills the volume, starts what the first one had stopped, and the alert closes. Restoring single files works the same way: once it has begun to replace files it goes on to its end.
+There are two ways out:
+
+- **Restore the volume again.** The restore clears what is there, fills the volume and starts what was stopped, and the alert closes.
+- **Dismiss the alert**, if the volume is fine as it is, for example because you put its files right yourself. Vigil then starts what it had left stopped, and backs the volume up again. If the server is away, this happens once it is back.
+
+You can also start a container by hand. It is yours from then on, and Vigil does not hold it any longer; the volume still counts as partly restored until you do one of the two.
+
+A restore into a new volume that is cut off leaves nothing to put right: the agent removes the new volume when it is back, and you restore once more.
+
+Restoring single files works the same way: once it has begun to replace files it goes on to its end.
 
 **Download** streams a backup through Core to your browser, as it is stored: an encrypted one stays encrypted (open it with [`vigil decrypt-backup`](/operations/backups#opening-a-backup-without-core)). The bin at the row's end (`DeleteVolumeBackup`) deletes one; it asks first, saying when the backup was made, its size and where it is.
 

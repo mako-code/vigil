@@ -68,3 +68,19 @@ func TestTheNetworkIsTheHosts(t *testing.T) {
 		t.Errorf("%v", net)
 	}
 }
+
+// VIGIL_IGNORE_MOUNTS=/ leaves out the root's disk, not every disk of the server.
+func TestIgnoringTheRootLeavesTheOtherDisks(t *testing.T) {
+	dir := t.TempDir()
+	info := `20 1 8:1 / / rw - ext4 /dev/sda1 rw
+21 20 8:2 / ` + dir + ` rw - ext4 /dev/sdb1 rw
+`
+	files(t, dir, map[string]string{"proc/1/mountinfo": info, "self": info})
+	got, unseen := hostDisks(Settings{ProcDir: filepath.Join(dir, "proc"), IgnoreMounts: []string{"/"}}, filepath.Join(dir, "self"))
+	if len(got) != 1 || got[0].Mount != dir || len(unseen) != 0 {
+		t.Errorf("%+v %q", got, unseen)
+	}
+	if got, _ = hostDisks(Settings{ProcDir: filepath.Join(dir, "proc"), IgnoreMounts: []string{dir}}, filepath.Join(dir, "self")); len(got) != 1 || got[0].Mount != "/" {
+		t.Errorf("%+v", got)
+	}
+}

@@ -5,6 +5,8 @@ package agent
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"log/slog"
@@ -80,6 +82,8 @@ func New(c *config.Config, log *slog.Logger) (*Agent, error) {
 	paths.Protect(c.KeysDir)
 	a.Guard = &paths.Guard{Root: c.RootDir, Keys: c.KeysDir, Allowed: c.AllowedPaths}
 	a.volumes = volumes.New(a.engine, c.HelperImage, a.backupDir(), c.RootDir)
+	mark := sha256.Sum256([]byte(id.Pub))
+	a.volumes.Owner = hex.EncodeToString(mark[:8])
 	a.Msb = &msb.Host{Bin: c.MsbBin, Hypervisor: c.MsbHypervisor}
 	a.Terminals = terminals.New(terminals.Settings{DefaultCommand: c.DefaultTerminalCommand, DisableTerminals: c.DisableTerminals, DisableContainerTerminals: c.DisableContainerTerminals, Docker: c.Docker, Msb: func() string { return msb.Find(c.MsbBin) }})
 	a.gitAccounts = ParseProviders(c.GitProviders, "github.com", "VIGIL_GIT_PROVIDERS", log)

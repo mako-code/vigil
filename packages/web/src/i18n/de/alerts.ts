@@ -107,7 +107,7 @@ export default {
   'alerts.resolution': "Entwarnung",
   'alerts.resolved': "Behoben",
   'alerts.resource': "Ressource",
-  'alerts.restoreTheVolumeAgain': "Öffne die Backups des Volumes und stell eins darüber wieder her. Was das Volume nutzt, bleibt bis dahin gestoppt und startet mit der Wiederherstellung. Der Alert schließt sich dann automatisch.",
+  'alerts.restoreTheVolumeAgain': "Öffne die Backups des Volumes und stell eins darüber wieder her: Was Vigil gestoppt gelassen hat, startet damit wieder, und der Alert schließt sich automatisch. Ist das Volume in Ordnung, wie es ist, schließ den Alert: Vigil startet dann, was es gestoppt gelassen hat, und sichert das Volume wieder.",
   'alerts.reviewAccounts': "Konten prüfen",
   'alerts.reviewRequest': "Anfrage prüfen",
   'alerts.runs': "Runs",

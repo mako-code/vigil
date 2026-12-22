@@ -105,7 +105,7 @@ export default {
   'alerts.resolution': "Resolution",
   'alerts.resolved': "Resolved",
   'alerts.resource': "Resource",
-  'alerts.restoreTheVolumeAgain': "Open the volume’s backups and restore one over it. What uses the volume stays stopped until then, and starts again with the restore; the alert closes on its own.",
+  'alerts.restoreTheVolumeAgain': "Open the volume’s backups and restore one over it: what Vigil left stopped starts again with it, and the alert closes on its own. If the volume is fine as it is, dismiss the alert: Vigil then starts what it left stopped, and backs the volume up again.",
   'alerts.reviewAccounts': "Review accounts",
   'alerts.reviewRequest': "Review request",
   'alerts.runs': "Runs",
