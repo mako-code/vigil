@@ -986,8 +986,9 @@ export async function decide(id: string, user: User, decision: 'approve' | 'reje
   if (currentVia() === 'mcp') throw new HttpError(403, { code: 'err.approvals.notOverMcp' });
   let r = rowOf(id);
   if (!r || !mayRead(r, user)) throw new HttpError(404, { code: 'err.approvals.noRequest' });
-  if (r.status === 'pending' && r.expires_at <= Date.now()) {
-    close(r, 'expired', 'timeout', undefined);
+  if (r.status === 'pending' && (requesterGone(r) || r.expires_at <= Date.now())) {
+    if (requesterGone(r)) close(r, 'withdrawn', 'requester_deactivated', undefined);
+    else close(r, 'expired', 'timeout', undefined);
     r = rowOf(id)!;
   }
   if (r.status !== 'pending') throw new HttpError(409, { code: 'err.approvals.notWaiting', params: { status: r.status } });
@@ -1146,11 +1147,16 @@ export function withdrawRequestsOf(user_id: string, actor: AuditInput['actor']):
   return rows.length;
 }
 
+/**
+ * Whether nobody stands behind a request any more: the account that asked is gone or turned off. (Turning one off
+ * withdraws what it asked for; Vigil 1.1.3 and older deleted accounts without that.)
+ */
+const requesterGone = (r: RequestRow) => r.requested_by !== 'System' && !getUser(r.requested_by)?.enabled;
+
 /** Requests past their time expire; one whose secret change is no longer waiting, or whose app is gone, closes. */
 function sweepApprovals(now = Date.now()) {
   for (const r of core.db.all<RequestRow>("SELECT * FROM approval_requests WHERE status = 'pending'")) {
-    // (left by an account Vigil 1.1.3 or older deleted: nobody stands behind it any more)
-    if (r.requested_by !== 'System' && !getUser(r.requested_by)) {
+    if (requesterGone(r)) {
       close(r, 'withdrawn', 'requester_deactivated', undefined);
       continue;
     }
