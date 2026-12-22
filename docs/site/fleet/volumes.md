@@ -64,7 +64,7 @@ A backup holds each file's contents, owner, mode and time, folders, links, hard 
 | **Stop the containers that use a volume while it is copied** | stop the containers that use a volume while it is copied |
 | **On** | an off rule keeps its settings and does not run |
 
-Two people can change the rules at the same time: each save keeps the rules the other one added or changed. When both changed the same rule, the second save is refused, and the page shows the rules as they are now. Over the API, `UpdateVolumeBackupSettings` does the same when you send the rules as you read them as `was_rules`; without it, `rules` replaces them all.
+Two people can change the rules at the same time: each save keeps the rules the other one added or changed. When both changed the same rule, or one removed the rule the other was editing, the second save is refused, and the page shows the rules as they are now. Save again to keep your version. Over the API, `UpdateVolumeBackupSettings` does the same when you send the rules as you read them as `was_rules`; without it, `rules` replaces them all.
 
 A rule's retention only ever lets go of its own backups. A backup that fails opens a **VolumeBackupFailed** alert (Critical) until the next good one. A volume's **Backups** tab lists, under **On a schedule**, the rules that cover it, when each runs next, and where its backups go.
 

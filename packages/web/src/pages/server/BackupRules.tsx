@@ -4,7 +4,7 @@
  * backups go besides this server's folder: S3, set up, changed or removed in a dialog (the keys are sealed and never
  * shown again). Every change needs Manage on the server; with less the section is read-only.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { nextRuns, ruleProblem, ruleVolumes, type VolumeBackupRule, type VolumeBackupSettings } from '@vigil/shared';
 import { Button } from '@/etro/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/etro/ui/dialog';
@@ -15,7 +15,7 @@ import { SegmentedControl, SegmentedControlItem } from '@/etro/ui/segmented-cont
 import { toast } from '@/etro/ui/toast';
 import { CalendarClockIcon, CloudIcon, PencilIcon, PlusIcon, TrashIcon } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
-import { read, write, errorText } from '../../lib/api';
+import { ApiError, read, write, errorText } from '../../lib/api';
 import { useRead } from '../../lib/reads';
 import { readSchedule } from '../../lib/schedule-read';
 import { withZone, zoneOf } from '../../lib/schedule-words';
@@ -59,16 +59,23 @@ export function VolumeBackupRules({ server, canWrite }: { server: { id: string; 
   const volumes = useRead(() => read('ListVolumes', { server: server.id }), [server.id], { fallback: [] });
   const names = (volumes.value ?? []).map((v) => v.name);
   const s = settings.value;
-  const [editing, setEditing] = useState<{ rule: Rule } | null>(null);
+  const [editing, setEditing] = useState<{ rule: Rule; seen?: Rule } | null>(null);
+  /** the edit whose person was told that somebody else changed its rule, and that rule as it was then (none: removed) */
+  const told = useRef<{ edit: object | null; now?: Rule } | null>(null);
   const [s3Open, setS3Open] = useState(false);
   const { ask, Asking } = useAsk();
 
-  /** saves what `change` makes of the rules shown: Core keeps what somebody else changed since they were read, or refuses */
-  const saveRules = async (change: (rules: Rule[]) => Rule[]) => {
-    const was: Rule[] = s?.rules ?? [];
+  /**
+   * Saves what `change` makes of the rules shown: Core keeps what somebody else changed since they were read, or refuses.
+   * `seen`: the rule being edited as it was when Edit was opened. The page is live, so the one shown now may be somebody
+   * else's already, and saving over it is asked first.
+   */
+  const saveRules = async (change: (rules: Rule[]) => Rule[], seen?: Rule) => {
+    const shown: Rule[] = s?.rules ?? [];
+    const was = seen ? [...shown.filter((x) => x.id !== seen.id), seen] : shown;
     const own = ({ next_run: _n, schedule_error: _e, ...x }: Rule) => x;
     try {
-      const r = await write('UpdateVolumeBackupSettings', { server: server.id, rules: change(was).map(own), was_rules: was.map(own) });
+      const r = await write('UpdateVolumeBackupSettings', { server: server.id, rules: change(shown).map(own), was_rules: was.map(own) });
       settings.mutate({ ...r, dir: s?.dir });
     } catch (e) {
       settings.refetch();
@@ -145,7 +152,7 @@ export function VolumeBackupRules({ server, canWrite }: { server: { id: string; 
                   </span>
                   {canWrite ? (
                     <span className="flex shrink-0 items-center gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => setEditing({ rule: { ...r } })}>
+                      <Button variant="ghost" size="sm" onClick={() => setEditing({ rule: { ...r }, seen: r })}>
                         <PencilIcon aria-hidden="true" />
                         {t('volume.edit')}
                       </Button>
@@ -197,10 +204,23 @@ export function VolumeBackupRules({ server, canWrite }: { server: { id: string; 
         names={names}
         s3={!!s?.s3}
         onClose={() => setEditing(null)}
-        // (a rule somebody removed while it was edited here comes back with the save after the refusal)
-        onSave={(rule) =>
-          saveRules((rules) => (rules.some((x) => x.id === rule.id) ? rules.map((x) => (x.id === rule.id ? rule : x)) : [...rules, rule]))
-        }
+        // somebody else changed or removed it meanwhile: that is said, and the save after it is this person's answer (a
+        // rule that was removed comes back with it)
+        onSave={async (rule) => {
+          const seen = told.current?.edit === editing ? told.current?.now : editing?.seen;
+          try {
+            await saveRules(
+              (rules) => (rules.some((x) => x.id === rule.id) ? rules.map((x) => (x.id === rule.id ? rule : x)) : [...rules, rule]),
+              seen,
+            );
+          } catch (e) {
+            if (e instanceof ApiError && e.status === 409) {
+              const { rules } = await read('GetVolumeBackupSettings', { server: server.id });
+              told.current = { edit: editing, now: rules.find((x) => x.id === rule.id) };
+            }
+            throw e;
+          }
+        }}
       />
       <S3Dialog open={s3Open} server={server.id} current={s?.s3 ?? null} onClose={() => setS3Open(false)} onSaved={settings.refetch} />
       <Asking />

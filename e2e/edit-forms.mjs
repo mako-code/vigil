@@ -72,6 +72,37 @@ export async function checkEditForms(ctx, core, engine) {
       ['second-*', daily],
     ]);
     await other.close();
+    // the same rule, both pages live: the second person is asked, and what they save after that is kept
+    const live = await ctx.newPage();
+    live.setDefaultTimeout(12000);
+    await live.goto(settings);
+    const open = async (on) => {
+      await on.locator('#volume-backups').getByRole('button', { name: 'Edit…', exact: true }).first().click();
+      return on.getByRole('dialog');
+    };
+    const [mine, theirs] = [await open(page), await open(live)];
+    await theirs.locator('input[value="every day at 03:00"]').fill('every day at 05:00');
+    await theirs.locator('button[type=submit]').click();
+    await theirs.waitFor({ state: 'detached' });
+    await page.locator('#volume-backups').getByText('05:00', { exact: false }).first().waitFor();
+    await mine.locator('input').first().fill('first-*, more-*');
+    await mine.locator('button[type=submit]').click();
+    await mine.getByRole('alert').waitFor();
+    assert.deepEqual((await rules())[0], ['first-*', 'every day at 05:00']);
+    await mine.locator('button[type=submit]').click();
+    await mine.waitFor({ state: 'detached' });
+    assert.deepEqual((await rules())[0], ['first-*, more-*', daily]);
+    // and one that somebody removes while it is edited does not come back unasked
+    const again = await open(page);
+    await core.write('UpdateVolumeBackupSettings', { server: server.id, rules: [] });
+    await page.getByText('No rules yet', { exact: false }).waitFor({ state: 'attached' });
+    await again.locator('input').first().fill('more-*');
+    await again.locator('button[type=submit]').click();
+    await again.getByRole('alert').waitFor();
+    assert.deepEqual(await rules(), []);
+    await again.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await live.close();
+    console.log('ok', engine, 'two people on one backup rule: the second is asked, also while the page is live');
     await core.write('SetUserLanguage', { language: 'de' });
     await page.reload();
     await page.locator('#volume-backups [data-slot=card-head] button, #volume-backups button').first().click();
@@ -82,6 +113,38 @@ export async function checkEditForms(ctx, core, engine) {
     assert.deepEqual((await rules()).find((r) => r[0] === 'german-*')?.[1], daily);
     await core.write('SetUserLanguage', { language: 'en' });
     console.log('ok', engine, 'two people each add a backup rule and both stay; a new rule saves as offered in German');
+
+    // a schedule in another zone than the reader's says its zone wherever its words stand
+    const words = 'Weekdays at 03:00 (Asia/Tokyo)';
+    const schedule = { format: 'Cron', schedule: '0 0 3 * * 1-5', timezone: 'Asia/Tokyo', enabled: true };
+    await core.write('UpdateWorkflow', { workflow: workflow.id, config: { schedules: [schedule], schedules_enabled: true } });
+    const away = await ctx.browser().newContext({
+      storageState: await ctx.storageState(),
+      serviceWorkers: 'block',
+      timezoneId: 'America/New_York',
+      viewport: { width: 1440, height: 1100 },
+    });
+    try {
+      const reader = await away.newPage();
+      reader.setDefaultTimeout(12000);
+      for (const [path, places] of [
+        [`/workflows/${workflow.id}`, 2],
+        [`/workflows/${workflow.id}?tab=triggers`, 2],
+        ['/workflows', 1],
+        ['/workflows?tab=schedules', 1],
+      ]) {
+        await reader.goto(core.url + path);
+        const said = reader.locator('[data-page-slot]').getByText(words, { exact: false }).filter({ visible: true });
+        await said.first().waitFor();
+        assert.ok((await said.count()) >= places, `${path}: ${await said.count()}`);
+        // (the schedule's own row has its zone in the field beside it)
+        const bare = reader.locator('[data-page-slot]').getByText('Weekdays at 03:00', { exact: true }).filter({ visible: true });
+        assert.equal(await bare.count(), path.endsWith('triggers') ? 1 : 0, path);
+      }
+    } finally {
+      await away.close();
+    }
+    console.log('ok', engine, 'a schedule in another time zone says its zone on every page');
 
     await page.goto(core.url + '/apps/new?from=template');
     const step = page.locator('[data-page-slot] [data-slot=step-form-step][aria-current=step]');
