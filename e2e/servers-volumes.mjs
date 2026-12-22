@@ -500,7 +500,12 @@ try {
       ['English', 'Back up now'],
       ['Deutsch', 'Jetzt sichern'],
     ]) {
-      await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+      await page
+        .locator('aside, [data-slot=page-shell]')
+        .locator('[data-slot=popover-trigger]')
+        .filter({ hasText: 'admin' })
+        .first()
+        .click();
       await settle(page);
       await page.getByRole('radio', { name }).click();
       await page.waitForTimeout(1200);

@@ -51,10 +51,10 @@ const dayOf = (ts: number) => {
   d.setHours(0, 0, 0, 0);
   return d.getTime();
 };
-const dayWord = (day: number) => {
-  const today = dayOf(Date.now());
+const dayWord = (day: number, today: number) => {
   if (day === today) return t('activity.today');
-  if (day === today - 86_400_000) return t('activity.yesterday');
+  // the day before by the calendar: the days the clocks change have 23 or 25 hours
+  if (day === dayOf(new Date(today).setDate(new Date(today).getDate() - 1))) return t('activity.yesterday');
   return fmt().date(day);
 };
 
@@ -67,7 +67,9 @@ const PAGE = 100;
 export function useDayCounts() {
   const updates = useValue(store.updates);
   const first = updates[0];
-  return useRead(() => read('GetActivityCounts', { from: dayOf(Date.now()) }), [first?.id, first?.status, updates.length]);
+  // (the clock's day: a page left open over midnight counts the new one)
+  const today = dayOf(useValue(tick));
+  return useRead(() => read('GetActivityCounts', { from: today }), [today, first?.id, first?.status, updates.length]);
 }
 
 /** "Today: 12 runs and 27 changes" */
@@ -156,6 +158,7 @@ export function RunsTab({ counts }: { counts: ReturnType<typeof useDayCounts> })
   }, [all, term, kind, outcome, words.locale, words.version]);
   const held = useHeldNew(shown, { key: (u) => u.id, ts: (u) => u.start_ts });
 
+  const today = dayOf(now);
   /** the rows with a band before each day (and one before what runs now) */
   const rows = useMemo(() => {
     const out: ({ band: string; key: string; n: number } | UpdateItem)[] = [];
@@ -165,14 +168,14 @@ export function RunsTab({ counts }: { counts: ReturnType<typeof useDayCounts> })
       const d = u.status !== 'Complete' ? 'live' : dayOf(u.start_ts);
       if (d !== day) {
         day = d;
-        band = { band: d === 'live' ? t('activity.runningNow') : dayWord(d), key: `day:${d}`, n: 0 };
+        band = { band: d === 'live' ? t('activity.runningNow') : dayWord(d, today), key: `day:${d}`, n: 0 };
         out.push(band);
       }
       band!.n++;
       out.push(u);
     }
     return out;
-  }, [held.shown, words.locale, words.version]);
+  }, [held.shown, today, words.locale, words.version]);
 
   const c = counts.value;
   const both = (x?: { runs: Count; changes: Count }) => (x ? x.runs.all + x.changes.all : 0);
@@ -191,7 +194,7 @@ export function RunsTab({ counts }: { counts: ReturnType<typeof useDayCounts> })
     setOlder('reading');
     setOlderFault(undefined);
     // Use Core's order, before pinning live rows. Unrelated recent rows may predate the oldest match.
-    const last = more.at(-1) ?? (filtered ? matching.value?.[PAGE - 1] : updates.at(-1));
+    const last = more.at(-1) ?? (filtered ? matching.value?.[PAGE - 1] : store.oldestRead());
     try {
       const got = await read('ListActivity', {
         ...filter,

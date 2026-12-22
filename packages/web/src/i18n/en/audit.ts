@@ -161,6 +161,7 @@ export default {
   'audit.cancel': "Cancel",
   'audit.caPlaceholder': "-----BEGIN CERTIFICATE-----",
   'audit.chainBroken': "The chain is broken at event {seq}: {why}",
+  'audit.chainCut': "{n, plural, one {# event was} other {# events were}} stored by Vigil 1.1.3 or older with half a character where a long name was cut. The hash fits the whole character, so nothing else in {n, plural, one {it} other {them}} was changed.",
   'audit.chainHolds': "The chain is intact: {n, plural, one {# event} other {# events}} checked, {anchors, plural, one {# signed anchor} other {# signed anchors}}",
   'audit.changeRetention': "Change retention",
   'audit.changeTheFilters': "Change the filters or the time to see more",

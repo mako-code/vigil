@@ -187,6 +187,8 @@ export default {
   'importer.warn.endpointSecret': "Die Adresse enthält ein Secret. Es wird als Secret gespeichert, und der Kanal verweist darauf.",
   'importer.warn.endpointUnsupported': "Die Umgebung hat eine Art, die Vigil nicht betreibt ({type}), und wird nicht importiert.",
   'importer.warn.environmentCut': "Die Umgebungsvariablen sind länger, als der Import liest: {n, plural, one {Nur der erste Wert wird importiert} other {Nur die ersten # Werte werden importiert}}.",
+  'importer.warn.envNotHeld': "{name} wird ausgelassen: Der Wert enthält einen Zeilenumbruch oder ein Anführungszeichen neben anderen Sonderzeichen, und das passt in keine Zeile einer Umgebung. Gib ihn der App als Datei.",
+  'importer.warn.envUnresolved': "Der Wert von {name} wird ausgelassen: Er hängt von einer Variable ab, die in den Dateien des Tools nicht gesetzt ist, oder Compose kann die Zeile nicht lesen. Setze ihn in Vigil.",
   'importer.warn.envLayered': "Die Umgebung besteht aus mehreren Dateien ({files}). Wie im Tool gewinnt jeweils die spätere.",
   'importer.warn.extraFilesLeft': "{n, plural, one {# weitere Compose-Datei ist} other {# weitere Compose-Dateien sind}} über die API des Tools nicht lesbar: Füge sie nach dem Import in Vigil hinzu.",
   'importer.warn.filesStillSay': "Die Dateien liegen auf dem Server oder in Git und enthalten noch {n, plural, one {einmal} other {#-mal}} [[VARIABLE]]: Ändere das dort zu {ref}.",

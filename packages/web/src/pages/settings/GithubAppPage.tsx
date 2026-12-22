@@ -20,7 +20,6 @@ import { Label } from '@/etro/ui/label';
 import { PasswordInput } from '@/etro/ui/password-input';
 import { SegmentedControl, SegmentedControlItem } from '@/etro/ui/segmented-control';
 import { Switch } from '@/etro/ui/switch';
-import { Textarea } from '@/etro/ui/textarea';
 import { toast } from '@/etro/ui/toast';
 import {
   BranchIcon,
@@ -44,6 +43,7 @@ import { hrefOf } from '../../lib/paths';
 import { A, query, setQuery } from '../../lib/router';
 import { useRead, type Read } from '../../lib/reads';
 import { TYPE_ICON, type Icon } from '../../lib/icons';
+import { ValueField } from '../../components/ValueField';
 import { Facts, Section } from '../../components/page';
 import { FaultNotice } from '../../components/FaultNotice';
 import { HookAddresses } from '../../components/WebhookUrls';
@@ -479,14 +479,14 @@ function ManualApp({ open, onClose, onDone }: { open: boolean; onClose: () => vo
           </Field>
           <Field>
             <FieldLabel>{t('settings.privateKey')}</FieldLabel>
-            <Textarea
-              value={key}
-              onValueChange={(v) => setKey(String(v))}
-              placeholder={t('settings.beginRsaPrivateKey')}
-              minRows={3}
+            <ValueField
+              secret
+              lines
               maxRows={8}
-              className="font-mono"
-              spellCheck={false}
+              value={key}
+              onInput={setKey}
+              placeholder={t('settings.beginRsaPrivateKey')}
+              ariaLabel={t('settings.privateKey')}
             />
           </Field>
           <Field>

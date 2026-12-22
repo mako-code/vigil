@@ -48,7 +48,11 @@ const page = await ctx.newPage();
 const errors = [];
 page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
 page.on('pageerror', (e) => errors.push(String(e)));
-page.on('requestfailed', (r) => !/\/ws$/.test(r.url()) && errors.push(`failed ${r.url()} ${r.failure()?.errorText}`));
+page.on(
+  'requestfailed',
+  (r) =>
+    !/\/ws$/.test(r.url()) && r.failure()?.errorText !== 'net::ERR_ABORTED' && errors.push(`failed ${r.url()} ${r.failure()?.errorText}`),
+);
 page.on('response', (r) => r.status() >= 500 && errors.push(`${r.status()} ${r.url()}`));
 const shot = (n) => page.screenshot({ path: join(out, `${n}.png`) });
 const settle = (ms = 800) => page.waitForTimeout(ms);
@@ -229,7 +233,7 @@ for (const [lang, word, tab] of [
   ['de', 'Deutsch', 'Übersicht'],
   ['en', 'English', 'Overview'],
 ]) {
-  await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+  await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
   await settle();
   await page.getByRole('radio', { name: word }).click();
   await page.waitForTimeout(1500);

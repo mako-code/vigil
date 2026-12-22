@@ -18,13 +18,13 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Field, FieldError, FieldLabel } from '@/etro/ui/field';
 import { Label } from '@/etro/ui/label';
 import { Switch } from '@/etro/ui/switch';
-import { Textarea } from '@/etro/ui/textarea';
 import { toast } from '@/etro/ui/toast';
 import { CopyIcon, DownloadIcon, FileUpIcon, KeyIcon, PlusIcon, RefreshIcon } from '@/etro/ui/icons';
 import { read, write, ApprovalWaits, type ReadResult, type WriteResult, errorText } from '../../lib/api';
 import { useRead } from '../../lib/reads';
 import { ago, dateTime, list } from '../../lib/format';
 import { unlockSecrets } from '../../lib/secrets';
+import { ValueField } from '../../components/ValueField';
 import { Facts, Section } from '../../components/page';
 import { FaultNotice } from '../../components/FaultNotice';
 import { Notice } from '../../components/Notice';
@@ -363,17 +363,17 @@ function AddKey({ open, onClose, onAdded }: { open: boolean; onClose: () => void
         </DialogHeader>
         <Field invalid={!!err}>
           <FieldLabel>{t('settings.theKeyFileSText')}</FieldLabel>
-          <Textarea
+          <ValueField
+            secret
+            lines
+            maxRows={4}
             value={text}
-            onValueChange={(v) => {
-              setText(String(v));
+            onInput={(v) => {
+              setText(v);
               setErr('');
             }}
             placeholder={t('settings.vigilBackupKey1')}
-            minRows={2}
-            maxRows={4}
-            className="font-mono"
-            spellCheck={false}
+            ariaLabel={t('settings.theKeyFileSText')}
           />
           <FieldError match={!!err}>{err}</FieldError>
         </Field>

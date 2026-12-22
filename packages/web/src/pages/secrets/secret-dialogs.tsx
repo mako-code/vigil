@@ -20,7 +20,6 @@ import { LockIcon, MinusIcon, PlusIcon, UndoIcon } from '@/etro/ui/icons';
 import { Label } from '@/etro/ui/label';
 import { Select, SelectContent, SelectGroup, SelectGroupLabel, SelectItem, SelectTrigger, SelectValue } from '@/etro/ui/select';
 import { Switch } from '@/etro/ui/switch';
-import { Textarea } from '@/etro/ui/textarea';
 import { toast } from '@/etro/ui/toast';
 import { cn } from '@/etro/lib/utils';
 import { unlockSecrets } from '../../lib/secrets';
@@ -43,6 +42,7 @@ import { useRead } from '../../lib/reads';
 import { useList } from '../../lib/store';
 import { dateTime } from '../../lib/format';
 import { Why } from '../../components/why';
+import { ValueField } from '../../components/ValueField';
 import { act, genWords, pendingToast } from './kit';
 import { t } from '../../i18n';
 
@@ -181,16 +181,14 @@ export function SetValue(p: {
       ) : (
         <Field>
           <FieldLabel>{t('secrets.newValue')}</FieldLabel>
-          <Textarea
+          <ValueField
             value={value}
-            onValueChange={(v) => setV(String(v))}
-            minRows={1}
-            maxRows={6}
-            spellCheck={false}
-            autoComplete="off"
+            onInput={setV}
+            secret={p.secret?.is_secret !== false}
+            lines
             autoFocus
-            data-new-value=""
-            className="font-mono"
+            ariaLabel={t('secrets.newValue')}
+            hooks={{ 'data-new-value': '' }}
           />
         </Field>
       )}
@@ -275,15 +273,13 @@ export function AddOverride(p: { open: boolean; secret: StoredSecret; onClose: (
       </Field>
       <Field>
         <FieldLabel>{t('secrets.value')}</FieldLabel>
-        <Textarea
+        <ValueField
           value={value}
-          onValueChange={(v) => setV(String(v))}
-          minRows={1}
-          maxRows={6}
-          spellCheck={false}
-          autoComplete="off"
-          data-override-value=""
-          className="font-mono"
+          onInput={setV}
+          secret={p.secret.is_secret}
+          lines
+          ariaLabel={t('secrets.value')}
+          hooks={{ 'data-override-value': '' }}
         />
       </Field>
     </Frame>
@@ -402,19 +398,15 @@ export function Share(p: { saved?: { secret: StoredSecret; envs: SecretEnv[] }; 
           {s ? null : (
             <Field>
               <FieldLabel>{t('secrets.shareValue')}</FieldLabel>
-              <Textarea
-                data-share-value=""
-                className="font-mono"
-                autoComplete="off"
-                autoCorrect="off"
-                autoCapitalize="off"
-                spellCheck={false}
-                translate="no"
-                maxRows={6}
+              <ValueField
+                secret
+                lines
                 value={value}
-                onValueChange={(v) => setValue(String(v))}
+                onInput={setValue}
                 readOnly={busy}
-                aria-invalid={tooLong}
+                invalid={tooLong}
+                ariaLabel={t('secrets.shareValue')}
+                hooks={{ 'data-share-value': '' }}
               />
               {tooLong ? (
                 <p role="alert" className="text-meta text-destructive-text">

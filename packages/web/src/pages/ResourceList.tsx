@@ -390,6 +390,13 @@ function useResourceList(type: ResourceType) {
   const mem = useMemo(() => remembered(type), [type]);
   // the search is typed here and written to the address; the field never waits for it
   const [q, setQ] = useState(() => qp.get('q') ?? '');
+  // an address that changes on its own (the sidebar, back, a link) brings its search along
+  const asked = qp.get('q') ?? '';
+  const [was, setWas] = useState(asked);
+  if (asked !== was) {
+    setWas(asked);
+    if (asked !== q) setQ(asked);
+  }
   const tagsKey = tagsOf(qp).join(',');
   const tags = useMemo(() => (tagsKey ? tagsKey.split(',') : []), [tagsKey]);
   const server = qp.get('server') || null;

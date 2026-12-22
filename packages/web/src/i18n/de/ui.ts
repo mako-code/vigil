@@ -8,6 +8,7 @@ export default {
   'ui.kvDuplicate': "{key} ist in den Zeilen {rows} gesetzt. Benenne eine um oder entferne sie.",
   'ui.kvFilled': "{n} Zeilen ausgefüllt",
   'ui.kvHide': "Wert von {label} verbergen",
+  'ui.kvHold': "{n, plural, one {# Zeile muss zuerst korrigiert werden} other {# Zeilen müssen zuerst korrigiert werden}}",
   'ui.kvKey': "Schlüssel",
   'ui.kvMalformed': "Der Schlüssel darf nicht leer sein.",
   'ui.kvMalformedEnv': "„{key}“ ist kein gültiger Variablenname. Erlaubt sind Buchstaben, Ziffern und _, am Anfang ein Buchstabe oder _.",
@@ -15,6 +16,7 @@ export default {
   'ui.kvMalformedLabel': "„{key}“ ist kein gültiger Label-Schlüssel. Erlaubt sind Buchstaben, Ziffern, - _ . und /, am Anfang und Ende ein Buchstabe oder eine Ziffer.",
   'ui.kvMissing': "Dieser Wert hat keinen Schlüssel. Gib einen ein oder entferne die Zeile.",
   'ui.kvMoved': "{label} an Position {n} von {count} verschoben",
+  'ui.kvOneLine': "Dieser Wert enthält einen Zeilenumbruch, hier muss jede Variable in einer Zeile stehen. Speichere ihn Base64-kodiert in einer Zeile.",
   'ui.kvRemoved': "{label} entfernt",
   'ui.kvReorder': "{label} verschieben",
   'ui.kvReveal': "Wert von {label} anzeigen",
@@ -29,4 +31,7 @@ export default {
   'ui.nextPage': "Nächste Seite",
   'ui.pageN': "Seite {n}",
   'ui.previousPage': "Vorherige Seite",
+  'ui.valueHide': "Wert verbergen",
+  'ui.valueLines': "{n, plural, one {# Zeile} other {# Zeilen}}, verborgen. Zum Bearbeiten anzeigen oder einen neuen Wert einfügen.",
+  'ui.valueShow': "Wert anzeigen",
 } satisfies Partial<Record<keyof typeof en, string>>;

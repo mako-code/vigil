@@ -185,6 +185,8 @@ export default {
   'importer.warn.endpointSecret': "Its address contains a secret: it is stored as a secret the channel refers to.",
   'importer.warn.endpointUnsupported': "An environment of a kind Vigil does not run ({type}): it is not imported.",
   'importer.warn.environmentCut': "Its environment is longer than the import reads: {n, plural, one {only the first value is imported} other {only the first # values are imported}}.",
+  'importer.warn.envNotHeld': "{name} is left out: it contains a line break, or a quote beside other special characters, which no line of an environment can hold. Give it to the app as a file.",
+  'importer.warn.envUnresolved': "The value of {name} is left out: it names a variable the tool's files do not set, or Compose does not read its line. Set it in Vigil.",
   'importer.warn.envLayered': "Its environment is several files layered ({files}); a later one wins, as the tool layers them.",
   'importer.warn.extraFilesLeft': "{n, plural, one {# more compose file is} other {# more compose files are}} not readable over the tool's API: add {n, plural, one {it} other {them}} in Vigil after the import.",
   'importer.warn.filesStillSay': "Its files are on the server or in git and still say [[VARIABLE]] {n, plural, one {once} other {# times}}: change them to {ref} there.",

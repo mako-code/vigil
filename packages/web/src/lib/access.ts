@@ -19,9 +19,17 @@ export interface Claim {
   ids: string[];
   level: string | undefined;
 }
+/** a resource that was deleted while its page was open */
+export interface Gone {
+  type: ResourceType;
+  id: string;
+  name: string;
+}
 interface PageAccess {
   claim: (owner: object, c: Claim) => void;
   current: Signal<Claim | undefined>;
+  /** the page's resource, once someone else deleted it while the page was open (components/DeletedNotice says so) */
+  gone: Signal<Gone | undefined>;
 }
 
 export const PageAccessContext = createContext<PageAccess | undefined>(undefined);
@@ -31,6 +39,7 @@ export function createPageAccess(): PageAccess {
   const current = signal<Claim | undefined>(undefined);
   let owner: object | undefined;
   return {
+    gone: signal<Gone | undefined>(undefined),
     claim: (o, c) => {
       if (owner && owner !== o) return;
       owner = o;
@@ -82,7 +91,11 @@ export function useLacksExecute(): (name: string, params: unknown) => boolean {
  */
 export function ReadOnly({ when, children }: { when: boolean; children: ReactNode }) {
   const value = useMemo<PageAccess>(
-    () => ({ claim: () => {}, current: signal<Claim | undefined>({ type: 'System', ids: [], level: 'View' }) }),
+    () => ({
+      claim: () => {},
+      current: signal<Claim | undefined>({ type: 'System', ids: [], level: 'View' }),
+      gone: signal<Gone | undefined>(undefined),
+    }),
     [],
   );
   return when ? createElement(PageAccessContext.Provider, { value }, children) : children;

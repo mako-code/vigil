@@ -22,8 +22,18 @@ const reconnectListeners = new Set<() => void>();
 const streams = new Map<string, { onData: (d: any) => void; onEnd: (r: { error?: string; r?: unknown }) => void; req: object }>();
 let ws: WebSocket | null = null;
 let delay = 500;
+let retry: ReturnType<typeof setTimeout> | undefined;
 let started = false;
 let everOpened = false;
+
+/** Core's code for a socket whose session is over (packages/core/src/ws.ts) */
+const SIGNED_OUT = 4401;
+/**
+ * The session may be over: Core closed the socket saying so, or turned a new one away (a browser is not told why; Core
+ * may be down). `App` asks who is signed in then: a page nobody touches makes no call that would find out.
+ */
+let onRefused = () => {};
+export const setRefusedHandler = (f: () => void) => void (onRefused = f);
 
 export function onLive(l: Listener) {
   listeners.add(l);
@@ -57,7 +67,9 @@ function connect() {
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
   ws = new WebSocket(url);
   connected.set('connecting');
+  let opened = false;
   ws.onopen = () => {
+    opened = true;
     connected.set('open');
     starting.set(false);
     delay = 500;
@@ -82,12 +94,30 @@ function connect() {
       s?.onEnd({ error: msg.error && msg.code ? tk(msg.code, msg.params, msg.error) : msg.error, r: msg.r });
     }
   };
-  ws.onclose = () => {
+  ws.onclose = (e) => {
     connected.set('closed');
     ws = null;
-    setTimeout(connect, delay);
+    if (!opened || e.code === SIGNED_OUT) onRefused();
+    retry = setTimeout(connect, delay);
     delay = Math.min(delay * 2, 10_000);
   };
+}
+
+/** Connect now rather than after the wait: signed in again, when every try before was refused. */
+export function reconnectNow() {
+  if (!started || ws) return;
+  clearTimeout(retry);
+  delay = 500;
+  connect();
+}
+
+/** The person signs out here themselves: the socket Core is about to close has nothing to tell them. */
+export function hangUp() {
+  clearTimeout(retry);
+  if (!ws) return;
+  ws.onclose = null;
+  ws.close();
+  ws = null;
 }
 
 export function startLive() {

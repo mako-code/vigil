@@ -10,6 +10,7 @@ export default {
   'schedules.everyNMinutes': "Alle {n} Minuten",
   'schedules.everyNSeconds': "Alle {n} Sekunden",
   'schedules.everyOne': "Alle",
+  'schedules.firstOfRuns': "{n, plural, one {# Run} other {# Runs}}, die nächsten {shown} in der Liste",
   'schedules.last': "Zuletzt",
   'schedules.lastOutcome': "Letzter Run",
   'schedules.monthlyOnDayAt': "Monatlich am {day}. um {time}",

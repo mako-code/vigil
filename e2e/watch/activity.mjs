@@ -70,8 +70,8 @@ export default async function ({ core, open, shot, check, api, liveSwitch }) {
   );
   await page.getByRole('searchbox').fill('');
   await page.goto(`${core}/activity/${deploy.id}`);
-  await page.waitForSelector('text=every step succeeded', { timeout: 10000 }).catch(() => {});
-  check(await page.getByText('every step succeeded').count(), "a deploy's log says how it went");
+  await page.waitForSelector('text=All steps succeeded', { timeout: 10000 }).catch(() => {});
+  check(await page.getByText('All steps succeeded').count(), "a deploy's log says how it went");
   await page.goto(`${core}/activity`);
   await page.waitForSelector('tr[data-morph-key]');
   await page.locator(`tr[data-morph-key="${workflow.id}"]`).click();

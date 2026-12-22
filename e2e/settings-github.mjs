@@ -450,7 +450,7 @@ for (const [radio, title, heading] of [
   ['Deutsch', 'GitHub-App', 'Installationen'],
   ['English', 'GitHub App', 'Installations'],
 ]) {
-  await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+  await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
   await page.waitForTimeout(600);
   await page.getByRole('radio', { name: radio }).click();
   await page.waitForTimeout(1200);

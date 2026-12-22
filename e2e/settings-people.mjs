@@ -50,7 +50,11 @@ async function open({ lang = 'en', theme = 'light', width = 1440, height = 900, 
   const errors = [];
   page.on('console', (m) => m.type() === 'error' && errors.push(m.text()));
   page.on('pageerror', (e) => errors.push(String(e)));
-  page.on('requestfailed', (r) => !/\/ws$/.test(r.url()) && errors.push(`failed ${r.url()} ${r.failure()?.errorText}`));
+  page.on(
+    'requestfailed',
+    (r) =>
+      !/\/ws$/.test(r.url()) && r.failure()?.errorText !== 'net::ERR_ABORTED' && errors.push(`failed ${r.url()} ${r.failure()?.errorText}`),
+  );
   page.on('response', (r) => r.status() >= 500 && errors.push(`${r.status()} ${r.url()}`));
   const res = await ctx.request.post(`${core}/auth/login`, { data: { username: user, password } });
   check(res.ok(), `signed in as ${user} (${lang}, ${theme})`);

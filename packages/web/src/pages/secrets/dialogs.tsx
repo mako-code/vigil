@@ -25,7 +25,8 @@ import { Textarea } from '@/etro/ui/textarea';
 import { toast } from '@/etro/ui/toast';
 import { BracesIcon, CheckIcon, DownloadIcon, LockIcon, PencilIcon, PlusIcon, RefreshIcon } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
-import { unlockSecrets } from '../../lib/secrets';
+import { secretsHidden, unlockSecrets } from '../../lib/secrets';
+import { useValue } from '../../lib/signal';
 import {
   BASE,
   createEnvironment,
@@ -40,6 +41,7 @@ import {
   type StoredSecret,
 } from '../../lib/secret-api';
 import { TextField } from '../../components/ConfigForm';
+import { ValueField } from '../../components/ValueField';
 import { Why } from '../../components/why';
 import { useAsk } from '../../components/AskFirst';
 import { act, EnvName, pendingToast } from './kit';
@@ -352,14 +354,12 @@ export function NewSecret({
                             {t('secrets.generatedOnSave')}
                           </span>
                         ) : (
-                          <TextField
+                          <ValueField
                             ariaLabel={t('secrets.valueIn', { env: e.name })}
                             value={values[e.slug] ?? ''}
                             disabled={busy}
                             onInput={(v) => setValues((x) => ({ ...x, [e.slug]: v }))}
-                            mono
-                            type={secret ? 'password' : 'text'}
-                            autoComplete="off"
+                            secret={secret}
                             placeholder={e.slug === BASE ? t('secrets.everyEnvironment') : t('secrets.fromBaseWhenEmpty')}
                           />
                         )}
@@ -441,6 +441,8 @@ export function Import({
   const [text, setText] = useState('');
   const [secret, setSecret] = useState(true);
   const [preview, setPreview] = useState<Preview | null>(null);
+  /** the lines of the text Core could not read, by number: shown from the text here (Core sends no line back) */
+  const [unread, setUnread] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   useOpened(open, () => {
     setFolder(at);
@@ -462,8 +464,11 @@ export function Import({
     setBusy(true);
     const r = await act(() => importSecrets({ env, path, text, is_secret: secret, dry_run: true }));
     setBusy(false);
-    if (r) setPreview(r.changes);
+    if (!r) return;
+    setUnread((r as { unread?: number[] }).unread ?? []);
+    setPreview(r.changes);
   };
+  const lines = text.split(/\r\n?|\n/);
   const counts = {
     new: (preview ?? []).filter((x) => x.kind === 'new').length,
     changed: (preview ?? []).filter((x) => x.kind === 'changed').length,
@@ -540,6 +545,19 @@ export function Import({
                   );
                 })}
               </ul>
+              {unread.length ? (
+                <div className="grid gap-1 border-t border-border pt-2" data-import-unread="">
+                  <span className="text-ui font-medium text-warning-text">{t('secrets.linesNotRead', { n: unread.length })}</span>
+                  <ul className="grid max-h-40 gap-1 overflow-y-auto" role="list">
+                    {unread.map((n) => (
+                      <li key={n} className="flex min-w-0 gap-2 text-meta">
+                        <span className="shrink-0 text-muted-foreground tabular-nums">{t('secrets.lineN', { n })}</span>
+                        <code className="min-w-0 truncate font-mono">{lines[n - 1]}</code>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
             </div>
           ) : null}
         </div>
@@ -577,8 +595,9 @@ const FORMATS: { value: Format; label: string }[] = [
 ];
 const quote = (v: string) =>
   /^[A-Za-z0-9_@%+=:,./-]*$/.test(v) ? v : `"${v.replace(/\\/g, '\\\\').replace(/"/g, '\\"').replace(/\n/g, '\\n').replace(/\$/g, '\\$')}"`;
+/** plain only where every YAML reader takes it for these very characters: it starts as a word and is none of YAML's own */
 const yamlValue = (v: string) =>
-  /^[A-Za-z0-9_@%+=:,./-]+$/.test(v) && !/^(true|false|null|yes|no|on|off|~|[-+]?\d[\d_.e]*)$/i.test(v) ? v : JSON.stringify(v);
+  /^[A-Za-z][\w./-]*$/.test(v) && !/^(true|false|null|yes|no|on|off|y|n)$/i.test(v) ? v : JSON.stringify(v);
 function writeValues(values: [string, string][], f: Format): string {
   if (f === 'json') return `${JSON.stringify(Object.fromEntries(values), null, 2)}\n`;
   if (f === 'yaml') return values.map(([k, v]) => `${k}: ${yamlValue(v)}\n`).join('');
@@ -597,10 +616,11 @@ export function Export({ open, items, envs, onClose }: { open: boolean; items: S
     setText(null);
     setSkipped([]);
   });
-  // what was read leaves the page with the dialog
+  // what was read leaves the page with the dialog, and with the session
+  const hidden = useValue(secretsHidden);
   useEffect(() => {
-    if (!open) setText(null);
-  }, [open]);
+    setText(null);
+  }, [open, hidden]);
   const make = async () => {
     if (busy) return;
     const e = env;

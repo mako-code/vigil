@@ -412,7 +412,7 @@ export function useAppDraft() {
     setEnvFor({ key: varsKey, defaults });
     setEnv(kept);
   }
-  const environment = useAppEnvironment(finalName, env, setEnv, reached >= 3);
+  const environment = useAppEnvironment(finalName, env, setEnv, reached >= 3, target === 'swarm');
   const missing = vars.filter((v) => v.required && !env.find((p) => p.key.trim() === v.name)?.value);
   // variables that publish a host port ("${PORT:-8000}:80"), checked against what the server publishes now: a taken
   // one says by what, with the next free port to use instead

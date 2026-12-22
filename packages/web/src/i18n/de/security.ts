@@ -82,6 +82,7 @@ export default {
   'security.groupHoldsRole': "{group} hat die Rolle {name}",
   'security.groups': "Gruppen",
   'security.groupsAndRoles': "Gruppen und Rollen",
+  'security.groupsGone': "{left, plural, =0 {Die hier genannten Gruppen wurden gelöscht, deshalb wird gerade niemand nach 2FA gefragt. Wähle eine Gruppe oder „Niemand“.} other {{n, plural, one {# hier genannte Gruppe wurde gelöscht und fällt beim nächsten Speichern weg.} other {# hier genannte Gruppen wurden gelöscht und fallen beim nächsten Speichern weg.}}}}",
   'security.groupsLine': "Mitglieder dieser Gruppen müssen 2FA verwenden.",
   'security.handedOver': "{n, plural, one {# Ressource übergeben} other {# Ressourcen übergeben}}{left, plural, =0 {} one {, # blieb} other {, # blieben}}",
   'security.handOver': "Übergeben",

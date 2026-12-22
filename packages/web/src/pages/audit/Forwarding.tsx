@@ -40,6 +40,8 @@ interface Verdict {
   reason?: string;
   anchors: number;
   anchors_other_key: number;
+  /** events an older Vigil stored with half a character of a name; their hash proves the rest */
+  cut?: number;
 }
 
 const said = (e: unknown) => (e instanceof ApiError ? e.message : String((e as Error)?.message ?? e));
@@ -194,9 +196,14 @@ export function ForwardingTab({ admin, adding, onAdding }: { admin: boolean; add
                     ) : (
                       <AlertCircleIcon aria-hidden="true" className="mt-0.5 size-4 shrink-0" />
                     )}
-                    {verdict.ok
-                      ? t('audit.chainHolds', { n: verdict.checked, anchors: verdict.anchors })
-                      : t('audit.chainBroken', { seq: verdict.broken_at ?? 0, why: brokenWords(verdict.reason ?? 'hash') })}
+                    <span className="grid gap-1">
+                      <span>
+                        {verdict.ok
+                          ? t('audit.chainHolds', { n: verdict.checked, anchors: verdict.anchors })
+                          : t('audit.chainBroken', { seq: verdict.broken_at ?? 0, why: brokenWords(verdict.reason ?? 'hash') })}
+                      </span>
+                      {verdict.cut ? <span data-chain-cut="">{t('audit.chainCut', { n: verdict.cut })}</span> : null}
+                    </span>
                   </p>
                 ) : null}
                 <div className="flex flex-wrap gap-2">

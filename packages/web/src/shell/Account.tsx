@@ -14,6 +14,7 @@ import { Separator } from '@/etro/ui/separator';
 import { BuiltWithEtro } from '@/etro/ui/built-with-etro';
 import { BookOpenIcon, ChevronsUpDownIcon, KeyboardIcon, LogOutIcon, PaletteIcon, UserIcon, CodeIcon } from '@/etro/ui/icons';
 import { auth } from '../lib/api';
+import { hangUp } from '../lib/live';
 import { useValue } from '../lib/signal';
 import { useUser } from '../lib/store';
 import { go } from '../lib/router';
@@ -147,6 +148,7 @@ export function Account({ onGo }: { onGo: () => void }) {
             icon={<LogOutIcon />}
             label={t('shell.signOut')}
             onClick={async () => {
+              hangUp();
               await auth.logout().catch(() => {});
               // the sign-in page stays (with one provider and no password it would go straight back in)
               try {

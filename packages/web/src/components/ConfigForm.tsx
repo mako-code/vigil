@@ -34,7 +34,8 @@ import { cn } from '@/etro/lib/utils';
 import { ApprovalWaits } from '../lib/api';
 import { saveRefusal, useSaveKey } from '../lib/saved';
 import { useCanChange } from '../lib/access';
-import { mergeSaved, stableText, useTrackDraft } from '../lib/drafts';
+import { saving, stableText, takeIn, useOnSend, useTrackDraft, type DraftState } from '../lib/drafts';
+import { send } from '../lib/draft-state';
 import type { Lang } from './CodeEditor';
 import { LazyCodeEditor } from './LazyCodeEditor';
 import { useWork } from './use-work';
@@ -65,28 +66,6 @@ export interface Draft<T extends Record<string, any> = Record<string, any>> {
   conflictBar: DraftConflict | undefined;
 }
 
-interface DraftState<T> {
-  /** the saved config this state has taken in, as text (a read of the same config is no change) */
-  key: string | undefined;
-  /** the saved config the draft started from (or last took in) */
-  base: Record<string, unknown> | undefined;
-  draft: T;
-  conflict: string[];
-}
-
-/** The draft as it stands once `saved` (a new read of the saved config) is taken in. */
-function takeIn<T extends Record<string, any>>(st: DraftState<T>, saved: T, key: string): DraftState<T> {
-  const next = clone(saved) as Record<string, unknown>;
-  if (!st.base) return { key, base: next, draft: clone(saved), conflict: [] };
-  const cur = st.draft as Record<string, unknown>;
-  const { take, conflicts } = mergeSaved(st.base, cur, next);
-  const draft = { ...cur };
-  for (const k of take) draft[k] = clone(next[k]);
-  // a conflict ends when the two agree again (saved here, or the same words saved elsewhere)
-  const conflict = [...new Set([...st.conflict, ...conflicts])].filter((k) => !same(cur[k], next[k]));
-  return { key, base: next, draft: draft as T, conflict };
-}
-
 /**
  * A draft over a saved config that is read again every few seconds. The draft is the person's until they save or
  * discard it: a read of the same config changes nothing; a change saved elsewhere to a field they did not touch is
@@ -112,7 +91,12 @@ export function useDraft<T extends Record<string, any>>(saved: T | undefined): D
     for (const k of Object.keys(now.draft))
       if (!same(now.draft[k], saved[k])) (changes as Record<string, unknown>)[k] = clone(now.draft[k]);
   const dirty = Object.keys(changes).length > 0;
-  useTrackDraft(dirty);
+  useTrackDraft(dirty, () =>
+    Object.entries(changes)
+      .map(([k, v]) => `${k}: ${typeof v === 'string' ? v : JSON.stringify(v, null, 2)}`)
+      .join('\n\n'),
+  );
+  useOnSend(() => setSt(send));
   const reset = () =>
     setSt((s) =>
       saved === undefined
@@ -191,6 +175,8 @@ export function SaveBar(p: {
   /** Details of pending changes, available beside the count before saving. */
   review?: ReactNode;
   conflict?: DraftConflict;
+  /** why what is here cannot be saved yet (said at its field too): it stands on the bar, and Save waits */
+  hold?: string;
 }) {
   const canChange = useCanChange();
   // every save bar's draft is one the leave guard asks about
@@ -200,9 +186,12 @@ export function SaveBar(p: {
   const work = useWork();
   if (!p.dirty && refused) setRefused('');
   const save = async () => {
-    if (work.working) return;
+    if (work.working || p.hold) return;
     setRefused('');
-    const r = await work.run(p.onSave, (e) => e instanceof ApprovalWaits);
+    const r = await work.run(
+      () => saving(p.onSave),
+      (e) => e instanceof ApprovalWaits,
+    );
     if (r.ok) return;
     setRefused(saveRefusal(r.error));
   };
@@ -242,12 +231,14 @@ export function SaveBar(p: {
             role={refused ? 'alert' : undefined}
             className={cn(
               words,
-              refused
-                ? 'max-h-[min(6rem,20dvh)] max-w-[56ch] overflow-y-auto rounded-sm text-destructive-text focus-visible:focus-ring-inset'
-                : 'text-foreground',
+              p.hold
+                ? 'text-warning-text'
+                : refused
+                  ? 'max-h-[min(6rem,20dvh)] max-w-[56ch] overflow-y-auto rounded-sm text-destructive-text focus-visible:focus-ring-inset'
+                  : 'text-foreground',
             )}
           >
-            {refused ? t('parts.notSavedWhy', { why: refused }) : t('parts.changesNotSaved', { n: p.count })}
+            {p.hold ?? (refused ? t('parts.notSavedWhy', { why: refused }) : t('parts.changesNotSaved', { n: p.count }))}
           </span>
           {p.review}
           <Button variant="ghost" size="sm" onClick={p.onReset}>
@@ -258,7 +249,7 @@ export function SaveBar(p: {
       {/* with a conflict, the person first keeps their words or takes the other; then Save */}
       {/* nothing to save: Save stays in the tab order, unavailable, and says so */}
       {!p.dirty || !p.conflict ? (
-        <Why why={!p.dirty && !work.working ? t('parts.noChanges') : undefined}>
+        <Why why={work.working ? undefined : !p.dirty ? t('parts.noChanges') : p.hold}>
           {/* nothing to save: a quiet button in the bar's muted words, whole (not faded to half, which left a filled
               Save unreadable in the dark theme); the accent fill once there is something to save */}
           <Button

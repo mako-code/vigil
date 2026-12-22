@@ -52,6 +52,7 @@ import { Notice } from '../components/Notice';
 import { useWork } from '../components/use-work';
 import { Why } from '../components/why';
 import { Row } from './fleet-ui';
+import { saidOfMore } from './volume/files';
 import { ColumnBrowser, FolderTrail, useFolders, type ColNode } from './volume/columns';
 import { Choice, backupKey } from './volume/backups';
 import { t } from '../i18n';
@@ -89,7 +90,10 @@ export function VolumeBackupPage({ server, volume, dest, stamp }: { server: stri
 
   // its folders, read as they are opened ('' is the top)
   const f = useFolders<BackupFolderEntry>((dir) =>
-    read('ListVolumeBackupFiles', { server: sid, backup: id, path: dir }).then((x) => x.entries),
+    read('ListVolumeBackupFiles', { server: sid, backup: id, path: dir }).then((x) => {
+      saidOfMore(x.entries.length, x.here, dir || '/');
+      return x.entries;
+    }),
   );
   const top = f.dirs[''];
 

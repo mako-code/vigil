@@ -492,7 +492,7 @@ for (const path of ['/settings/core', '/settings/diagnostics'])
     ['English', path === '/settings/core' ? 'Versions' : 'Checks'],
   ]) {
     await go(page, path);
-    await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+    await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
     await page.waitForTimeout(600);
     await page.locator('[data-slot=popover-content]').getByRole('radio', { name: radio }).click();
     await page.waitForTimeout(1200);

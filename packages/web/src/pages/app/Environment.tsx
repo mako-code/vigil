@@ -5,38 +5,23 @@
 import { store } from '../../lib/store';
 import { useValue } from '../../lib/signal';
 import { A } from '../../lib/router';
-import { useValueDraft } from '../../lib/drafts';
 import { useCanChange } from '../../lib/access';
 import { Section } from '../../components/page';
 import { Mono } from '../../components/app-parts';
 import { FormSection, SaveBar, TextRow, useDraft } from '../../components/ConfigForm';
-import { EnvFilesRow } from '../../components/AppFields';
+import { EnvFilesRow, filesHold } from '../../components/AppFields';
 import { LeakFindings } from '../../components/LeakFindings';
-import { KeyValueEditor, kvId, secretLooking, type KVPair } from '../../components/KeyValueEditor';
+import { KeyValueEditor, useEnvDraft } from '../../components/KeyValueEditor';
 import { t, Msg } from '../../i18n';
-
-const toPairs = (text: string): KVPair[] =>
-  text
-    .split('\n')
-    .filter((l) => l.trim() && !l.trim().startsWith('#'))
-    .map((l) => {
-      const at = l.indexOf('=');
-      const key = at < 0 ? l.trim() : l.slice(0, at).trim();
-      const value = at < 0 ? '' : l.slice(at + 1);
-      return { id: kvId(), key, value, secret: secretLooking(key, value) };
-    });
-const asText = (xs: KVPair[]) =>
-  xs
-    .filter((x) => x.key)
-    .map((x) => `${x.key}=${x.value}`)
-    .join('\n');
 
 export function Environment(p: { app: any; save: (c: Record<string, unknown>) => Promise<unknown>; onSaved: () => unknown }) {
   const cfg = p.app.config ?? {};
   // a draft over the saved env, kept until saved or discarded (a change saved elsewhere meanwhile is a conflict)
-  const env = useValueDraft<KVPair[]>(cfg.environment, toPairs, asText);
+  // its text as rows: compose reads a server's, `docker stack deploy` a swarm's, one variable a line
+  const reader = cfg.swarm_id ? 'lines' : 'compose';
+  const env = useEnvDraft(cfg.environment, reader);
   const canChange = useCanChange();
-  const pairs = env.value;
+  const pairs = env.rows;
   const vars = (useValue(store.core)?.secrets ?? []) as string[];
   // the env files are settings of the app's: a draft over its config, saved with the variables
   const files = useDraft<Record<string, any>>(p.app.config);
@@ -75,7 +60,9 @@ export function Environment(p: { app: any; save: (c: Record<string, unknown>) =>
             kind="env"
             secrets
             value={pairs}
-            onChange={(x) => env.set(x)}
+            text={reader}
+            oneLine={reader === 'lines'}
+            onChange={env.set}
             readOnly={!canChange}
           />
           {vars.length ? <p className="text-ui text-muted-foreground">{t('apps.coreSecretsJoin', { join: vars.join(', ') })}</p> : null}
@@ -100,7 +87,8 @@ export function Environment(p: { app: any; save: (c: Record<string, unknown>) =>
           files.reset();
         }}
         conflict={env.conflictBar ?? files.conflictBar}
-        onSave={() => p.save({ ...(env.dirty ? { environment: asText(pairs) } : {}), ...files.changes })}
+        hold={env.hold ?? filesHold(files.draft.env_files)}
+        onSave={() => p.save({ ...(env.dirty ? { environment: env.text } : {}), ...files.changes })}
         label={t('apps.save')}
       />
     </div>

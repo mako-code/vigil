@@ -12,6 +12,8 @@
  *   Enter       searches the whole log on the server (SearchAppLog, SearchSandboxLog or SearchContainerLog by the
  *               scope; a swarm app's per service): the matches stand in place of the stream until it is cleared, and
  *               the stream picks up again
+ *   a gap       after a lost connection the last lines are read again: where more came than that, a line in the log says
+ *               that some are missing there
  *   read mode   where no socket follows the log (a swarm service's, read through its manager), `read` reads the last
  *               lines once and again on Reload, and `find` is the search
  *
@@ -100,6 +102,8 @@ interface Line {
   // Only for followed lines. A new subscription can send the same tail again.
   origin?: number;
   stamp?: number;
+  /** no line of the log: some are missing here (its message says so) */
+  gap?: boolean;
 }
 
 const MAX = 20_000;
@@ -286,11 +290,14 @@ export function LiveLogs(p: {
     // Count copies, rather than de-duplicating text. Two identical lines in the same millisecond can both be real.
     // Reconcile only the new tail, and only against lines still in the well or waiting while paused.
     const replay = new Map<number, Map<string, number>>();
+    // The time of the newest line had, by source, while the first line read again is awaited.
+    const rejoin = new Map<number, number>();
     const remember = (index?: number) => {
       for (const batch of [visible.current, holding.current, queue]) {
         for (const line of batch) {
           const i = line.origin;
-          if (i === undefined || (index !== undefined && i !== index) || !handles.has(i)) continue;
+          if (line.gap || i === undefined || (index !== undefined && i !== index) || !handles.has(i)) continue;
+          rejoin.set(i, Math.max(rejoin.get(i) ?? 0, line.stamp ?? 0));
           const copies = replay.get(i) ?? new Map<string, number>();
           const key = JSON.stringify([line.stamp, line.message]);
           copies.set(key, (copies.get(key) ?? 0) + 1);
@@ -300,6 +307,7 @@ export function LiveLogs(p: {
     };
     const off = onReconnect(() => {
       replay.clear();
+      rejoin.clear();
       remember();
     });
     const subscribe = (src: LogSource, index: number) => {
@@ -325,6 +333,19 @@ export function LiveLogs(p: {
         params,
         (d: { ts?: number; text: string; stream: string }) => {
           const copies = replay.get(index);
+          const had = rejoin.get(index);
+          rejoin.delete(index);
+          // The tail read again starts after everything had: what was printed in between was never sent.
+          if (had !== undefined && copies && !copies.has(JSON.stringify([d.ts, d.text])) && !(d.ts && d.ts <= had))
+            queue.push({
+              id: `l${seq++}`,
+              time: d.ts ?? Date.now(),
+              level: 'info',
+              source: src.source,
+              message: t('parts.logGap'),
+              origin: index,
+              gap: true,
+            });
           if (copies) {
             const key = JSON.stringify([d.ts, d.text]);
             const count = copies.get(key) ?? 0;
@@ -478,14 +499,17 @@ export function LiveLogs(p: {
 
   /** what the well shows: the search's matches, else the lines read narrowed by the filter */
   const base = found ?? lines;
-  const filtered = useMemo(() => (filter && !applied ? base.filter((l) => lineMatches(l.message, filter)) : base), [base, filter, applied]);
+  const filtered = useMemo(
+    () => (filter && !applied ? base.filter((l) => l.gap || lineMatches(l.message, filter)) : base),
+    [base, filter, applied],
+  );
   const counts = useMemo(() => {
     const c: Record<Level, number> = { error: 0, warn: 0, info: 0, debug: 0 };
-    for (const l of filtered) c[l.level]++;
+    for (const l of filtered) if (!l.gap) c[l.level]++;
     return c;
   }, [filtered]);
   const shown = useMemo(
-    () => (levels.length === LEVELS.length ? filtered : filtered.filter((l) => levels.includes(l.level))),
+    () => (levels.length === LEVELS.length ? filtered : filtered.filter((l) => l.gap || levels.includes(l.level))),
     [filtered, levels],
   );
   const toggleLevel = (l: Level) => setLevels((xs) => (xs.includes(l) ? xs.filter((x) => x !== l) : [...xs, l]));
@@ -1033,6 +1057,20 @@ function Well(p: {
           <div ref={content} className={cn('relative', !p.wrap && 'w-max min-w-full')} style={{ height: v.getTotalSize() }}>
             {v.getVirtualItems().map((row) => {
               const l = p.lines[row.index]!;
+              if (l.gap)
+                return (
+                  <div
+                    key={row.key}
+                    data-index={row.index}
+                    data-log-gap=""
+                    ref={v.measureElement}
+                    className="absolute top-0 left-0 min-h-5 w-full border-y border-dashed border-border px-5 font-sans whitespace-normal text-warning-text"
+                    style={{ transform: `translateY(${row.start}px)` }}
+                  >
+                    {p.many ? <span className="font-mono text-mark">{l.source} </span> : null}
+                    {l.message}
+                  </div>
+                );
               return (
                 <div
                   key={row.key}

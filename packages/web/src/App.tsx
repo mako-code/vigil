@@ -9,8 +9,10 @@ import { auth, setRestrictedHandler, setUnauthorizedHandler, write } from './lib
 import { setCoreDefault, setLanguageSaver, useWords } from './i18n';
 import { approvals } from './lib/approvals';
 import { earlyAuth } from './lib/early';
-import { onLiveRefresh, startLive } from './lib/live';
+import { onLiveRefresh, reconnectNow, setRefusedHandler, startLive } from './lib/live';
 import { preparePage, readFirst } from './lib/router';
+import { signal, useValue } from './lib/signal';
+import { forgetSecrets } from './lib/secrets';
 import { store, useUser } from './lib/store';
 import { useDialogFocusLabels } from './lib/dialog-focus';
 import { startWorker } from './lib/pwa';
@@ -20,9 +22,27 @@ import './routes';
 
 const loadShell = preloadable(() => import('./shell/Shell'));
 const loadLogin = preloadable(() => import('./pages/Login'));
+const SignInOver = lazyTranslated(() => import('./components/SignInOver').then((m) => ({ default: m.SignInOver })));
 const EnrolGate = lazyTranslated(() => import('./pages/EnrolGate').then((m) => ({ default: m.EnrolGate })));
 
-setUnauthorizedHandler(() => store.setUser(null));
+/** the session ended while the window was open: the sign-in is asked for over it, so nothing typed there is lost */
+const ended = signal(false);
+const sessionOver = () => {
+  const user = store.user();
+  if (!user || user.restricted) return store.setUser(null);
+  if (ended()) return;
+  ended.set(true);
+  forgetSecrets();
+};
+setUnauthorizedHandler(sessionOver);
+// a Core that is down, or a proxy answering for it, says nothing about the session: only Core's own "nobody" does
+setRefusedHandler(() => {
+  if (store.user() && !ended())
+    auth.me().then(
+      (me) => me || sessionOver(),
+      () => {},
+    );
+});
 // the grace ran out while the app was open: who am I says so, and the app shows only the way to set two-step up
 setRestrictedHandler(
   () =>
@@ -74,6 +94,7 @@ function Session() {
   const { locale } = useWords();
   useDialogFocusLabels(locale);
   const user = useUser();
+  const over = useValue(ended);
   const [info, setInfo] = useState<AuthInfo>();
   const [infoFailed, setInfoFailed] = useState(false);
   const [checked, setChecked] = useState(false);
@@ -148,7 +169,23 @@ function Session() {
   const { Shell } = use(loadShell());
   return (
     <SignInContext value={info}>
-      <Shell brand={info} />
+      {/* a window for each person: someone else signing in over it finds nothing of the one before */}
+      <Shell key={user.id} brand={info} />
+      {over ? (
+        <Suspense fallback={null}>
+          <SignInOver
+            info={info}
+            onIn={async (u) => {
+              const me = (await auth.me().catch(() => null)) ?? u;
+              store.setUser(me);
+              ended.set(false);
+              if (me.restricted) return;
+              reconnectNow();
+              boot();
+            }}
+          />
+        </Suspense>
+      ) : null}
     </SignInContext>
   );
 }

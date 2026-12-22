@@ -583,6 +583,7 @@ export default {
   'apps.storeLiteral': "Literal in app settings",
   'apps.storeMixed': "This value includes a reference. Remove the reference or turn off Store in Secrets to keep the expression in app settings.",
   'apps.storeNeedsValue': "Enter a value for each new secret or turn off Store in Secrets.",
+  'apps.storeOneLine': "A deploy can’t fill in a secret of several lines. Keep it as a literal here, or store it base64-encoded in one line.",
   'apps.storeRef': "Reference to Secrets",
   'apps.storeWithRefs': "App settings with references",
   'apps.svcReleaseNotes': "{svc} release notes",

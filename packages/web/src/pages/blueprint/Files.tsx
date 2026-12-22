@@ -12,6 +12,7 @@ import { AlertCircleIcon, FileTextIcon, PencilIcon } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
 import { read, write, type WriteParams } from '../../lib/api';
 import { useRead } from '../../lib/reads';
+import { mayLeave } from '../../lib/drafts';
 import { useCanChange } from '../../lib/access';
 import { Columns, Section } from '../../components/page';
 import { Empty, Token } from '../../components/app-parts';
@@ -194,7 +195,9 @@ function Fetched({ id, src, plan, onSaved }: { id: string; src: 'git' | 'host'; 
                     type="button"
                     role="tab"
                     aria-selected={f?.path === x.path}
-                    onClick={() => {
+                    onClick={async () => {
+                      // another file: what was typed in this one goes, so it is asked about as leaving the page is
+                      if (f?.path === x.path || !(await mayLeave())) return;
                       setChosen(i);
                       stopEdit();
                     }}
@@ -253,7 +256,9 @@ function Fetched({ id, src, plan, onSaved }: { id: string; src: 'git' | 'host'; 
                     conflict={conflict}
                     onSave={async () => {
                       await writeFile({ blueprint: id, file_path: f.path, contents: editing });
-                      stopEdit();
+                      // what was sent is the file now; words typed meanwhile stay open over it
+                      setBase(editing);
+                      setEditing((now) => (now === editing ? null : now));
                       r.refetch();
                       onSaved();
                     }}

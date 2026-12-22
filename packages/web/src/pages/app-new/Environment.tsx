@@ -7,12 +7,15 @@ import { KeyRoundIcon, PlusIcon } from '@/etro/ui/icons';
 import { KeyValueEditor, kvId, problemsOf, type KVPair } from '../../components/KeyValueEditor';
 import { ApiError } from '../../lib/api';
 import { useRead } from '../../lib/reads';
+import { severalLines } from '../../lib/pasted';
 import { createSecret, listSecrets } from '../../lib/secret-api';
 import { useUser } from '../../lib/store';
 import { t } from '../../i18n';
 import { planEnvironment, saveEnvironment, type EnvironmentPlan } from './environment-plan';
 
-export function useAppEnvironment(app: string, env: KVPair[], setEnv: Dispatch<SetStateAction<KVPair[]>>, active: boolean) {
+/** `swarm`: it goes to a swarm, whose env file holds one variable a line */
+export function useAppEnvironment(app: string, env: KVPair[], setEnv: Dispatch<SetStateAction<KVPair[]>>, active: boolean, swarm = false) {
+  const reader = swarm ? 'lines' : 'compose';
   const admin = !!useUser()?.admin;
   const variables = useRead(() => listSecrets({ path: '/' }).then((r) => r.secrets), active ? [] : null, { fallback: [] });
   const existing = variables.value ?? [];
@@ -21,7 +24,7 @@ export function useAppEnvironment(app: string, env: KVPair[], setEnv: Dispatch<S
     env,
     existing.map((v) => v.name),
   );
-  const invalid = problemsOf(env, 'env').size > 0;
+  const invalid = problemsOf(env, 'env', swarm).size > 0;
   const newSecrets = plan.filter((p) => p.name);
   const why = invalid
     ? t('apps.fixVariableKeys')
@@ -31,7 +34,9 @@ export function useAppEnvironment(app: string, env: KVPair[], setEnv: Dispatch<S
         ? t('apps.storeMixed')
         : newSecrets.some((p) => !p.pair.value)
           ? t('apps.storeNeedsValue')
-          : undefined;
+          : newSecrets.some((p) => severalLines(p.pair.value))
+            ? t('apps.storeOneLine')
+            : undefined;
   const save = async () => {
     if (why) throw new Error(why);
     return saveEnvironment(
@@ -54,15 +59,16 @@ export function useAppEnvironment(app: string, env: KVPair[], setEnv: Dispatch<S
       (id, value) => {
         setEnv((rows) => rows.map((p) => (p.id === id ? { ...p, value, store: false, secret: false } : p)));
       },
+      reader,
     );
   };
-  return { admin, env, setEnv, existing, plan, invalid, why, save };
+  return { admin, env, setEnv, existing, plan, invalid, why, save, reader } as const;
 }
 
 type Environment = ReturnType<typeof useAppEnvironment>;
 
 export function EnvironmentEditor({ data, storePastedSecrets }: { data: Environment; storePastedSecrets?: boolean }) {
-  const { admin, env, setEnv, existing, plan } = data;
+  const { admin, env, setEnv, existing, plan, reader } = data;
   const byId = new Map(plan.map((r) => [r.pair.id, r]));
   // Do not silently overwrite a typed value when inserting a reference.
   const insert = (key: string) => {
@@ -94,6 +100,8 @@ export function EnvironmentEditor({ data, storePastedSecrets }: { data: Environm
         label={t('apps.environment')}
         kind="env"
         secrets
+        text={reader}
+        oneLine={reader === 'lines'}
         storePastedSecrets={admin && storePastedSecrets}
         value={env}
         onChange={setEnv}

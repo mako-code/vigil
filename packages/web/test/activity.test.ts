@@ -162,3 +162,17 @@ test('when a missing job is no longer visible its live row is dropped', async (t
   assert.deepEqual(activity.running(), {});
   assert.deepEqual(activity.updates(), []);
 });
+
+test('older pages begin after the last page read, never after a long run from long before it', async (t) => {
+  const activity = open(t, async () => long);
+  const row = (i: number): Run => ({ ...done, id: `r${i}`, start_ts: 10_000 + i });
+  const long: Run = { ...deploy, id: 'long', start_ts: 1 };
+  activity.receive(long);
+  await activity.refresh(Promise.resolve([row(3), row(2), long]));
+  assert.equal(activity.oldestRead()?.id, 'long');
+  // the socket came back: the long run is no longer on the first page, and is kept
+  await activity.refresh(Promise.resolve([row(9), row(8)])).catch(() => {});
+  activity.receive(row(10));
+  assert.ok(activity.updates().some((u) => u.id === 'long'));
+  assert.equal(activity.oldestRead()?.id, 'r8');
+});

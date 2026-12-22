@@ -52,7 +52,7 @@ async function newSecretOnPhone(page, lang, shots) {
           popup.scrollWidth <= popup.clientWidth + 1 &&
           [...popup.querySelectorAll('[data-env-value]')].every((row) => {
             const input = row.querySelector('input');
-            const button = row.querySelector('button').getBoundingClientRect();
+            const button = row.querySelector(':scope > button').getBoundingClientRect();
             return (
               row.scrollWidth <= row.clientWidth + 1 &&
               (!input ||

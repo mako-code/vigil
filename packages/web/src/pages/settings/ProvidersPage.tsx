@@ -17,6 +17,7 @@ import { toast } from '@/etro/ui/toast';
 import { BoxIcon, BranchIcon, KeyRoundIcon, PlusIcon, TrashIcon } from '@/etro/ui/icons';
 import { type ReadResult, read, write, ApiError } from '../../lib/api';
 import { useRead } from '../../lib/reads';
+import { ValueField } from '../../components/ValueField';
 import { Section } from '../../components/page';
 import { useAsk } from '../../components/AskFirst';
 import { Why } from '../../components/why';
@@ -316,7 +317,8 @@ function AddAccount({ kind: opened, onClose, onAdded }: { kind: Kind | null; onC
           </Field>
           <Field invalid={!!error}>
             <FieldLabel>{t('settings.token')}</FieldLabel>
-            <Input type="password" value={token} onValueChange={(v) => setToken(String(v))} autoComplete="off" className="font-mono" />
+            {/* a registry's password can be a whole JSON key */}
+            <ValueField secret value={token} onInput={setToken} ariaLabel={t('settings.token')} />
             <FieldDescription>
               {kind === 'GitAccount' ? t('settings.aPersonalAccessTokenThat') : t('settings.aTokenOrPasswordThat')}
             </FieldDescription>
@@ -390,14 +392,7 @@ function ReplaceToken({
         >
           <Field invalid={!!error}>
             <FieldLabel>{t('settings.newToken')}</FieldLabel>
-            <Input
-              type="password"
-              value={token}
-              onValueChange={(v) => setToken(String(v))}
-              autoComplete="off"
-              className="font-mono"
-              autoFocus
-            />
+            <ValueField secret value={token} onInput={setToken} ariaLabel={t('settings.newToken')} autoFocus />
             {error ? <FieldError match>{error}</FieldError> : null}
           </Field>
           <DialogFooter>

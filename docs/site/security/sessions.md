@@ -43,6 +43,8 @@ vigil write SignOutEverywhere
 
 An open page keeps working only while its session does. A page that only shows live updates does not count as use; anything that asks Core for data does (opening a page, a list that refreshes itself, a save).
 
+When a session ends while a page is open, Vigil asks you to sign in over that page, within seconds and even if you do not touch it, and secrets shown on it are hidden. Sign in as the same person and you go on where you were, with what you had typed still there. Someone else who signs in there starts with a page of their own, and what you had typed is gone.
+
 ## What ending a session does
 
 It takes effect at once:

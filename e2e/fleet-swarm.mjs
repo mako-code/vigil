@@ -206,7 +206,7 @@ try {
     ['de', 'Deutsch', 'Übersicht'],
     ['en', 'English', 'Overview'],
   ]) {
-    await page.locator('aside, [data-slot=page-shell]').locator('button[aria-label]').filter({ hasText: 'admin' }).first().click();
+    await page.locator('aside, [data-slot=page-shell]').locator('[data-slot=popover-trigger]').filter({ hasText: 'admin' }).first().click();
     await settle();
     await page.getByRole('radio', { name: word }).click();
     await page.waitForTimeout(1500);

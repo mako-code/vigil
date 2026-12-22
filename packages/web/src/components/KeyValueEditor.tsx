@@ -1,7 +1,7 @@
 /**
  * Editable pairs (environment variables, headers, labels) on Etro's items: rows of a key and a value in mono with
  * remove, an Add at the foot, and reorder by the grip (drag it, or its arrow keys) or Alt+↑/↓ anywhere in a row.
- * Pasting several KEY=value lines fills a row each. A key the kind does not allow, a value with no key and a key set
+ * Pasting several KEY=value lines fills a row each; a pasted key, certificate or JSON stays one value (ValueField). A key the kind does not allow, a value with no key and a key set
  * twice are said under the row in red, with the way on ("Use MY_KEY"). With `secrets`, the eye only changes visibility.
  * Storage choices, when offered, belong to the caller. Read only: no add, remove or move; a secret can still be looked at.
  *
@@ -15,14 +15,14 @@ import { Input } from '@/etro/ui/input';
 import { CloseIcon, EyeIcon, EyeOffIcon, GripVerticalIcon, PlusIcon } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
 import { hasSecretRef } from '@vigil/shared';
+import { useValueDraft } from '../lib/drafts';
+import { readEnv, unquoted, withRows, writeEnv, type EnvDoc, type EnvReader, type EnvRow } from '../lib/env-text';
+import { isPairs, pastedText, severalLines } from '../lib/pasted';
 import { list } from '../lib/format';
+import { ValueField } from './ValueField';
 import { t } from '../i18n';
 
-export interface KVPair {
-  /** the row's own id (stable while it is edited or moved) */
-  id: string;
-  key: string;
-  value: string;
+export interface KVPair extends EnvRow {
   /** masked, with an eye to look at it (`secrets` on the editor) */
   secret?: boolean;
   /** create a managed secret for this value when making an app, independent of visibility */
@@ -31,7 +31,7 @@ export interface KVPair {
 export type KVKind = 'env' | 'header' | 'label' | 'any';
 
 let made = 0;
-/** a new row's id */
+/** a new row's id (stable while the row is edited or moved) */
 export const kvId = () => `kv${made++}`;
 
 /** what a key may be, by kind: the rule, the words when it is broken, and the nearest key that keeps it */
@@ -67,8 +67,8 @@ interface Problem {
   fix?: string;
 }
 
-/** each row's problem (by id), and whether the pairs are valid as a whole */
-export function problemsOf(pairs: KVPair[], kind: KVKind): Map<string, Problem> {
+/** each row's problem (by id), and whether the pairs are valid as a whole. `oneLine`: a value with a line break has no place here. */
+export function problemsOf(pairs: KVPair[], kind: KVKind, oneLine = false): Map<string, Problem> {
   const out = new Map<string, Problem>();
   const rows = new Map<string, number[]>();
   pairs.forEach((x, i) => {
@@ -84,7 +84,7 @@ export function problemsOf(pairs: KVPair[], kind: KVKind): Map<string, Problem> 
     if (rule && !rule.ok.test(key)) {
       const fix = rule.fix(key);
       out.set(x.id, { words: rule.says(key), fix: fix && fix !== key && rule.ok.test(fix) ? fix : undefined });
-    }
+    } else if (oneLine && severalLines(x.value)) out.set(x.id, { words: t('ui.kvOneLine') });
   });
   // A key set twice is flagged on each row after the first.
   for (const [key, at] of rows)
@@ -103,21 +103,6 @@ export function problemsOf(pairs: KVPair[], kind: KVKind): Map<string, Problem> 
   return out;
 }
 
-/** "KEY=value" lines (a pasted .env): the pairs in them, comments and blank lines left out */
-function pastedPairs(text: string): { key: string; value: string }[] {
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter((l) => l && !l.startsWith('#'))
-    .map((l) => l.replace(/^export\s+/, ''));
-  if (!lines.some((l) => l.includes('='))) return [];
-  return lines.map((l) => {
-    const at = l.indexOf('=');
-    // Keep an incomplete line for correction. Treat it as a value so it never appears in a key or error label.
-    return at < 0 ? { key: '', value: l } : { key: l.slice(0, at).trim(), value: l.slice(at + 1) };
-  });
-}
-
 export function KeyValueEditor(p: {
   value: KVPair[];
   /** the rows as they are now, and whether every key is one the kind allows, none set twice */
@@ -132,6 +117,13 @@ export function KeyValueEditor(p: {
   rowDetail?: (pair: KVPair, update: (patch: Partial<KVPair>) => void) => ReactNode;
   /** Apply the creation form's storage defaults to newly pasted rows. */
   storePastedSecrets?: boolean;
+  /**
+   * the values are the text of an env file, quotes included, as this reader takes them (lib/env-text); otherwise each is
+   * just what it says, and a pasted line's quotes are dropped
+   */
+  text?: EnvReader;
+  /** each variable is one line where this goes (a swarm's env file, a sandbox): a value with a line break is refused */
+  oneLine?: boolean;
   /** rows can be moved (default true) */
   reorder?: boolean;
   readOnly?: boolean;
@@ -140,7 +132,7 @@ export function KeyValueEditor(p: {
   const kind = p.kind ?? 'env';
   const reorder = p.reorder !== false && !p.readOnly;
   const pairs = p.value;
-  const problems = problemsOf(pairs, kind);
+  const problems = problemsOf(pairs, kind, p.oneLine);
   // Overrides affect only this view, never the serialized variables.
   const [hidden, setHidden] = useState<Record<string, boolean>>({});
   // what a screen reader is told after a move, a paste or a removal
@@ -160,7 +152,7 @@ export function KeyValueEditor(p: {
   });
 
   const rowLabel = (x: KVPair, i: number) => x.key.trim() || t('ui.kvRow', { n: i + 1 });
-  const emit = (next: KVPair[]) => p.onChange(next, problemsOf(next, kind).size === 0);
+  const emit = (next: KVPair[]) => p.onChange(next, problemsOf(next, kind, p.oneLine).size === 0);
   const put = (i: number, patch: Partial<KVPair>) => emit(pairs.map((x, j) => (j === i ? { ...x, ...patch } : x)));
   const add = () => {
     const row = { id: kvId(), key: '', value: '', secret: false };
@@ -190,8 +182,11 @@ export function KeyValueEditor(p: {
   };
   /** a paste of several KEY=value lines into a row: the row takes the first, a new row each for the rest */
   const paste = (i: number, text: string): boolean => {
-    const got = pastedPairs(text);
-    if (got.length < 2 && !(got.length === 1 && /\r?\n/.test(text.trim()))) return false;
+    if (!/[\r\n]/.test(text.trim()) || !isPairs(text)) return false;
+    // a line with no "=" is kept to be mended, as a value, so it never shows in a key or an error's words
+    const got = readEnv(pastedText(text), p.text ?? 'compose', kvId).rows.map((r) =>
+      r.source!.sep ? { key: r.key, value: p.text ? r.value : unquoted(r.value) } : { key: '', value: r.key },
+    );
     const filled = got.map((g, j) => ({
       id: j === 0 ? pairs[i]!.id : kvId(),
       key: g.key,
@@ -268,7 +263,8 @@ export function KeyValueEditor(p: {
             >
               <div
                 className={cn(
-                  'grid min-w-0 items-center gap-2',
+                  // (a hidden value of several lines says so under it: the row stays in line at its top)
+                  'grid min-w-0 items-start gap-2',
                   reorder ? 'grid-cols-[1.75rem_minmax(0,2fr)_minmax(0,3fr)_auto]' : 'grid-cols-[minmax(0,2fr)_minmax(0,3fr)_auto]',
                 )}
               >
@@ -303,21 +299,21 @@ export function KeyValueEditor(p: {
                   }}
                   onKeyDown={rowKeys(i, 'key')}
                 />
-                <Input
-                  data-kv-field="value"
+                <ValueField
+                  hooks={{ 'data-kv-field': 'value' }}
                   size="sm"
-                  type={masked ? 'password' : 'text'}
+                  secret={!!p.secrets}
+                  shown={!masked}
                   value={x.value}
                   readOnly={p.readOnly}
                   placeholder={t('ui.kvValuePlaceholder')}
-                  aria-label={t('apppage.envValueOf', { label })}
-                  spellCheck={false}
-                  autoComplete="off"
-                  className="font-mono"
-                  onChange={(e) => put(i, { value: e.currentTarget.value })}
-                  onPaste={(e) => {
-                    if (!p.readOnly && paste(i, e.clipboardData.getData('text'))) e.preventDefault();
+                  ariaLabel={t('apppage.envValueOf', { label })}
+                  onInput={(v) => {
+                    // a key or a certificate just pasted: never left standing in the clear
+                    if (severalLines(v) && !severalLines(x.value)) setHidden((h) => ({ ...h, [x.id]: true }));
+                    put(i, { value: v });
                   }}
+                  onPasteText={(text) => paste(i, text)}
                   onKeyDown={rowKeys(i, 'value')}
                 />
                 <div className="flex items-center gap-0.5">
@@ -379,4 +375,31 @@ export function KeyValueEditor(p: {
 }
 
 /** a value that is a secret's reference, or a key that names one, starts masked */
-export const secretLooking = (key: string, value: string) => hasSecretRef(value) || /(secret|password|token|key)/i.test(key);
+const secretLooking = (key: string, value: string) => hasSecretRef(value) || /(secret|password|token|key)/i.test(key);
+
+/**
+ * An environment's text (an app's, a sandbox's) as a draft of rows: what nobody changed is saved as it was written
+ * (lib/env-text). `hold` says what keeps the rows from being saved, as the rows themselves do.
+ */
+export function useEnvDraft(saved: string | undefined, reader: EnvReader) {
+  const d = useValueDraft<EnvDoc<KVPair>>(
+    saved ?? '',
+    (s) => {
+      const doc = readEnv(s, reader, kvId);
+      return { ...doc, rows: doc.rows.map((r) => ({ ...r, secret: secretLooking(r.key, r.value) })) };
+    },
+    writeEnv,
+  );
+  const rows = d.value.rows;
+  // (what was saved with a problem holds nothing: only a change is asked to be right)
+  const problems = d.dirty ? problemsOf(rows, 'env', reader === 'lines').size : 0;
+  return {
+    rows,
+    set: (next: KVPair[]) => d.set(withRows(d.value, next)),
+    text: writeEnv(d.value),
+    dirty: d.dirty,
+    reset: d.reset,
+    conflictBar: d.conflictBar,
+    hold: problems ? t('ui.kvHold', { n: problems }) : undefined,
+  };
+}

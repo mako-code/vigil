@@ -2,7 +2,8 @@
  * One resource, kept current: its full record (Get<Type>), read again when Core says it changed, and its live
  * state and facts from the store. Pages use this instead of fetching themselves. Opening a resource's page
  * counts as viewing it (NoteRecentlyViewed: Core keeps what each person opened, with when). A record that Core no longer
- * has (just deleted while its page hands over to the list) keeps its last value instead of throwing.
+ * has (just deleted while its page hands over to the list) keeps its last value instead of throwing. One someone else
+ * deleted keeps its page too, as one to read only, so what was typed can still be copied (components/DeletedNotice).
  *
  *   const r = useResource('App', id)
  *   r.item      the list's row (from the store, there at once: draw the header from it, the morph target)
@@ -16,7 +17,7 @@ import type { ResourceType } from '@vigil/shared';
 import type { Reads } from '@vigil/shared/api-calls';
 import { secretsEpoch } from './secrets';
 import { aheadAnswer, read, resourceParams, write, ApiError, type WriteParams } from './api';
-import { onLive } from './live';
+import { onLive, onReconnect } from './live';
 import { useBusy, useList } from './store';
 import { PageAccessContext } from './access';
 import { useRead } from './reads';
@@ -42,6 +43,9 @@ function markSeen(type: ResourceType, id: string) {
   } catch {}
 }
 
+/** ids deleted from this window: their page hands over to the list, and says nothing of it */
+export const deletedHere = new Set<string>();
+
 export type FullResource<T extends ResourceType> = Reads[`Get${T}`]['result'];
 
 export function useResource<T extends ResourceType>(type: T, id: string) {
@@ -54,32 +58,46 @@ export function useResource<T extends ResourceType>(type: T, id: string) {
   const epoch = useValue(secretsEpoch);
   // a fresh load asked for it ahead (routes.tsx): its first draw has it, in the window's first frame
   const [initial] = useState(() => aheadAnswer(get, resourceParams(type, id)));
+  const [deleted, setDeleted] = useState(false);
   const r = useRead<Full>(
     () =>
       read(get, resourceParams(type, id)).catch((e) => {
         // gone (deleted, or no longer readable) after it was shown: keep what the page has while it leaves
-        if (last.current && e instanceof ApiError && (e.status === 404 || e.status === 403)) return last.current;
+        if (last.current && e instanceof ApiError && (e.status === 404 || e.status === 403)) {
+          if (e.status === 404 && !deletedHere.has(last.current.id)) setDeleted(true);
+          return last.current;
+        }
         throw e;
       }),
     [type, id, epoch],
     { initial },
   );
-  const full = r.value;
-  if (full) last.current = full;
+  const record = r.value;
+  if (record) last.current = record;
+  // nothing can be done to it any more: whoever is here may look, and copy
+  const full = useMemo(
+    () =>
+      (record && deleted ? { ...record, permission: { ...record.permission, level: 'View', specific: [] } } : record) as Full | undefined,
+    [record, deleted],
+  );
   const { refetch } = r;
   // Core says it changed: read again, once for a burst
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null;
     const off = onLive((e) => {
-      if (e.type !== 'resource' || e.target.type !== type || (e.target.id !== id && e.target.id !== last.current?.id) || e.deleted) return;
+      if (e.type !== 'resource' || e.target.type !== type || (e.target.id !== id && e.target.id !== last.current?.id)) return;
+      if (e.deleted) return void (deletedHere.has(e.target.id) || !last.current || setDeleted(true));
       if (timer) return;
       timer = setTimeout(() => {
         timer = null;
         refetch();
       }, 200);
     });
+    // what was missed while the socket was away
+    const back = onReconnect(refetch);
     return () => {
       off();
+      back();
       if (timer) clearTimeout(timer);
     };
   }, [type, id, refetch]);
@@ -100,6 +118,9 @@ export function useResource<T extends ResourceType>(type: T, id: string) {
   useEffect(() => {
     access?.claim(owner, { type, ids, level });
   }, [access, owner, type, ids.join('|'), level]);
+  useEffect(() => {
+    if (deleted && full) access?.gone.set({ type, id: full.id, name: full.name });
+  }, [access, deleted, type, full?.id, full?.name]);
   const busy = useBusy(type, full?.id ?? id);
   /** save a partial config; answers the new record */
   const save = async (config: WriteParams<typeof update>['config']) => {
