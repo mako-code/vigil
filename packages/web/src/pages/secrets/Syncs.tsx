@@ -30,7 +30,7 @@ import { TextField } from '../../components/ConfigForm';
 import { Why } from '../../components/why';
 import { useWork } from '../../components/use-work';
 import { act, Chip, NameCell, Tile, useChoice } from '../settings/kit';
-import { t, tk } from '../../i18n';
+import { fmt, t, tk } from '../../i18n';
 
 const destWords = (s: Pick<SecretSync, 'dest'>) =>
   s.dest.environment ? t('secsync.destEnv', { repository: s.dest.repository, environment: s.dest.environment }) : s.dest.repository;
@@ -45,6 +45,7 @@ const TONE: Record<SecretSyncItem['state'], 'info' | 'warn' | 'fail' | 'quiet' |
   removed: 'quiet',
   unmanaged: 'quiet',
   unusable: 'fail',
+  clash: 'fail',
 };
 const split = (s: string) =>
   s
@@ -335,7 +336,11 @@ function Opened({
               </span>
               <span role="cell" className="min-w-0 text-muted-foreground">
                 {/* i18n-dynamic: secsync.why. */}
-                {tk(`secsync.why.${i.state}`, { source: i.source, when: i.pushed_at ? ago(i.pushed_at) : '' })}
+                {tk(`secsync.why.${i.state}`, {
+                  source: i.source,
+                  when: i.pushed_at ? ago(i.pushed_at) : '',
+                  others: fmt().list(i.clashes_with ?? []),
+                })}
                 {i.replaces ? ` ${t('secsync.replaces')}` : null}
               </span>
             </div>

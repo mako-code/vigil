@@ -71,6 +71,8 @@ GitHub takes letters, digits and underscores, and stores names in capitals. `db_
 
 Plain values are pushed as secrets too.
 
+Two secrets can give the same GitHub name: `api_key` and `API_KEY`, one renamed onto another under **Other names**, or a `TOKEN` in `/shop/api` and one in `/shop/web`. Vigil then pushes **neither**, and shows each as **Name clash** with the other beside it. What GitHub already has under that name stays as it is, also with **Remove names** on. To solve it, give one of them another name, leave one out, or push the two folders with a sync each and a **Prefix** of their own.
+
 ## Pending and Apply
 
 Open a sync (press its row) to see every name and where it stands.
@@ -85,6 +87,7 @@ Open a sync (press its row) to see every name and where it stands.
 | **Removed** | it was pushed, and Vigil no longer has it | removes it, only with **Remove names** on |
 | **Not from Vigil** | GitHub has it, and Vigil never pushed it | never touches it |
 | **Not a GitHub name** | GitHub would refuse the name | skips it |
+| **Name clash** | several secrets give this name | writes none of them |
 
 **Push N names** pushes what waits; with nothing waiting it says **Nothing to push**, and on a sync that is off it says why it cannot push. Nothing is ever pushed by itself, also not when a value changes in Vigil: the sync shows it as **Changed** until you push.
 

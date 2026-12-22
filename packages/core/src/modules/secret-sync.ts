@@ -63,7 +63,7 @@ export function registerSecretSync() {
     },
     {
       summary:
-        'One secret sync with every name and where it stands (new, changed, missing or drifted on GitHub, in sync, removed, unmanaged), and whether the GitHub App holds what it needs. Never a value. Admins only',
+        'One secret sync with every name and where it stands (new, changed, missing or drifted on GitHub, in sync, removed, unmanaged, not a name GitHub takes, or a clash: several secrets give the same name, and none of them is pushed), and whether the GitHub App holds what it needs. Never a value. Admins only',
       params: { sync: 'string' },
     },
   );
