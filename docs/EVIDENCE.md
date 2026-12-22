@@ -644,6 +644,15 @@ with its header actions, changes stubbed, and lists any call Core would refuse.
   `env-text.test.ts` (3,000 random texts, one variable changed: every other byte the same, the others read the same by
   compose's rules), `draft-state.test.ts`, `pasted.test.ts`, `schedule-count.test.ts` (against every run listed) and
   `activity.test.ts` in `packages/web/test`. A deploy with such an environment was run by hand against real compose.
+- **A session that ends, and the way back**: `e2e/session-ends.mjs` (Chromium and WebKit, a stand-in identity provider and
+  directory) ends the session under a dialog with something typed and signs in through the provider's own window, with a
+  blocked window, a refusal, someone else at the provider, a directory password and (Chromium's virtual authenticator) a
+  passkey; frees a second tab; offers the ways in there are now; and checks a refused code, recovery codes left on
+  screen and a sign-out Core did not answer.
+- **A slow answer to an earlier choice**: `e2e/settled-pages.mjs` holds an answer back while the choice changes (Export,
+  Import, a revealed value, the security policy's review), and checks what a member sees of the channels, an invitation
+  accepted elsewhere, Back in the secrets folders, and that long names and narrow rows fit in both languages at 390 and
+  1440. The import page's connection and the directory's bind password follow the same rule without a check of their own.
 - **Resource lists** page and sort in the browser over the whole live list; Core's limit, offset and sort serve API
   clients. How long sorting, paging and searching a large list take is not measured by a check.
 - **Not run for real:**
