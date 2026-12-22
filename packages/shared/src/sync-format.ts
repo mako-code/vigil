@@ -1330,8 +1330,17 @@ export function editJsonDocument(text: string, edit: DocumentEdit): string {
     }
     return { ...out, ...Object.fromEntries(Object.entries(want).filter(([k]) => !(k in out))) };
   };
-  const indent = /^[ \t]+(?=")/m.exec(text)?.[0] ?? '  ';
-  const out = `${JSON.stringify(arrange(JSON.parse(text), edit.want), null, indent)}\n`;
+  const mark = text.startsWith('\ufeff') ? '\ufeff' : '';
+  const body = text.slice(mark.length);
+  let cur: unknown;
+  try {
+    cur = JSON.parse(body);
+  } catch {
+    // what Vigil reads and JSON does not have (a comma after the last key)
+    cur = parseYamlDocs(body).docs[0]?.toJS();
+  }
+  const indent = body.trim().includes('\n') ? (/^[ \t]+(?=")/m.exec(body)?.[0] ?? '  ') : undefined;
+  const out = `${mark}${JSON.stringify(arrange(cur, edit.want), null, indent)}${/\n\s*$/.test(body) ? '\n' : ''}`;
   if (!readsBack(valuesOf(out)[0], edit)) throw new EditRefused(String(edit.want.name ?? ''));
   return out;
 }
@@ -1351,7 +1360,7 @@ function readsBack(got: Obj | undefined, { want, defaults }: DocumentEdit): bool
       const d = isObj(defs) ? defs : {};
       return [...new Set([...Object.keys(g), ...Object.keys(w)])].every((k) => {
         if (key === '' && k === '$schema') return true;
-        if (w[k] === undefined || w[k] === null) return g[k] === undefined || (k in d && canonical(g[k]) === canonical(d[k]));
+        if (w[k] === undefined || w[k] === null) return g[k] === undefined || (k in d && isDefault(g[k], d[k]));
         return same(g[k], w[k], d[k], k);
       });
     }
@@ -1368,6 +1377,9 @@ function spliceDocuments(text: string, edits: DocumentEdit[], whole?: Set<number
   for (const e of edits) {
     const doc = docs[e.index];
     const at = (doc?.contents as Ranged | null | undefined)?.range;
+  // a map in which every key says its default says nothing
+  const isDefault = (g: unknown, d: unknown): boolean =>
+    canonical(g) === canonical(d) || (isObj(g) && isObj(d) && Object.keys(g).every((k) => k in d && isDefault(g[k], d[k])));
     if (whole?.has(e.index) && doc && at) {
       const from = at[0];
       const onItsLine = !src.slice(lineStart(src, from), from).trim();

@@ -540,3 +540,10 @@ test('commit-back: a .json file stays JSON, its keys in their order and its inde
   // as YAML edits it, it would not be
   assert.throws(() => JSON.parse(editYamlDocument(file, 0, want)));
 });
+  // a byte order mark, one line, a comma JSON does not have, a default written out
+  const one = '\ufeff{"kind":"App","name":"shop","config":{"server":"web-1"}}';
+  const add = { index: 0, want: app({ server: 'web-1', links: ['x'] }) };
+  assert.equal(editJsonDocument(one, add), '\ufeff{"kind":"App","name":"shop","config":{"server":"web-1","links":["x"]}}');
+  assert.deepEqual(JSON.parse(editJsonDocument('{\n  "kind": "App",\n  "name": "shop",\n}\n', add)), add.want);
+  const bare = '{"kind":"App","name":"shop","config":{"links":[]}}';
+  assert.equal(editJsonDocument(bare, { index: 0, want: { kind: 'App', name: 'shop' }, defaults: { config: { links: [] } } }), bare);
