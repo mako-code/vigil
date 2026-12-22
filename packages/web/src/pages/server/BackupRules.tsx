@@ -38,7 +38,7 @@ const blank = (): Rule => ({
   enabled: true,
   volumes: '',
   schedule_format: 'English',
-  schedule: t('volume.everyDayAt0300'),
+  schedule: 'every day at 03:00', // i18n-ignore: a schedule is written in English, whatever language the page is in
   keep_last: 7,
   keep_days: 0,
   destination: 'local',

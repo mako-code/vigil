@@ -95,7 +95,6 @@ export default {
   'volume.entryChanged': "{what} · geändert {ago}",
   'volume.entryKind': "{kind, select, link {Link} hardlink {Hardlink} pipe {Pipe} other {{kind}}}",
   'volume.everyBackup': "alle Backups",
-  'volume.everyDayAt0300': "z. B. every day at 03:00 oder 0 3 * * *",
   'volume.everythingInItGoesFor': "Alles darin wird endgültig gelöscht.",
   'volume.everythingInReplaced': "Alles, was jetzt in {volume} liegt, wird durch das Backup ersetzt.",
   'volume.everythingInReplacedBytes': "Alles, was jetzt in {volume} liegt ({bytes}), wird durch das Backup ersetzt.",
