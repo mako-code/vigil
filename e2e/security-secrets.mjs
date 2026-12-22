@@ -123,6 +123,7 @@ try {
     });
     await call('SetSecrets', { env, changes: [{ path: folder, name: 'DB_PASSWORD', value: values.stage }] });
     await call('CreateSecret', { path: folder, name: 'LOG_LEVEL', env: 'base', value: 'info', is_secret: false });
+    await call('CreateSecret', { path: folder, name: 'IMP_PLAIN', env: 'base', value: 'changeme', is_secret: false });
 
     // ---------------------------------------------------------------- the matrix
     await page.goto(`${ui}/secrets?path=${folder}`);
@@ -215,15 +216,20 @@ try {
     await slot(page).locator('[data-import]').first().click();
     const im = dialog(page);
     await im.waitFor({ timeout: 5000 });
-    await im.getByLabel('A .env file').fill('IMP_ONE=one\nIMP_TWO=two\nLOG_LEVEL=info\n');
+    await im.getByLabel('A .env file').fill('IMP_ONE=one\nIMP_TWO=two\nIMP_PLAIN=live\n');
     await im.getByRole('button', { name: 'Preview' }).click();
     await im.locator('[data-preview]').waitFor({ timeout: 10000 });
     const preview = await im.locator('[data-preview]').innerText();
-    check(/2 new, 0 changed, 1 the same/.test(preview), `Preview says what it would do (${preview.split('\n')[0]})`);
+    check(/2 new, 1 changed, 0 the same/.test(preview), `Preview says what it would do (${preview.split('\n')[0]})`);
+    check(
+      /IMP_PLAIN\s+plain until now, becomes a secret/.test(preview) && /earlier versions too/.test(preview),
+      'Preview says which plain name becomes a secret',
+    );
     await shot(page, 'import-preview');
-    await im.getByRole('button', { name: 'Import 2 values' }).click();
+    await im.getByRole('button', { name: 'Import 3 values' }).click();
     await row(page, 'IMP_TWO').waitFor({ timeout: 15000 });
-    check(true, 'Import 2 values imports them');
+    check(true, 'Import 3 values imports them');
+    check(!(await row(page, 'IMP_PLAIN').innerText()).includes('live'), 'the name that was plain shows no value any more');
 
     // ---------------------------------------------------------------- Export
     await row(page, 'DB_PASSWORD').getByRole('checkbox').click();

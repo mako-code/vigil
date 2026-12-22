@@ -269,3 +269,46 @@ test("the last sync removed says that GitHub keeps the app's permission, and whe
   assert.match(last.permissions_url, /\/settings\/apps\/[^/]+\/permissions$/);
   assert.ok(last.permissions_url.startsWith(fake.base));
 });
+
+test('secrets that give one GitHub name are both shown and neither is pushed, whatever was pushed there before', async () => {
+  const config = (more: object = {}) => ({
+    source: { environment: ENV, path: '/clash', recursive: true },
+    dest: { repository: REPO },
+    prune: true,
+    ...more,
+  });
+  const put = (path: string, name: string, value: string) => set(`${name}_${U}`, value, { path });
+  await put('/clash', 'CL_KEY', 'upper');
+  const made = await v.write<Detail>('CreateSecretSync', { name: `${P}clash`, config: config() });
+  await v.write('ApplySecretSync', { sync: made.id });
+  assert.equal(fake.secretValue(REPO, `CL_KEY_${U}`), 'upper');
+  // the same name in capitals, one renamed onto another's, one name in two folders
+  await v.write('SetSecrets', { env: ENV, changes: [{ path: '/clash', name: `cl_key_${U}`, value: 'lower' }] });
+  await put('/clash', 'CL_STRIPE', 's');
+  await put('/clash', 'CL_OTHER', 'o');
+  await put('/clash/api', 'CL_TOKEN', 'api-token');
+  await put('/clash/web', 'CL_TOKEN', 'web-token');
+  await put('/clash/web', 'CL_FINE', 'fine');
+  const rename = { [`CL_STRIPE_${U}`]: `CL_OTHER_${U}` };
+  const d = await v.write<Detail>('UpdateSecretSync', { sync: made.id, config: config({ rename }) });
+  const rows = d.items.filter((i) => i.name.startsWith('CL_')).map((i) => [i.name, i.source, i.state, i.clashes_with ?? []]);
+  const pair = (gh: string, a: string, b: string) => [
+    [`${gh}_${U}`, a, 'clash', [b]],
+    [`${gh}_${U}`, b, 'clash', [a]],
+  ];
+  const sorted = (l: unknown[]) => l.map((x) => JSON.stringify(x)).sort();
+  assert.deepEqual(
+    sorted(rows),
+    sorted([
+      ...pair('CL_KEY', `/clash/CL_KEY_${U}`, `/clash/cl_key_${U}`),
+      ...pair('CL_OTHER', `/clash/CL_OTHER_${U}`, `/clash/CL_STRIPE_${U}`),
+      ...pair('CL_TOKEN', `/clash/api/CL_TOKEN_${U}`, `/clash/web/CL_TOKEN_${U}`),
+      [`CL_FINE_${U}`, `/clash/web/CL_FINE_${U}`, 'new', []],
+    ]),
+  );
+  assert.equal(d.pending, 1);
+  const done = await v.write<Detail>('ApplySecretSync', { sync: made.id });
+  assert.deepEqual([done.run!.written, done.run!.removed], [[`CL_FINE_${U}`], []], 'and nothing pushed before is taken away');
+  assert.equal(fake.secretValue(REPO, `CL_KEY_${U}`), 'upper');
+  await v.write('DeleteSecretSync', { sync: made.id });
+});

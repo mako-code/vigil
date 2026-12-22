@@ -27,6 +27,10 @@ The answer never holds the value. Read it with `vigil secrets get` if you need i
 
 `GenerateSecretValue` makes a new value for an existing secret with its saved generator.
 
+A secret made in a protected environment keeps the generator you gave it once the change is approved.
+
+The generator is the secret's own, the same in every environment. To change it, you need Manage in each environment where the secret has a value or is rotated.
+
 In the app, a secret's generator is under its **Settings** tab, in **Generator**: the **Kind** (Password, Hex, Base64url, UUID or Words) and its length. To set a generated value in one environment, press **Change** on that environment's row of the **Overview**, turn on **Generate a value**, and press **Generate and save**.
 
 ## Rotate on a schedule
@@ -43,6 +47,8 @@ vigil write UpdateSecretSettings '{"path": "/shop", "name": "SESSION_KEY",
 | `then` | `notice`: tell the resources that use it. `redeploy`: also deploy those with `deploy_on.secret_change` on |
 
 When the time comes, Vigil generates a new value in each environment as one change with the source `rotation`. In a [protected environment](./approvals) that change waits. `RotateSecretNow` does it at once.
+
+You need Manage in every environment the rotation writes to. To change a rotation or turn it off, you also need it in the environments it covers now: someone who manages only Staging cannot take Production out.
 
 In the app, the same fields are in the secret's **Settings** tab, under **Rotation**: **Schedule** (`every 30 days`), **Rotate in** (leave it empty for every environment the secret has a value in), and **Then**: **Tell me** or **Redeploy**. **Save** applies them. **Rotate now** in the secret's header rotates at once. It names the environments and the kind of value first, and asks before it does anything. The header shows the schedule, such as "Rotates every 30 days", and the Overview's details give the next rotation.
 

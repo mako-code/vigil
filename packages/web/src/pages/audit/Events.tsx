@@ -49,7 +49,7 @@ import {
   viaWords,
   type Range,
 } from './words';
-import { fmt, t } from '../../i18n';
+import { fmt, matchingWords, t } from '../../i18n';
 
 const PAGE = 200;
 /** how often new events are asked for while the tab is open and the window is shown */
@@ -84,7 +84,7 @@ export function useEventFilter() {
 
 /** ListAuditEvents' filter params for a filter (the time range from now) */
 const ask = (f: EventFilter) => ({
-  ...(f.q.trim() ? { q: f.q.trim() } : {}),
+  ...(f.q.trim() ? { q: f.q.trim(), q_actions: matchingWords('audit.action.', f.q) } : {}),
   ...(f.group ? { groups: [f.group] } : {}),
   ...(f.outcome ? { outcome: f.outcome } : {}),
   ...(RANGE_MS[f.range] ? { from: Date.now() - RANGE_MS[f.range] } : {}),

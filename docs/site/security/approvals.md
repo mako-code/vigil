@@ -186,11 +186,13 @@ To decide a request you must be all of these:
    - what a webhook, a schedule, an auto update or a blueprint asks for is also whoever last saved the app's;
    - when nobody pressed anything (a push or a schedule ran a workflow, a blueprint or a build), it is also whoever saved that workflow, blueprint or build. An admin's workflow runs as Vigil itself; the deploy it asks for is still that admin's request.
 3. **An approver.** In one of the policy's groups; with no group, holding Manage on the app (for a secret environment: an admin).
-4. **Allowed to act on it.** Operate on the app; for a secret change, View on every name it touches.
+4. **Allowed to act on it.** Operate on the app; for a secret change, View on every name it touches, and on the server or swarm when a value is for one.
 
 An API key decides only with **Manage** access, and only within its reach: a key limited to some resources decides nothing about other apps, and no secret change. Nothing is decided through [MCP](/ai/mcp): an AI client asks and reads.
 
-A role change in between buys nothing. Whoever asked stays the asker after being added to the approver group, and an approval stops counting when its giver leaves the group or the company.
+A role change in between buys nothing. Whoever asked stays the asker after being added to the approver group, and an approval stops counting when its giver leaves the group or the company. When whoever asked leaves, their request is withdrawn: nobody can approve it any more.
+
+The last approver group of a policy cannot be deleted. Choose another group in the policy first.
 
 ## What is approved is what runs
 

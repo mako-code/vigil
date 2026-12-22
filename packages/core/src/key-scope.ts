@@ -11,7 +11,7 @@ import { core } from './core.ts';
 import { json } from './db.ts';
 import { HttpError } from './users.ts';
 
-const whereLimited = (w: KeyWhere | undefined) => !!(w && ((w.resources?.length ?? 0) > 0 || (w.tags?.length ?? 0) > 0));
+export const whereLimited = (w: KeyWhere | undefined) => !!(w && ((w.resources?.length ?? 0) > 0 || (w.tags?.length ?? 0) > 0));
 /**
  * Whether the caller is a key that is not told which secrets exist: one that only reads, or reaches only chosen
  * resources. It learns no secret's name: not a stored one's (but inside its own reveal paths), not one from Core's or

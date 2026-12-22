@@ -157,7 +157,9 @@ export function registerApprovals() {
     'GetApprovalPolicy',
     (p: { target?: unknown }, ctx) => {
       const t = resolveTarget(p.target);
-      if (!mayReadTarget(ctx.user, t)) throw new HttpError(404, { code: 'err.noTypeNamed', params: { type: t.type, ref: t.id } });
+      // (said by the name or id asked for, never the other)
+      if (!mayReadTarget(ctx.user, t))
+        throw new HttpError(404, { code: 'err.noTypeNamed', params: { type: t.type, ref: String((p.target as { id?: unknown }).id) } });
       const policy = policyFor(t) ?? null;
       // a secret environment is protected by its own switch; an app by having a policy
       return {

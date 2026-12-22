@@ -95,6 +95,8 @@ export interface ChangeMeta {
   prev_version: number;
   /** the keyed digest of what it wrote ('' for a removal, and while it waits) */
   digest: string;
+  /** the name was a plain value and this change makes it a secret, its earlier versions with it */
+  made_secret?: boolean;
   /** what Core's own change does, by its code (the same on every line of the change): see ChangeNote */
   note?: ChangeNote;
 }
@@ -128,9 +130,14 @@ export interface ChangeItem {
   target?: { type: 'Server' | 'Swarm'; id: string };
   value?: string;
   remove?: boolean;
-  /** for a name that does not exist yet (default: secret) */
+  /**
+   * `true`: the value is a secret, so a name that is plain is made one first. `false` keeps a new name plain (it never
+   * opens one that is a secret). Left out: a new name is a secret, any other stays what it is.
+   */
   is_secret?: boolean;
   description?: string;
+  /** for a name this change makes: how its later values are generated */
+  generator?: Partial<SecretGenerator>;
 }
 
 /** A value at most this long (a certificate chain or a key file fits; a database dump does not). */
@@ -663,7 +670,15 @@ export function getChange(id: string): ChangeRow | undefined {
   return r ? toChange(r) : undefined;
 }
 export function listChanges(
-  o: { env_id?: string; status?: ChangeStatus; secret_id?: string; limit?: number; before?: number } = {},
+  o: {
+    env_id?: string;
+    status?: ChangeStatus;
+    secret_id?: string;
+    limit?: number;
+    before?: number;
+    /** only those it holds for: read on past the others until the limit is filled */
+    only?: (c: ChangeRow) => boolean;
+  } = {},
 ): ChangeRow[] {
   const where: string[] = [];
   const args: unknown[] = [];
@@ -680,13 +695,17 @@ export function listChanges(
     args.push(o.before);
   }
   const limit = Math.min(Math.max(Number(o.limit) || 100, 1), 500);
-  const rows = core.db
-    .all<ChangeDbRow>(
-      `SELECT ${CHANGE_COLS} FROM secret_changes ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ts DESC, id DESC LIMIT ${o.secret_id ? 5000 : limit}`,
-      ...args,
-    )
-    .map(toChange);
-  return o.secret_id ? rows.filter((c) => c.items.some((i) => i.secret_id === o.secret_id)).slice(0, limit) : rows;
+  const out: ChangeRow[] = [];
+  for (const r of core.db.iterate<ChangeDbRow>(
+    `SELECT ${CHANGE_COLS} FROM secret_changes ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ts DESC, id DESC`,
+    ...args,
+  )) {
+    const c = toChange(r);
+    if (o.secret_id && !c.items.some((i) => i.secret_id === o.secret_id)) continue;
+    if (o.only && !o.only(c)) continue;
+    if (out.push(c) >= limit) break;
+  }
+  return out;
 }
 
 /**
@@ -747,9 +766,23 @@ function normalise(env: SecretEnv, items: ChangeItem[]): Normal[] {
     const k = `${path}\u0000${name}\u0000${target_type}\u0000${target_id}`;
     if (seen.has(k)) throw new HttpError(400, { code: 'err.secrets.twiceInOneChange', params: { key: secretKey(path, name) } });
     seen.add(k);
-    return { path, name, value: i.value, remove: !!i.remove, is_secret: i.is_secret, description: i.description, target_type, target_id };
+    return {
+      path,
+      name,
+      value: i.value,
+      remove: !!i.remove,
+      is_secret: i.is_secret,
+      description: i.description,
+      generator: i.generator,
+      target_type,
+      target_id,
+    };
   });
 }
+
+/** Whether a value set as a secret goes to a name that is plain now: the name is made a secret with it. */
+export const makesSecret = (s: SecretRow | undefined, i: Pick<ChangeItem, 'is_secret' | 'remove'>) =>
+  !!s && !s.is_secret && !i.remove && i.is_secret === true;
 
 /** What a change would do, by line, without doing it; lines that change nothing are left out. */
 function plan(env: SecretEnv, items: Normal[]): { item: Normal; meta: ChangeMeta }[] {
@@ -760,7 +793,7 @@ function plan(env: SecretEnv, items: Normal[]): { item: Normal; meta: ChangeMeta
     const has = !!cur && !cur.removed;
     if (item.remove) {
       if (!has) continue;
-    } else if (has && s && cur!.digest === digestOf(s.id, item.value!)) continue;
+    } else if (has && s && cur!.digest === digestOf(s.id, item.value!) && !makesSecret(s, item)) continue;
     out.push({
       item,
       meta: {
@@ -773,6 +806,7 @@ function plan(env: SecretEnv, items: Normal[]): { item: Normal; meta: ChangeMeta
         version: 0,
         prev_version: cur?.version ?? 0,
         digest: '',
+        ...(makesSecret(s, item) ? { made_secret: true } : {}),
       },
     });
   }
@@ -786,7 +820,14 @@ export const summaryOf = (env: SecretEnv, metas: ChangeMeta[], source: ChangeSou
     const keys = l.map((m) => secretKey(m.path, m.name));
     return keys.length > 6 ? `${keys.slice(0, 6).join(', ')} and ${keys.length - 6} more` : keys.join(', ');
   };
-  const parts = [sets.length ? `set ${names(sets)}` : '', removes.length ? `removed ${names(removes)}` : ''].filter(Boolean).join('; ');
+  const made = metas.filter((m) => m.made_secret);
+  const parts = [
+    sets.length ? `set ${names(sets)}` : '',
+    removes.length ? `removed ${names(removes)}` : '',
+    made.length ? `${names(made)} ${made.length === 1 ? 'is a secret' : 'are secrets'} now` : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
   const how: Partial<Record<ChangeSource, string>> = {
     rollback: 'Rolled back',
     revert: 'Reverted',
@@ -805,12 +846,13 @@ function writeItem(env: SecretEnv, item: Normal, by: string, change_id: string, 
   if (!s) {
     const id = newId();
     core.db.run(
-      'INSERT INTO secrets (id, path, name, is_secret, description, created_at, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO secrets (id, path, name, is_secret, description, generator, created_at, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id,
       item.path,
       item.name,
       item.is_secret === false ? 0 : 1,
       String(item.description ?? '').slice(0, 2000),
+      JSON.stringify(item.generator ?? {}),
       at,
       by,
       at,
@@ -823,15 +865,21 @@ function writeItem(env: SecretEnv, item: Normal, by: string, change_id: string, 
     // value, it has none of the old one's settings: a schedule due since would replace that value within a minute
     const back = PUTS_BACK.has(source);
     core.db.run(
-      'UPDATE secrets SET deleted_at = NULL, is_secret = ?, description = ?, generator = ?, rotation = ?, rotated_at = ?, updated_at = ? WHERE id = ?',
-      s.is_secret || item.is_secret ? 1 : 0,
+      'UPDATE secrets SET deleted_at = NULL, description = ?, generator = ?, rotation = ?, rotated_at = ?, updated_at = ? WHERE id = ?',
       back ? s.description : String(item.description ?? '').slice(0, 2000),
-      JSON.stringify(back ? s.generator : {}),
+      JSON.stringify(back ? s.generator : (item.generator ?? {})),
       JSON.stringify(back ? s.rotation : {}),
       at,
       at,
       s.id,
     );
+    // a name made anew is a secret unless it was said to be plain, whatever the deleted one was
+    if (!s.is_secret && !back && item.is_secret !== false) kindChanged(s, true);
+    s = secretById(s.id)!;
+  }
+  const made_secret = makesSecret(s, item);
+  if (made_secret) {
+    kindChanged(s, true);
     s = secretById(s.id)!;
   }
   const cur = currentVersion(s.id, env.id, item.target_type, item.target_id);
@@ -878,6 +926,7 @@ function writeItem(env: SecretEnv, item: Normal, by: string, change_id: string, 
     version,
     prev_version: cur?.version ?? 0,
     digest,
+    ...(made_secret ? { made_secret } : {}),
   };
 }
 
@@ -950,6 +999,7 @@ export function submitChange(o: {
       o.source,
     );
   });
+  emptyLogOfPlain();
   return { status: 'applied', change: applied(id, o.user) };
 }
 
@@ -976,6 +1026,16 @@ function openDraft(c: { id: string; env_id: string; draft: string; draft_digest:
 }
 
 /**
+ * Whether the ground under one line of a waiting change moved: the value it would replace is another now, or the name is
+ * another secret's (the one it was asked for was deleted, or moved away).
+ */
+export function movedSince(m: ChangeMeta, env_id: string): boolean {
+  const s = findSecret(m.path, m.name);
+  if (m.secret_id && s && s.id !== m.secret_id) return true;
+  return ((s ? currentVersion(s.id, env_id, m.target_type, m.target_id) : undefined)?.version ?? 0) !== m.prev_version;
+}
+
+/**
  * A waiting change applied, as it was asked for. `expect_digest` is the draft digest whoever approved it saw: another
  * draft is refused. So is one whose ground moved: a value it would replace was changed since it was asked for.
  */
@@ -988,10 +1048,7 @@ export function applyPendingChange(id: string, by: User, o: { expect_digest?: st
   const items = openDraft(row);
   const metas = json<ChangeMeta[]>(row.items, []);
   for (const m of metas) {
-    const s = findSecret(m.path, m.name);
-    const cur = s ? currentVersion(s.id, env.id, m.target_type, m.target_id) : undefined;
-    if ((cur?.version ?? 0) !== m.prev_version)
-      throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(m.path, m.name) } });
+    if (movedSince(m, env.id)) throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(m.path, m.name) } });
   }
   const at = now();
   // the note it was asked with stays on the lines it writes
@@ -1007,6 +1064,7 @@ export function applyPendingChange(id: string, by: User, o: { expect_digest?: st
       id,
     );
   });
+  emptyLogOfPlain();
   return applied(id, by);
 }
 
@@ -1027,19 +1085,24 @@ export function closePendingChange(id: string, status: 'rejected' | 'withdrawn')
  */
 export function setSecretKind(s: SecretRow, is_secret: boolean) {
   if (s.is_secret === is_secret) return;
-  core.db.tx(() => {
-    for (const v of core.db.all<VersionRow>('SELECT * FROM secret_versions WHERE secret_id = ? AND removed = 0', s.id)) {
-      if (is_secret && !v.sealed)
-        core.db.run(
-          'UPDATE secret_versions SET value = ?, sealed = 1 WHERE id = ?',
-          sealWith(dekOf(v.env_id), v.value, versionAad(v)),
-          v.id,
-        );
-      else if (!is_secret && v.sealed) core.db.run('UPDATE secret_versions SET value = ?, sealed = 0 WHERE id = ?', openVersion(v), v.id);
-    }
-    core.db.run('UPDATE secrets SET is_secret = ?, updated_at = ? WHERE id = ?', is_secret ? 1 : 0, now(), s.id);
-  });
-  if (is_secret) core.db.checkpoint();
+  core.db.tx(() => kindChanged(s, is_secret));
+  emptyLogOfPlain();
+}
+let plainInLog = false;
+/** After a transaction that sealed plain values: they leave the write-ahead log too. */
+function emptyLogOfPlain() {
+  if (plainInLog) core.db.checkpoint();
+  plainInLog = false;
+}
+/** The same inside the caller's transaction (`emptyLogOfPlain` follows it). */
+function kindChanged(s: SecretRow, is_secret: boolean) {
+  if (is_secret) plainInLog = true;
+  for (const v of core.db.all<VersionRow>('SELECT * FROM secret_versions WHERE secret_id = ? AND removed = 0', s.id)) {
+    if (is_secret && !v.sealed)
+      core.db.run('UPDATE secret_versions SET value = ?, sealed = 1 WHERE id = ?', sealWith(dekOf(v.env_id), v.value, versionAad(v)), v.id);
+    else if (!is_secret && v.sealed) core.db.run('UPDATE secret_versions SET value = ?, sealed = 0 WHERE id = ?', openVersion(v), v.id);
+  }
+  core.db.run('UPDATE secrets SET is_secret = ?, updated_at = ? WHERE id = ?', is_secret ? 1 : 0, now(), s.id);
 }
 
 export function updateSecretMeta(

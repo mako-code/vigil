@@ -74,7 +74,8 @@ import {
   updateRole,
 } from '../roles.ts';
 import { deactivateUser, forgetUser, holdingsOf, mustStay, reactivateUser, transferHoldings, withdrawAllOf } from '../lifecycle.ts';
-import { refuseWhilePolicyNames } from '../policy.ts';
+import { refuseWhileOnlyApprovers } from '../approvals.ts';
+import { noteGroupRename, refuseWhilePolicyNames } from '../policy.ts';
 import { accountLockedUntil } from '../lockout.ts';
 import { passwordChosen } from '../bootstrap.ts';
 
@@ -711,6 +712,7 @@ export function registerUsersAdmin() {
     if (!name) throw new HttpError(400, { code: 'err.usersAdmin.nameTheGroup' });
     const other = core.db.get<{ id: string }>('SELECT id FROM user_groups WHERE name = ?', name);
     if (other && other.id !== g.id) throw new HttpError(409, { code: 'err.usersAdmin.nameExists', params: { name } });
+    noteGroupRename(g);
     recordWrite(
       'RenameUserGroup',
       SYS,
@@ -725,6 +727,7 @@ export function registerUsersAdmin() {
     requireAdmin(ctx.user);
     const g = findGroup(p.user_group);
     refuseWhilePolicyNames(g);
+    refuseWhileOnlyApprovers(g);
     core.db.tx(() => {
       core.db.run('DELETE FROM user_groups WHERE id = ?', g.id);
       core.db.run("DELETE FROM permissions WHERE user_type = 'UserGroup' AND user_id = ?", g.id);

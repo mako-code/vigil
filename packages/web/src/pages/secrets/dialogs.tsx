@@ -539,12 +539,23 @@ export function Import({
                       />
                       <code className="min-w-0 truncate font-mono font-medium">{x.key}</code>
                       <span className="text-muted-foreground">
-                        {x.kind === 'new' ? t('secrets.lineNew') : x.kind === 'changed' ? t('secrets.lineChanged') : t('secrets.lineSame')}
+                        {x.made_secret
+                          ? t('secrets.lineBecomesSecret')
+                          : x.kind === 'new'
+                            ? t('secrets.lineNew')
+                            : x.kind === 'changed'
+                              ? t('secrets.lineChanged')
+                              : t('secrets.lineSame')}
                       </span>
                     </li>
                   );
                 })}
               </ul>
+              {preview.some((x) => x.made_secret) ? (
+                <p className="border-t border-border pt-2 text-meta text-warning-text" data-import-made-secret="">
+                  {t('secrets.importMakesSecrets')}
+                </p>
+              ) : null}
               {unread.length ? (
                 <div className="grid gap-1 border-t border-border pt-2" data-import-unread="">
                   <span className="text-ui font-medium text-warning-text">{t('secrets.linesNotRead', { n: unread.length })}</span>

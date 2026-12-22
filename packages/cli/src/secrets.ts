@@ -43,6 +43,12 @@ const USAGE = `Usage:
   vigil secrets rollback NAME --to N [--env E] [--path /folder]`;
 
 /** Everything on stdin, when it is a pipe or a file. */
+/** What is said of names that were plain values and are secrets from now on. */
+const wasPlain = (names: string[], later: boolean) => {
+  const one = names.length === 1;
+  return `${names.join(', ')} ${one ? 'was a plain value' : 'were plain values'}, shown to everyone who may read ${one ? 'it' : 'them'}. ${one ? 'It' : 'They'} ${later ? 'will be' : one ? 'is' : 'are'} ${one ? 'a secret' : 'secrets'} ${later ? 'with this change' : 'now'}, earlier versions too. If one of those was meant to be secret, replace it: it could be read until now.`;
+};
+
 async function readStdin(): Promise<string> {
   const chunks: Buffer[] = [];
   for await (const c of process.stdin) chunks.push(c as Buffer);
@@ -150,9 +156,13 @@ export async function secretsCommand(rest: string[], cli: SecretsCli): Promise<v
         // one line end at the end is the pipe's, not the value's
         value = (await readStdin()).replace(/\r?\n$/, '');
       }
-      const r = await must<{ status: string; change_id: string | null; change?: { approval_id?: string | null } }>('SetSecrets', {
+      const r = await must<{
+        status: string;
+        change_id: string | null;
+        change?: { approval_id?: string | null; items?: { made_secret?: boolean }[] };
+      }>('SetSecrets', {
         env,
-        changes: [{ path, name, value, ...(flags.plain ? { is_secret: false } : {}) }],
+        changes: [{ path, name, value, is_secret: !flags.plain }],
         source: 'cli',
       });
       if (cli.json) return void console.log(JSON.stringify(r, null, 2));
@@ -165,6 +175,7 @@ export async function secretsCommand(rest: string[], cli: SecretsCli): Promise<v
             ? `${name} already has that value in ${env}.`
             : `Set ${name} in ${env}.`,
       );
+      if (r.change?.items?.some((i) => i.made_secret)) console.log(cli.amber(wasPlain([name!], r.status === 'pending')));
       return;
     }
     case 'export': {
@@ -193,14 +204,19 @@ export async function secretsCommand(rest: string[], cli: SecretsCli): Promise<v
       const text = file === '-' ? await readStdin() : readFileSync(file, 'utf8');
       const format =
         typeof flags.format === 'string' ? flags.format : /\.json$/i.test(file) ? 'json' : /\.ya?ml$/i.test(file) ? 'yaml' : 'dotenv';
-      const params = { env, path, text, format, ...(flags.plain ? { is_secret: false } : {}), source: 'cli' };
-      const preview = await must<{ changes: { name: string; kind: string }[]; unread?: number[] }>('ImportSecrets', {
+      const params = { env, path, text, format, is_secret: !flags.plain, source: 'cli' };
+      const preview = await must<{ changes: { name: string; kind: string; made_secret?: boolean }[]; unread?: number[] }>('ImportSecrets', {
         ...params,
         dry_run: true,
       });
       const todo = preview.changes.filter((c) => c.kind !== 'same');
       // names and what happens to each, never a value
-      cli.table([['NAME', 'IN ' + env.toUpperCase()], ...preview.changes.map((c) => [c.name, c.kind])]);
+      cli.table([
+        ['NAME', 'IN ' + env.toUpperCase()],
+        ...preview.changes.map((c) => [c.name, c.made_secret ? `${c.kind}, plain until now` : c.kind]),
+      ]);
+      const made = preview.changes.filter((c) => c.made_secret).map((c) => c.name);
+      if (made.length) process.stderr.write(`${wasPlain(made, true)}\n`);
       // (by number: a line that cannot be read may hold part of a value)
       if (preview.unread?.length)
         process.stderr.write(

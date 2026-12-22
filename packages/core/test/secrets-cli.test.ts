@@ -245,6 +245,28 @@ test('export -o writes a file only its owner can read, also over one that was re
   assert.equal((await open()).status, 404);
 });
 
+test('set and import make a secret of a name that was plain, and say so; --plain does not', async () => {
+  const at = ['--env', 'staging', '--path', '/kinds'];
+  const listed = async (name: string) => {
+    const s = (await v.read<any>('ListStoredSecrets', { path: '/kinds' })).secrets.find((x: any) => x.name === name);
+    return [s.is_secret, s.values.staging.value];
+  };
+  assert.equal((await cli(['secrets', 'set', 'CLI_KIND', '--plain', ...at], { stdin: 'changeme' })).code, 0);
+  const same = await cli(['secrets', 'set', 'CLI_KIND', '--plain', ...at], { stdin: 'changeme-2' });
+  assert.doesNotMatch(same.out, /was a plain value/);
+  assert.deepEqual(await listed('CLI_KIND'), [false, 'changeme-2']);
+  const set = await cli(['secrets', 'set', 'CLI_KIND', ...at], { stdin: 'sk_live_cli_kind' });
+  assert.match(set.out, /CLI_KIND was a plain value.*It is a secret now, earlier versions too/);
+  assert.deepEqual(await listed('CLI_KIND'), [true, undefined]);
+  await cli(['secrets', 'set', 'CLI_KIND_2', '--plain', ...at], { stdin: 'changeme' });
+  const src = join(tmp, 'kinds.env');
+  writeFileSync(src, 'CLI_KIND_2=sk_live_cli_kind_2\n');
+  const done = await cli(['secrets', 'import', src, ...at, '--yes']);
+  assert.match(done.out, /CLI_KIND_2\s+changed, plain until now/);
+  assert.match(done.err, /CLI_KIND_2 was a plain value.*It will be a secret with this change/);
+  assert.deepEqual(await listed('CLI_KIND_2'), [true, undefined]);
+});
+
 test('once a secrets password is set, the CLI asks for it (or VIGIL_SECRETS_PASSWORD) before a value leaves', async () => {
   await v.write('SetSecretsPassword', { password: 'cli-secrets-password-1' });
   const locked = await cli(['secrets', 'get', 'CLI_TOKEN', '--env', 'staging', '--path', '/app'], {

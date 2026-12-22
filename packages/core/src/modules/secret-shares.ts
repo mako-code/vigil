@@ -21,19 +21,22 @@ import { read, write } from '../api.ts';
 import { audit } from '../secret-audit.ts';
 import { core } from '../core.ts';
 import { answerOwnPage, ownPageHeaders } from '../own-pages.ts';
-import { isAdmin, requireSecret } from '../permissions.ts';
+import { isAdmin, maySeeSecret, requireSecret } from '../permissions.ts';
 import {
   SECRET_VALUE_MAX,
   currentVersion,
   envOf,
+  findEnv,
   onSecretChangeApplied,
   onSecretValueEnded,
   openVersion,
+  secretById,
   secretOf,
   secretsPolicy,
   versionOf,
   type ValueEnded,
 } from '../secret-store.ts';
+import { secretNamesHidden } from '../key-scope.ts';
 import { neverReveals } from '../secrets-lock.ts';
 import { requireReveal } from './secrets-api.ts';
 import { audit as auditEvent, auditRequest, cutText } from '../audit.ts';
@@ -266,6 +269,18 @@ export function startShareCleanup() {
   }, 60_000).unref();
 }
 
+/**
+ * Whose links a caller reaches: their own, everyone's for an admin. Made from a saved secret, one names it: a key
+ * that is not told which secrets exist does not get it, whoever made it.
+ */
+function mayReachShare(s: ShareRow, user: User): boolean {
+  if (!isAdmin(user) && s.created_by !== user.id) return false;
+  if (!s.secret_id || !secretNamesHidden(user)) return true;
+  const env = findEnv(s.env_id);
+  const secret = secretById(s.secret_id);
+  return !!env && !!secret && maySeeSecret(user, env, secretKey(secret.path, secret.name), secret.is_secret);
+}
+
 export function registerSecretShares() {
   // a link ends with its maker's account, as the invitations they sent do. Until it is opened a
   // link is something the person still hands out; deactivating them takes back every one nobody opened yet.
@@ -401,7 +416,7 @@ export function registerSecretShares() {
       sweep();
       return core.db
         .all<ShareRow>('SELECT * FROM secret_shares ORDER BY created_at DESC')
-        .filter((s) => isAdmin(ctx.user) || s.created_by === ctx.user.id)
+        .filter((s) => mayReachShare(s, ctx.user))
         .map((s) => ({
           id: s.id,
           created_by: getUser(s.created_by)?.username ?? '(gone)',
@@ -425,7 +440,7 @@ export function registerSecretShares() {
     (p: { id?: string }, ctx) => {
       // (a link its secret's change already took back is no link to take back)
       const s = core.db.get<ShareRow>('SELECT * FROM secret_shares WHERE id = ? AND ended_at IS NULL', String(p.id ?? ''));
-      if (!s || (!isAdmin(ctx.user) && s.created_by !== ctx.user.id)) throw new HttpError(404, { code: 'err.secrets.noShare' });
+      if (!s || !mayReachShare(s, ctx.user)) throw new HttpError(404, { code: 'err.secrets.noShare' });
       core.db.run('DELETE FROM secret_shares WHERE id = ?', s.id);
       recordWrite('RevokeSecretShare', SYS, ctx.user, `Took back a share link${s.source ? ` (${s.source})` : ''} before it was opened`);
       return { ok: true };
