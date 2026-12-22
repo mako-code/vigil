@@ -54,9 +54,11 @@ export function parseTag(tag: string): TagVersion | null {
 export function compareGitTags(a: string, b: string): number {
   const by = (x: string, y: string) => x.localeCompare(y, 'en', { numeric: true });
   const read = (t: string) => {
-    const m = /^(.*?[^A-Za-z0-9.])??(v?\d.*)$/i.exec(t);
-    const v = m && parseTag(m[2]!);
-    return v ? { name: m[1] ?? '', v } : undefined;
+    // the first number that begins the tag or follows a separator, with its v
+    const m = /(?:^|[^A-Za-z0-9.])(?=v?\d)/i.exec(t);
+    const at = m ? m.index + m[0].length : 0;
+    const v = m && parseTag(t.slice(at));
+    return v ? { name: t.slice(0, at), v } : undefined;
   };
   const [x, y] = [read(a), read(b)];
   if (!x || !y || x.name !== y.name) return by(a, b);

@@ -9,6 +9,8 @@ import {
   DeployOnSchema,
   pollEvery,
   interpolate,
+  interpolateForCompose,
+  compareGitTags,
   redact,
   parseEnv,
   matchesPattern,
@@ -153,6 +155,30 @@ test('env, patterns, commands', () => {
     assert.equal(matchesPattern('web-12', p), true, p);
   assert.equal(matchesPattern('web-1', '\\a, web-*, b\\'), true);
   assert.equal(joinCommand('# setup\nnpm ci\n\nnpm run build'), 'npm ci && npm run build');
+});
+
+test('a long pattern, env line or git tag costs its length to read, not its square: whoever may send one does not hold Core', () => {
+  const quick = (what: string, run: () => unknown) => {
+    const t0 = performance.now();
+    run();
+    const ms = performance.now() - t0;
+    assert.ok(ms < 500, `${what} took ${Math.round(ms)} ms`);
+  };
+  // each part opens a regular expression that takes in the commas after it, and none, or only the last, is closed
+  quick('a pattern of parts never closed', () => matchesPattern('web-1', '\\[,'.repeat(4000)));
+  quick('a pattern of parts closed at its end', () => matchesPattern('web-1', `${'\\[,'.repeat(4000)}],a,b\\`));
+  quick('a pattern of open brackets', () => matchesPattern('web-1', `\\${'['.repeat(100_000)}],a,b\\`));
+  const vars = new Map([['S', { value: 'a #b', is_secret: true }]]);
+  quick('an env line of tabs', () => interpolateForCompose(`A=x${'\t'.repeat(200_000)}y`, vars, 'env'));
+  quick('a tag of numbers', () => compareGitTags(`0${'-0'.repeat(100_000)}\n`, 'v1'));
+  // what they are for still holds: blanks after a secret are not part of it, and an expression over the length that
+  // runs is refused as one, never read as the names between its commas
+  assert.equal(interpolateForCompose('A=${{ secrets.S }} \t', vars, 'env').text, "A='a #b'");
+  const long = `\\^[${'a,'.repeat(150)}]$, web-*\\`;
+  assert.match(patternProblem(long) ?? '', /at most 200 characters/);
+  assert.equal(matchesPattern('web-1', long), false);
+  assert.equal(matchesPattern('a', '\\^[a,b,c]$\\'), true);
+  assert.equal(matchesPattern('b', '\\[a]x, b, c\\'), true);
 });
 
 test('batch patterns run in linear time, and a regex means what RegExp says it means', () => {

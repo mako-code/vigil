@@ -3,8 +3,8 @@
  * line lists, command joining, and name matching for batch executions (wildcards and \\regex\\).
  */
 import type { Coded } from './i18n/core.ts';
-import { trimTrailing } from './trim.ts';
-import { linearRegex, type LinearRegex } from './linear-regex.ts';
+import { trimTrailing, trimTrailingAny } from './trim.ts';
+import { LINEAR_REGEX_MAX, linearRegex, type LinearRegex } from './linear-regex.ts';
 
 export interface Interpolated {
   text: string;
@@ -287,12 +287,36 @@ export function joinCommand(command: string, shellMode = false): string {
   return lines(command).join(' && ');
 }
 
-/** a comma that stands inside `{1,2}` or `[a,b]` of the regular expression written so far */
-const openAt = (re: string) => /(?<!\\)\{\d+$/.test(re) || /(?<!\\)\[(?:[^\]\\]|\\.)*$/.test(re.replace(/^\\+/, ''));
+/**
+ * Whether every comma between two bits of a pattern belongs to the regular expression the first one opens: it stands
+ * inside `{1,2}` or `[a,b]`. Reads no further than an expression may be long: past that it is refused as a whole.
+ */
+function commasBelong(bits: string[], from: number, to: number): boolean {
+  let read = 0;
+  let escaped = false;
+  let set = false;
+  let braces: 'none' | 'open' | 'digits' = 'none';
+  for (let i = from; i < to; i++) {
+    const bit = i === from ? bits[i]!.trim().replace(/^\\+/, '') : bits[i]!;
+    for (const c of bit.trimEnd()) {
+      if (set && !escaped) set = c !== ']';
+      else if (!escaped && c === '[') set = true;
+      if (!escaped && c === '{') braces = 'open';
+      else braces = !escaped && braces !== 'none' && c >= '0' && c <= '9' ? 'digits' : 'none';
+      escaped = !escaped && c === '\\';
+    }
+    if (!set && braces !== 'digits') return false;
+    braces = 'none';
+    read += bit.length + 1;
+    if (read > LINEAR_REGEX_MAX) return true;
+  }
+  return true;
+}
 /**
  * The parts of a pattern: commas and new lines part them, but not a comma inside a regular expression between
  * backslashes. A part that opens one takes in what follows its comma when that closes it; over several commas only while
  * each stands inside braces or brackets, as a whole name between two others (`\\a, web-*, b\\`) is a name of its own.
+ * The time grows with the pattern's length only.
  */
 function patternParts(pattern: string): string[] {
   return String(pattern ?? '')
@@ -300,21 +324,20 @@ function patternParts(pattern: string): string[] {
     .flatMap((line) => {
       const bits = line.split(',');
       const out: string[] = [];
+      let end = 0; // the next bit after this one that ends in a backslash
       for (let i = 0; i < bits.length; i++) {
-        let part = bits[i]!;
-        if (part.trim().startsWith('\\') && regexBody(part.trim()) === undefined) {
-          let joined = part;
-          let inside = true;
-          for (let j = i + 1; j < bits.length && (j === i + 1 || inside); j++) {
-            inside &&= openAt(joined.trim());
-            joined += `,${bits[j]}`;
-            if (regexBody(joined.trim()) === undefined || (j > i + 1 && !inside)) continue;
-            part = joined;
-            i = j;
-            break;
-          }
-        }
-        out.push(part.trim());
+        if (end <= i) for (end = i + 1; end < bits.length && !bits[end]!.trimEnd().endsWith('\\');) end++;
+        const bit = bits[i]!.trim();
+        const opens = end < bits.length && bit.startsWith('\\') && regexBody(bit) === undefined;
+        if (opens && (end === i + 1 || commasBelong(bits, i, end))) {
+          out.push(
+            bits
+              .slice(i, end + 1)
+              .join(',')
+              .trim(),
+          );
+          i = end;
+        } else out.push(bit);
       }
       return out;
     })
@@ -479,7 +502,7 @@ function quotedForItsSecret(line: string, vars: Map<string, { value: string; is_
   const masked = maskRefs(line);
   const at = ASSIGNMENT.exec(masked)?.[0].length;
   if (at === undefined) return line;
-  const value = line.slice(at).replace(/[ \t\r]+$/, '');
+  const value = trimTrailingAny(line.slice(at), ' \t\r');
   const used = interpolate(value, vars).used;
   const v = used.length === 1 ? vars.get(used[0]!) : undefined;
   if (!v?.is_secret || interpolate(value, vars).text !== v.value) return line;
