@@ -511,6 +511,32 @@ test('a service behind a profile is scanned before it starts, however it is name
   assert.equal(runs('ops-jobs-1'), '');
 });
 
+test(
+  'a roll back works with arguments that pull or build, and with a wrapper around some commands only',
+  { timeout: 300_000 },
+  async () => {
+    for (const [name, config, env] of [
+      ['pullarg', { up_args: ['--pull=always'] }, ''],
+      ['pullargs', { up_args: ['--pull', 'always', '--build'] }, ''],
+      [
+        'wrapped',
+        { command_wrapper: 'DB_PASSWORD=x [[COMPOSE_COMMAND]]', command_wrapper_for: ['up', 'ps', 'pull'] },
+        '    environment:\n      PW: ${DB_PASSWORD:?missing}\n',
+      ],
+    ] as const) {
+      const at = `${PUB}/exi/${name}:latest`;
+      const good = pushed(at);
+      const id = await app(name, { source: 'vigil', auto_update: true, compose: `services:\n${service('web', at, env)}`, ...config });
+      ok(await v.run('DeployApp', { app: id }));
+      pushed(at, 'exit 3');
+      const failed = await v.run('DeployApp', { app: id });
+      assert.equal(failed.success, false);
+      assert.equal(JSON.parse(failed.other_data).rolled_back.ok, true, v.logsOf(failed));
+      assert.equal(runs(`${name}-web-1`), `running ${good}`);
+    }
+  },
+);
+
 test('one service behind a profile is rolled back to the image it ran', { timeout: 180_000 }, async () => {
   const at = `${PUB}/exi/prof:latest`;
   const good = pushed(at);

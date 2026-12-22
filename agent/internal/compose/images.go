@@ -87,6 +87,10 @@ func configOf(ctx context.Context, s DeploySpec, run Spec, env map[string]string
 	} else {
 		// read, never shown: a secret's value in an image's name stays what it is, or no image has that name
 		run.Redact = nil
+		// files `up` can read are read here: a wrapper around `up` may hold a variable they require
+		if contains(run.WrapperInclude, "up") {
+			run.WrapperInclude = append([]string{"config"}, run.WrapperInclude...)
+		}
 		l = Run(run, append([]string{"config", "--format", "json"}, s.Services...), "Config", Ctx{Ctx: ctx}, env, nil)
 	}
 	if !l.Success {
@@ -187,6 +191,28 @@ func pinImages(ctx context.Context, s DeploySpec, files []string, env map[string
 		return "", false
 	}
 	return pinsFile, true
+}
+
+// upOnly takes out of `up`'s own arguments what brings an image in as it starts (--pull and its value, --build), and
+// says whether they asked for a pull or a build: an image that is given may have no name a registry knows, or a build
+// could be tagged with. The services without one are pulled and built before `up`.
+func upOnly(args []string) (rest []string, pull, build bool) {
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		value, joined := strings.CutPrefix(a, "--pull=")
+		switch {
+		case a == "--pull" && i+1 < len(args):
+			i++
+			pull = args[i] == "always"
+		case joined:
+			pull = value == "always"
+		case a == "--build" || a == "--build=true":
+			build = true
+		default:
+			rest = append(rest, a)
+		}
+	}
+	return rest, pull, build
 }
 
 // unpinned are the services of this deploy whose image is not given, and whether there are any.

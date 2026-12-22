@@ -258,7 +258,9 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 		// what is pulled and built: not the services whose image is given (it is here already)
 		made := s.Spec
 		if len(run.Files) > len(files) {
-			var some bool
+			var some, pull, build bool
+			s.ExtraArgs, pull, build = upOnly(s.ExtraArgs)
+			s.AutoPull, s.ForcePull, s.RunBuild = s.AutoPull || pull, s.ForcePull || pull, s.RunBuild || build
 			if made.Services, some = unpinned(s, run); !some {
 				s.AutoPull, s.RunBuild = false, false
 			}
