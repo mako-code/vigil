@@ -1125,13 +1125,13 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
     // whether a name is a secret is the secret's own: an entry that says it plain decides, else it is one
     const kind = new Map<string, boolean>();
     for (const v of declared.variables) kind.set(secretKey(v.path, v.name), (kind.get(secretKey(v.path, v.name)) ?? true) && v.is_secret);
-    const unsure = [...declared.skipped];
+    const unsure: (SkippedValue & { env?: true })[] = [...declared.skipped];
     for (const v0 of declared.variables) {
       let v: VarDecl = { ...v0, is_secret: kind.get(secretKey(v0.path, v0.name)) ?? v0.is_secret };
       // a value skipped is still declared: with deletes on, the stored ones it may mean are not taken for left out
-      const skipped = () => void unsure.push({ ...where(v), path: v.path, name: v.name });
+      const skipped = (env?: true) => void unsure.push({ ...where(v), path: v.path, name: v.name, ...(env ? { env } : {}) });
       if (v.env && !findEnv(v.env)) {
-        skipped();
+        skipped(true);
         plan.problems.push({ level: 'warning', ...where(v), code: 'err.sync.noSuchEnv', params: { name: planLabel(v), env: v.env } });
         continue;
       }
@@ -1204,8 +1204,8 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
     if (c.delete) {
       for (const v of all) {
         if (keys.has(varKey(v))) continue;
-        // (a value for one environment, server or swarm: what is skipped never means the base one)
-        const maybe = v.env || v.scope ? unsure.find((x) => x.name === v.name && x.path === v.path) : undefined;
+        // (a mistyped environment may mean the base one too: `env: base` says it; a server or swarm never does)
+        const maybe = unsure.find((x) => x.name === v.name && x.path === v.path && (x.env || v.env || v.scope));
         if (maybe) {
           const { file, line, col } = maybe;
           plan.problems.push({ level: 'warning', file, line, col, code: 'err.sync.valueKept', params: { name: planLabel(v) } });
