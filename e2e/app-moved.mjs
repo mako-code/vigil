@@ -3,7 +3,7 @@
 // German, light and dark, at 390, 1440 and 1920, with no console error; Keep it running there leaves it, Take it down
 // there takes its containers down and the card goes.
 //   node e2e/app-moved.mjs <core> [out dir]
-// Signs in as VIGIL_E2E_USER / VIGIL_E2E_PASS (default admin / vigil-admin-pw). It makes a server with no agent and an app
+// Signs in as VIGIL_E2E_USER / VIGIL_E2E_PASS (default admin / vigil-admin-pw). It makes a swarm with no server and an app
 // (amv-…) on the server `local`, and removes both.
 import assert from 'node:assert/strict';
 import { mkdirSync } from 'node:fs';
@@ -44,11 +44,12 @@ const ended = async (run) => {
   }
 };
 const compose = 'services:\n  web:\n    image: busybox:1.37\n    command: sleep 3600\n    network_mode: none\n    stop_grace_period: 0s\n';
-const edge = await call('CreateServer', { name: 'amv-edge', config: { address: 'ws://127.0.0.1:1', enabled: false } });
+// (a server that never connected may be the same machine: nothing is said of an old copy then)
+const edge = await call('CreateSwarm', { name: 'amv-edge', config: { server_ids: [] } });
 const app = await call('CreateApp', { name: 'amv-shop', config: { server_id: 'local', pull: false, verify_s: 2, compose } });
 try {
   assert.ok((await ended(await call('DeployApp', { app: app.id }))).success);
-  await call('UpdateApp', { app: app.id, config: { server_id: edge.id } });
+  await call('UpdateApp', { app: app.id, config: { server_id: '', swarm_id: edge.id } });
   const state = await first.storageState();
   for (const [lang, theme, width] of [
     ['en', 'light', 1440],
@@ -98,6 +99,6 @@ try {
 } finally {
   await call('SetUserLanguage', { language: 'en' });
   await call('DeleteApp', { app: app.id });
-  await call('DeleteServer', { server: edge.id });
+  await call('DeleteSwarm', { swarm: edge.id });
   await browser.close();
 }

@@ -228,6 +228,9 @@ export interface ServerInfo extends ResourceSaveInfo {
   connection?: 'inbound' | 'outbound' | 'local';
   last_seen?: number;
   public_key_seen?: string;
+  /** the ID of its Docker engine, and of the swarm it manages: two records with the same one are one machine (one swarm) */
+  engine_id?: string;
+  cluster_id?: string;
 }
 export type EmptyInfo = ResourceSaveInfo;
 /** What Core keeps of a sandbox's last deploy: the name and server it was made with, until it is made again. */

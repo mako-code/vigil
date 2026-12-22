@@ -91,7 +91,7 @@ import {
   type ApiContext,
   type ExecuteContext,
 } from '../api.ts';
-import { agent, isConnected } from '../agents.ts';
+import { agent, dockerOff, isConnected } from '../agents.ts';
 import { core } from '../core.ts';
 import { json, newId } from '../db.ts';
 import { containersOn, refreshContainers, onContainersChanged, onPoll } from '../monitor.ts';
@@ -241,35 +241,42 @@ function copyOf(s: App, info: AppInfo): AppLeftCopy {
  */
 function claimProject(s: App, project: string) {
   const now = getResource('App', s.id);
-  if (placeOf(now.config) === placeOf(s.config)) {
-    if (!now.info.deployed_project_name) updateInfo('App', s.id, { deployed_project_name: project });
-    return;
-  }
+  const same = sameEngine(now.config, s.config);
+  if (same !== false && !now.info.deployed_project_name) updateInfo('App', s.id, { deployed_project_name: project });
+  if (same) return;
   const rest = (now.info.left_on ?? []).filter((x) => placeOf(x) !== placeOf(s.config));
   updateInfo('App', s.id, { left_on: [...rest, copyOf(s, { deployed_project_name: project, deployed_dir: appBase(s) })] });
 }
-/** An app saved with another server or swarm: what it has on the last one stays there, and is no longer what it runs. */
+/**
+ * An app saved with another server or swarm: what it has on the last one stays there, and is no longer what it runs.
+ * Another record of the same machine is no move: it goes on with its project and its folder. Where nobody knows, it does
+ * too, and what may be left is kept in mind (leftCopies).
+ */
 function noteMove(s: App, prev: App) {
   if (placeOf(s.config) === placeOf(prev.config)) return;
   const info = getResource('App', s.id).info;
   const left = (info.left_on ?? []).filter((x) => placeOf(x) !== placeOf(s.config));
   const copy = placeOf(prev.config) ? copyOf(prev, info) : {};
-  if (copy.project || copy.dir) left.push(copy);
+  if ((copy.project || copy.dir) && sameEngine(s.config, prev.config) !== true) left.push(copy);
   swarmApps.delete(s.id);
   updateInfo('App', s.id, { ...infoAt({ ...prev, info }, s.config), left_on: left.length ? left : undefined });
 }
 /** The server work on a copy goes to: its own, or its swarm's manager now. */
 const copyServer = (copy: AppLeftCopy) => (copy.swarm_id ? (swarmManagerId(copy.swarm_id) ?? copy.server_id) : copy.server_id);
-/** The copies a moved app left that may still run: where, and how many containers (undefined: the server does not say). */
+/**
+ * The copies a moved app left that may still run: where, how many containers and how many of them run (undefined: the
+ * server does not say). Never one that may be what the app runs now: its project, on what may be the same machine.
+ */
 function leftCopies(s: App) {
   return (s.info.left_on ?? []).flatMap((copy) => {
     const place = copy.swarm_id ? findResource('Swarm', copy.swarm_id) : findResource('Server', copy.server_id ?? '');
     if (!copy.project || !place) return [];
+    if (copy.project === projectName(s) && sameEngine(s.config, copy) !== false) return [];
     const server = copyServer(copy);
     const mine = (c: ContainerListItem) =>
       copy.swarm_id ? c.labels?.['com.docker.stack.namespace'] === copy.project : c.project === copy.project;
-    const containers = server && isConnected(server) ? containersOn(server).filter(mine).length : undefined;
-    return [{ copy, place, containers }];
+    const there = server && isConnected(server) ? containersOn(server).filter(mine) : undefined;
+    return [{ copy, place, containers: there?.length, running: there?.filter((c) => c.state === 'running').length }];
   });
 }
 /** Take the containers (or the stack) of a copy down, by its project alone. */
@@ -289,11 +296,50 @@ function worksIn(o: App, folder: string): boolean {
 /** Where an app's containers are: the swarm its stack is on, or its server. */
 const placeOf = (c: { server_id?: string; swarm_id?: string }) =>
   c.swarm_id ? `swarm:${c.swarm_id}` : c.server_id ? `server:${c.server_id}` : '';
+/** The Docker engine (of a swarm: the cluster) a place is, as its servers last said. */
+function engineOf(c: { server_id?: string; swarm_id?: string }): string | undefined {
+  if (!c.swarm_id) return c.server_id ? findResource('Server', c.server_id)?.info.engine_id : undefined;
+  const servers = findResource('Swarm', c.swarm_id)?.config.server_ids ?? [];
+  return servers.map((id) => findResource('Server', id)?.info.cluster_id).find(Boolean);
+}
+/** Whether two places are one: another record of the same machine, or of the same swarm. Undefined: nobody knows. */
+function sameEngine(a: { server_id?: string; swarm_id?: string }, b: { server_id?: string; swarm_id?: string }): boolean | undefined {
+  if (placeOf(a) === placeOf(b)) return true;
+  // (a stack is not a project's containers, on one machine or not)
+  if (!placeOf(a) || !placeOf(b) || !!a.swarm_id !== !!b.swarm_id) return false;
+  const [x, y] = [engineOf(a), engineOf(b)];
+  return x && y ? x === y : undefined;
+}
+/** the connections whose engine was asked, and when one that did not answer was */
+const engineAsked = new WeakMap<object, number>();
+/** Keep which engine a server's Docker is, asked once a connection: a new record of the same machine is told by it. */
+async function noteEngine(server: Resource<'Server'>) {
+  if (!isConnected(server.id) || dockerOff(server.id)) return;
+  const peer = agent(server.id);
+  if (Date.now() - (engineAsked.get(peer) ?? 0) < 60_000) return;
+  engineAsked.set(peer, Date.now());
+  const l = await peer.call(
+    'command.run',
+    {
+      cwd: '',
+      command: "docker info --format '{{.ID}} {{with .Swarm}}{{with .Cluster}}{{.ID}}{{end}}{{end}}'",
+      shell_mode: true,
+      stage: 'Engine',
+    },
+    { timeout: 20_000 },
+  );
+  const [, engine_id, cluster_id] = /^([\w:-]+) ([\w-]*)\s*$/.exec(l.stdout) ?? [];
+  if (!l.success || !engine_id) return;
+  engineAsked.set(peer, Infinity);
+  const { info } = getResource('Server', server.id);
+  if (info.engine_id !== engine_id || (info.cluster_id ?? '') !== cluster_id)
+    updateInfo('Server', server.id, { engine_id, cluster_id: cluster_id || undefined });
+}
 /** What an app has on the place a config names: nothing on a new one, or the copy it left there. */
 function infoAt(s: App, config: App['config']): Pick<AppInfo, 'deployed_project_name' | 'deployed_dir'> {
-  if (placeOf(config) === placeOf(s.config))
+  const there = s.info.left_on?.find((x) => sameEngine(x, config));
+  if (!there && sameEngine(config, s.config) !== false)
     return { deployed_project_name: s.info.deployed_project_name, deployed_dir: s.info.deployed_dir };
-  const there = s.info.left_on?.find((x) => placeOf(x) === placeOf(config));
   return { deployed_project_name: there?.project, deployed_dir: there?.dir };
 }
 
@@ -727,8 +773,9 @@ defineResourceType('App', {
       missing_files: info.missing_files ?? [],
       last_deployed_at: info.last_deployed_at,
       changed: !!info.latest_commit && !!info.deployed_commit && info.latest_commit !== info.deployed_commit,
-      // where it may still run from before it was moved, and its containers there (none given: the server does not say)
-      left_on: leftCopies(s).map((x) => ({ type: x.place.type, id: x.place.id, containers: x.containers })),
+      // where it may still run from before it was moved, its containers there and how many run (none given: the server
+      // does not say)
+      left_on: leftCopies(s).map((x) => ({ type: x.place.type, id: x.place.id, containers: x.containers, running: x.running })),
       // the names it was deployed with whose value is another now (the amber "secrets changed since deploy")
       secrets_changed: changedSecrets(s),
       update_held: info.update_held,
@@ -736,7 +783,11 @@ defineResourceType('App', {
   },
   // newer tags found under rules or files saved over since are dropped (the next check finds its own)
   updated: async (s, prev) => {
-    noteMove(s, prev);
+    if (placeOf(s.config) !== placeOf(prev.config)) {
+      const servers = [s, prev].flatMap((x) => findResource('Server', appServerId(x) ?? '') ?? []);
+      await Promise.all(servers.map((x) => noteEngine(x).catch(() => {})));
+      noteMove(getResource('App', s.id), prev);
+    }
     if (tagRuleOf(s) !== tagRuleOf(prev) && (s.info.tag_updates ?? []).length) {
       const digest = s.info.digest_services ?? [];
       updateInfo('App', s.id, { tag_updates: [], services_with_update: digest, update_available: digest.length > 0 });
@@ -1666,15 +1717,22 @@ async function deploy(
   // a swarm app's services are read again at the next poll
   if (s.config.swarm_id) await refreshSwarmApp(getResource('App', s.id)).catch(() => {});
   // moved from another server: two of it run now
+  const many = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
   if (ok && !extra.rollback)
-    for (const x of leftCopies(getResource('App', s.id)))
-      if (x.containers !== 0)
-        ctx.update.push(
-          noteLog(
-            'Old copy',
-            `${s.name} still runs on ${x.place.name} too${x.containers ? ` (${x.containers} container${x.containers === 1 ? '' : 's'})` : ''}, from before it was moved. Take it down there on the app's Overview, or with DestroyApp and left_on: ${x.place.name}.`,
-          ),
-        );
+    for (const { place, containers: n, running } of leftCopies(getResource('App', s.id)).filter((x) => x.containers !== 0)) {
+      const what =
+        n === undefined
+          ? `may still run on ${place.name} too`
+          : running
+            ? `still runs on ${place.name} too (${many(n, 'container')})`
+            : `left ${many(n, 'stopped container')} on ${place.name}`;
+      ctx.update.push(
+        noteLog(
+          'Old copy',
+          `${s.name} ${what}, from before it was moved. Take it down there on the app's Overview, or with DestroyApp and left_on: ${place.name}.`,
+        ),
+      );
+    }
   if (!ok && verifyFailed(r.logs)) await afterFailedVerify(s, ctx, r.logs, !!extra.noAutoRollback, services, extra.undo);
   return { commit_hash: r.hash, ...(held_up ? { held: true } : {}) };
 }
@@ -3371,6 +3429,8 @@ export function registerApps() {
       bus.emit({ type: 'resource', target: { type: 'App', id: s.id }, state, info: undefined });
     }
   });
+  // which engine it is: not known from one that does not answer, and asked again
+  onPoll((server) => noteEngine(server).catch(() => {}));
   // swarm apps: their services and tasks from the manager the monitor just polled (tasks on other nodes, replicas)
   onPoll(async (server) => {
     for (const s of allResources('App').filter((x) => x.config.swarm_id && x.info.deployed_project_name)) {

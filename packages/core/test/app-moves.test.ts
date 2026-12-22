@@ -1,15 +1,15 @@
 /**
  * An app moved to another server: the copy it leaves is known, said in the run that deploys it on the new one, taken
  * down when asked (its files stay) and with the app when it is deleted; and nothing on the new server is taken for the
- * app's before it deploys there. A second agent on the same dind stands for the other server, so the project it gets
- * there has a name of its own.
+ * app's before it deploys there. A second agent on the same dind stands for the other server (its engine says it is
+ * another one), so the project it gets there has a name of its own. A third is what it is: this machine once more.
  *
  *   node --test packages/core/test/app-moves.test.ts
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DIND, ensureSwarmManager, SWARM_VERIFY_S } from './dind.ts';
@@ -18,7 +18,7 @@ import { agentBin, RUN, startCore, type Vigil } from './helpers.ts';
 const P = `amo-${RUN}-`;
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let v: Vigil;
-let edge: ChildProcess;
+const agents: ChildProcess[] = [];
 let root = '';
 const apps: string[] = [];
 const blueprints: string[] = [];
@@ -59,31 +59,46 @@ const refused = (p: Promise<unknown>, status: number) => assert.rejects(p, (e: a
 before(async () => {
   v = await startCore({ approveSignUps: true });
   root = mkdtempSync(join(tmpdir(), 'vigil-amo-'));
-  const core = await v.read('GetCoreInfo');
-  const key = await v.write('CreateOnboardingKey', { name: 'amo', tags: [] });
-  edge = spawn(agentBin(), [], {
-    env: {
-      ...process.env,
-      DOCKER_HOST: DIND,
-      VIGIL_ROOT_DIR: root,
-      VIGIL_PORT: '0',
-      VIGIL_CORE_ADDRESS: `ws://127.0.0.1:${v.port}`,
-      VIGIL_ONBOARDING_KEY: key.key,
-      VIGIL_CONNECT_AS: 'edge',
-      VIGIL_CORE_PUBLIC_KEYS: core.public_key,
-    },
-    stdio: 'ignore',
+  // another machine's engine has another ID
+  const real = execFileSync('sh', ['-c', 'command -v docker'], { encoding: 'utf8' }).trim();
+  mkdirSync(join(root, 'bin'));
+  writeFileSync(join(root, 'bin/docker'), `#!/bin/sh\nif [ "$1" = info ]; then echo 'ANOTHER:ENGINE '; else exec '${real}' "$@"; fi\n`, {
+    mode: 0o755,
   });
+  await connect('edge', root, { PATH: `${join(root, 'bin')}:${process.env.PATH}` });
+  await connect('again', join(root, 'again'));
+});
+/** a second agent for this Core, and until it is connected */
+async function connect(name: string, dir: string, env: Record<string, string> = {}) {
+  const core = await v.read('GetCoreInfo');
+  const key = await v.write('CreateOnboardingKey', { name, tags: [] });
+  mkdirSync(dir, { recursive: true });
+  agents.push(
+    spawn(agentBin(), [], {
+      env: {
+        ...process.env,
+        DOCKER_HOST: DIND,
+        VIGIL_ROOT_DIR: dir,
+        VIGIL_PORT: '0',
+        VIGIL_CORE_ADDRESS: `ws://127.0.0.1:${v.port}`,
+        VIGIL_ONBOARDING_KEY: key.key,
+        VIGIL_CONNECT_AS: name,
+        VIGIL_CORE_PUBLIC_KEYS: core.public_key,
+        ...env,
+      },
+      stdio: 'ignore',
+    }),
+  );
   for (let i = 0; i < 100; i++) {
-    if ((await v.read<any[]>('ListServers')).some((s) => s.name === 'edge' && s.state === 'Ok')) return;
+    if ((await v.read<any[]>('ListServers')).some((s) => s.name === name && s.state === 'Ok')) return;
     await sleep(300);
   }
-  throw new Error('the second agent did not connect');
-});
+  throw new Error(`the agent ${name} did not connect`);
+}
 after(async () => {
   for (const id of blueprints) await v?.write('DeleteBlueprint', { blueprint: id }).catch(() => {});
   for (const id of apps) await v?.write('DeleteApp', { app: id }).catch(() => {});
-  edge?.kill('SIGTERM');
+  for (const x of agents) x.kill('SIGTERM');
   await v?.stop();
   rmSync(root, { recursive: true, force: true });
 });
@@ -93,7 +108,11 @@ test('the old copy is said to run, is taken down when asked, and its files stay 
   ok(await v.run('DeployApp', { app: id }));
   const [here, there] = await Promise.all(['local', 'edge'].map(async (s) => (await v.read('GetServer', { server: s })).id));
   await move(id, 'a-two');
-  assert.deepEqual((await row(id)).info.left_on, [{ type: 'Server', id: here, containers: 1 }], 'known before the first deploy there');
+  assert.deepEqual(
+    (await row(id)).info.left_on,
+    [{ type: 'Server', id: here, containers: 1, running: 1 }],
+    'known before the first deploy there',
+  );
   assert.equal((await get(id)).state, 'Down');
   const u = await v.run('DeployApp', { app: id });
   ok(u);
@@ -225,4 +244,70 @@ test('from a server to a swarm on the same host: the old containers go, the fold
   await v.write('DeleteApp', { app: id });
   assert.doesNotMatch(stacks(), new RegExp(`${P}h`));
   assert.equal(up('h'), 0);
+});
+
+const names = (project: string) =>
+  execFileSync('docker', ['-H', DIND, 'ps', '-a', '--filter', `name=^${P}${project}`, '--format', '{{.Names}}'], { encoding: 'utf8' })
+    .trim()
+    .split('\n')
+    .sort();
+
+test(
+  'another record of the same machine is no move: a renamed app goes on as it is, its volume with it',
+  { timeout: 240_000 },
+  async () => {
+    const id = await app('same', {
+      project_name: '',
+      compose: `${compose}    volumes: [data:/d]\nvolumes: { data: {} }\n`,
+    });
+    ok(await v.run('DeployApp', { app: id }));
+    await v.write('RenameApp', { app: id, name: `${P}same-new-name` });
+    await v.write('UpdateApp', { app: id, config: { server_id: 'again' } });
+    assert.deepEqual((await row(id)).info.left_on, []);
+    assert.equal((await get(id)).state, 'Running');
+    const u = await v.run('DeployApp', { app: id });
+    ok(u);
+    assert.doesNotMatch(v.logsOf(u), /from before it was moved/);
+    assert.deepEqual(names('same'), [`${P}same-web-1`]);
+    await refused(v.execute('DestroyApp', { app: id, left_on: 'local' }), 409);
+    await v.write('DeleteApp', { app: id });
+    execFileSync('docker', ['-H', DIND, 'volume', 'rm', `${P}same_data`]);
+  },
+);
+
+test(
+  'where nobody can say whether it is the same machine, what the app runs is not offered for taking down',
+  { timeout: 240_000 },
+  async () => {
+    const id = await app('unknown', { project_name: '' });
+    ok(await v.run('DeployApp', { app: id }));
+    // a server that never connected has not said which engine it has
+    const nobody = await v.write('CreateServer', { name: `${P}nobody`, config: { address: 'ws://127.0.0.1:1', enabled: false } });
+    await v.write('UpdateApp', { app: id, config: { server_id: nobody.id } });
+    assert.deepEqual((await row(id)).info.left_on, []);
+    await refused(v.execute('DestroyApp', { app: id, left_on: 'local' }), 409);
+    assert.equal(up('unknown'), 1);
+    // on to one that is known to be another: the copy is found again
+    await v.write('UpdateApp', { app: id, config: { server_id: 'edge', project_name: `${P}unknown-two` } });
+    assert.deepEqual(
+      (await row(id)).info.left_on.map((x: any) => x.running),
+      [1],
+    );
+    await v.write('DeleteApp', { app: id });
+    assert.equal(up('unknown'), 0);
+    await v.write('DeleteServer', { server: nobody.id });
+  },
+);
+
+test('an app that was stopped before it was moved is not said to run there', { timeout: 240_000 }, async () => {
+  const id = await app('stopped');
+  ok(await v.run('DeployApp', { app: id }));
+  ok(await v.run('StopApp', { app: id }));
+  await move(id, 'stopped-two');
+  const [copy] = (await row(id)).info.left_on;
+  assert.deepEqual([copy.containers, copy.running], [1, 0]);
+  const u = await v.run('DeployApp', { app: id });
+  ok(u);
+  assert.match(v.logsOf(u), /left 1 stopped container on local, from before it was moved/);
+  assert.doesNotMatch(v.logsOf(u), /still runs/);
 });

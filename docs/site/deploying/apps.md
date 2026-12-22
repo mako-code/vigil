@@ -414,13 +414,17 @@ vigil app deploy api
 
 Change the **Server** (or **Swarm**) in the app's settings, save, and deploy: Vigil starts the app on the new one. It does not stop the old copy by itself, because only you know when the new one has taken over (its volumes and files are not copied).
 
-From the moment you save, the app's **Overview** says "web still runs on web-1" while its old containers are there, and the run that deploys it on the new server says so as well. Press **Take it down there** when you are ready:
+From the moment you save, the app's **Overview** says "web still runs on web-1" while its old containers are there, and the run that deploys it on the new server says so as well (or that it left stopped containers there, when you stopped the app first). Press **Take it down there** when you are ready:
 
 ```sh
 vigil run DestroyApp web left_on=web-1
 ```
 
 This needs **Operate** on the app, as **Destroy** does, and **Attach** on the old server (yours, or that of whoever last saved the app). The old containers and their network go. Volumes and the app's files stay on the old server; **Delete** removes the files there too, and takes down a copy that still runs. An app you move back before that finds its copy as it left it. A [blueprint](/automation/blueprints) that moves an app does the same.
+
+### A new record of the same machine
+
+When you add a server again (its agent was installed anew, or you go from Core's own agent to a separate one), point its apps at the new record before you delete the old one. That is no move: Vigil knows the machine by its Docker engine's ID, so each app goes on with its containers, its compose project and its volumes, also one you renamed. While Vigil has not heard from one of the two servers, it cannot know: the app keeps its project all the same, and no old copy is offered for taking down until it is clear that there is one.
 
 ## Removing an app
 
