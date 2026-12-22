@@ -143,7 +143,7 @@ export function Overview({ b, source, runs, onTab }: { b: Build; source: Source;
               title={t('build.versions')}
               facts={
                 list.length
-                  ? t('build.theLastTNewestFirst', { t: t('count.version', { n: list.length }) })
+                  ? t('build.theLastNVersions', { n: list.length })
                   : versions.loading
                     ? undefined
                     : t('build.noneYetEachBuildThat')

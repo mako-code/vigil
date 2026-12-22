@@ -45,5 +45,5 @@ export default {
   'schedules.weekdaysAt': "Werktags um {time}",
   'schedules.whatRuns': "Workflow",
   'schedules.when': "Zeitpunkt",
-} satisfies Partial<Record<keyof typeof en, string>>;
   'schedules.wordsInZone': "{words} ({zone})",
+} satisfies Partial<Record<keyof typeof en, string>>;

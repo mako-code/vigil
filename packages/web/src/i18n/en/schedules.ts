@@ -43,5 +43,5 @@ export default {
   'schedules.weekdaysAt': "Weekdays at {time}",
   'schedules.whatRuns': "What runs",
   'schedules.when': "When",
-};
   'schedules.wordsInZone': "{words} ({zone})",
+};

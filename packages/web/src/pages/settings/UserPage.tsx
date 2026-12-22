@@ -839,7 +839,7 @@ function Activity({ user }: { user: Person }) {
           title={t('settings.whatTheyRanAndChanged')}
           description={
             latest.length
-              ? t('settings.theLastT', { t: t('count.run', { n: latest.length }) })
+              ? t('settings.theLastNRuns', { n: latest.length })
               : runs.loading
                 ? t('settings.reading2')
                 : t('settings.nothingYetEveryRunAnd')
