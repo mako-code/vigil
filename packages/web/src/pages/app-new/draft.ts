@@ -28,6 +28,7 @@ import { managerOf } from '../../components/AppFields';
 import { kvId, type KVPair } from '../../components/KeyValueEditor';
 import { parseRepoAddress, useFlowRun, useName, type Need, type RepoHit } from '../../components/NewFlow';
 import { useAppEnvironment } from './Environment';
+import { followVariables } from './variables';
 import { t, fmt, locale } from '../../i18n';
 
 export type Source = 'git' | 'url' | 'host' | 'template' | 'ui';
@@ -366,9 +367,15 @@ export function useAppDraft() {
   // ---------------------------------------------------------------- the variables it asks for
   const vars = summary?.variables ?? [];
   const [env, setEnv] = useState<KVPair[]>([]);
-  // Keep edits and manually added rows (including invalid rows) when an edit to the compose file changes
-  // its list of variables. Only an untouched default can disappear with its variable.
-  const varsKey = vars.map((v) => v.name).join(',');
+  const given = source === 'template' ? envDefaults(templateEnv) : new Map<string, string>();
+  const fileVars = vars.map((v) => ({
+    name: v.name,
+    value: given.get(v.name) ?? v.default ?? '',
+    // A default supplied by a remote source was already shown in the clear.
+    secret: secretish(v.name) && !(remote && given.has(v.name)),
+  }));
+  // The rows follow the file when a variable or its default changes: untouched defaults only, never what was typed.
+  const varsKey = JSON.stringify(fileVars);
   const [envFor, setEnvFor] = useState<{ key: string; defaults: Set<KVPair> }>();
   const [edits, setEdits] = useState<Partial<Record<Source, KVPair[]>>>({});
   const advance = (n: number) => {
@@ -387,30 +394,9 @@ export function useAppDraft() {
     setStep(n);
   };
   if (envFor?.key !== varsKey) {
-    const given = source === 'template' ? envDefaults(templateEnv) : new Map<string, string>();
-    const defaults = new Set<KVPair>();
-    const names = new Set(vars.map((v) => v.name));
-    const kept = env.filter((p) => {
-      if (!envFor?.defaults.has(p)) return true;
-      if (!names.has(p.key.trim())) return false;
-      defaults.add(p);
-      return true;
-    });
-    const present = new Set(kept.map((p) => p.key.trim()));
-    for (const v of vars) {
-      if (present.has(v.name)) continue;
-      const row = {
-        id: kvId(),
-        key: v.name,
-        value: given.get(v.name) ?? v.default ?? '',
-        // A default supplied by a remote source was already shown in the clear.
-        secret: secretish(v.name) && !(remote && given.has(v.name)),
-      };
-      defaults.add(row);
-      kept.push(row);
-    }
-    setEnvFor({ key: varsKey, defaults });
-    setEnv(kept);
+    const next = followVariables(env, envFor?.defaults ?? new Set(), fileVars, kvId);
+    setEnvFor({ key: varsKey, defaults: next.defaults });
+    setEnv(next.env);
   }
   const environment = useAppEnvironment(finalName, env, setEnv, reached >= 3, target === 'swarm');
   const missing = vars.filter((v) => v.required && !env.find((p) => p.key.trim() === v.name)?.value);
