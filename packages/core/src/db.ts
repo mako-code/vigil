@@ -450,6 +450,17 @@ export function storeUnavailable(e: unknown): boolean {
   return code === 'ERR_SQLITE_ERROR' && typeof errcode === 'number' && PASSING.has(errcode & 0xff);
 }
 
+/** A write Core makes as it starts. While the store cannot be written it is tried again, and Core starts without it. */
+export function writeOnStart(what: string, write: () => void) {
+  try {
+    write();
+  } catch (e) {
+    if (!storeUnavailable(e)) throw e;
+    log.error(`${what}: the database cannot be written now; trying again`, e);
+    setTimeout(() => writeOnStart(what, write), 5000).unref();
+  }
+}
+
 export const newId = () => randomUUID().replace(/-/g, '').slice(0, 24);
 export const json = <T>(s: unknown, d: T): T => {
   if (typeof s !== 'string') return d;

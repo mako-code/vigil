@@ -47,7 +47,7 @@ import { checkParams } from '../params.ts';
 import { agent } from '../agents.ts';
 import { bus } from '../bus.ts';
 import { core } from '../core.ts';
-import { json, newId } from '../db.ts';
+import { json, newId, writeOnStart } from '../db.ts';
 import {
   allResources,
   attachStillHolds,
@@ -1202,15 +1202,6 @@ const lastRunState = (id: string): 'Ok' | 'Failed' | 'Cancelled' | 'Unknown' => 
   return !r ? 'Unknown' : r.success ? 'Ok' : r.cancelled ? 'Cancelled' : 'Failed';
 };
 
-/** The run keys made before this Core started. While the disk is full it is tried again: it never keeps Core from starting. */
-function sweepKeys(before: number) {
-  try {
-    core.db.run('DELETE FROM api_keys WHERE name LIKE ? AND created_at <= ?', `${KEY_PREFIX}%`, before);
-  } catch (e) {
-    log.error('The keys of workflow runs that were cut off could not be removed; trying again', e);
-    setTimeout(() => sweepKeys(before), 5000).unref();
-  }
-}
 function sweepScripts() {
   let names: string[];
   try {
@@ -1223,7 +1214,10 @@ function sweepScripts() {
 
 export function registerWorkflows() {
   // a Core that stopped mid-run left keys and script files behind: they die with it
-  sweepKeys(now());
+  const started = now();
+  writeOnStart('The keys of workflow runs that were cut off', () =>
+    core.db.run('DELETE FROM api_keys WHERE name LIKE ? AND created_at <= ?', `${KEY_PREFIX}%`, started),
+  );
   sweepScripts();
 
   // checked before anything is stored (nothing to undo)

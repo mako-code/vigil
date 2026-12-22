@@ -40,6 +40,8 @@ after(async () => {
       dind('compose', '-p', name, 'down', '-t', '0', '--remove-orphans');
     } catch {}
   try {
+    // the helper of the backup that was cut off reads on
+    for (const id of dind('ps', '-aq', '--filter', `volume=${P}-vol`).split('\n').filter(Boolean)) dind('rm', '-f', id);
     dind('volume', 'rm', '-f', `${P}-vol`);
   } catch {}
   rmSync(dataDir, { recursive: true, force: true });
@@ -64,6 +66,8 @@ const runsOf = async (operation: string, target: string) =>
 const alertsOf = async (type: string, id: string) =>
   (await v.read<any[]>('ListAlerts', { query: { type } })).filter((a) => a.target.id === id);
 const flow = async (name: string, config: object) => (await v.write('CreateWorkflow', { name: `${P}-${name}`, config })).id as string;
+/** a script that never ends by itself, and does once nobody reads what it prints (its Core was killed) */
+const GOES_ON = "for (;;) { log('on'); await new Promise((r) => setTimeout(r, 100)); }";
 const nap = (ms: number, name = 'nap') => ({ kind: 'call', name, call: 'Sleep', params: { duration_ms: ms } });
 
 test('a deploy and a workflow cut off close whole, alert once and start the workflows that react', { timeout: 180_000 }, async () => {
@@ -74,7 +78,7 @@ test('a deploy and a workflow cut off close whole, alert once and start the work
       {
         kind: 'parallel',
         name: 'both',
-        steps: [{ kind: 'script', name: 'script', source: "log('on'); await new Promise((r) => setTimeout(r, 600_000));" }, nap(1)],
+        steps: [{ kind: 'script', name: 'script', source: GOES_ON }, nap(1)],
       },
       nap(1, 'after'),
     ],
@@ -142,7 +146,7 @@ test('a deploy and a workflow cut off close whole, alert once and start the work
 
 test('a script’s file, its secrets filled in, does not outlive its Core', { timeout: 60_000 }, async () => {
   const workflow = await flow('file', {
-    steps: [{ kind: 'script', name: 'script', source: "log('on'); await new Promise((r) => setTimeout(r, 600_000));" }],
+    steps: [{ kind: 'script', name: 'script', source: GOES_ON }],
   });
   const files = () => readdirSync(join(dataDir, 'workflows')).filter((f) => f.endsWith('.mts'));
   for (const signal of ['SIGTERM', 'SIGKILL'] as const) {
@@ -176,7 +180,8 @@ test('many deploys cut off at once start their workflow one after another', { ti
 
 test('a volume backup cut off opens its alert', { timeout: 120_000 }, async () => {
   dind('volume', 'create', `${P}-vol`);
-  dind('run', '--rm', '-v', `${P}-vol:/v`, 'busybox:1.37', 'sh', '-c', 'head -c 700000000 /dev/urandom > /v/a');
+  // takes no room, and a while to read
+  dind('run', '--rm', '-v', `${P}-vol:/v`, 'busybox:1.37', 'sh', '-c', 'truncate -s 20G /v/a');
   const server = (await v.read<any[]>('ListServers'))[0].id;
   const { id } = await v.execute('BackupVolume', { server, volume: `${P}-vol` });
   // a run's record is written every 750 ms
@@ -209,7 +214,7 @@ test(
     ).id;
     apps.push(`${P}-queue`);
     const script = await flow('script', {
-      steps: [{ kind: 'script', name: 'script', source: "log('on'); await new Promise((r) => setTimeout(r, 600_000));" }],
+      steps: [{ kind: 'script', name: 'script', source: GOES_ON }],
     });
     const first = (await v.execute('DeployApp', { app })).id;
     await verifying(first);
@@ -245,3 +250,15 @@ test(
     await until('the workflow’s alert', async () => (await alertsOf('WorkflowFailed', script))[0]);
   },
 );
+
+test('a Core started once starts again on a full disk', { timeout: 60_000 }, async () => {
+  const once = await startCore({ keep: true, env: fullDiskEnv(FULL) });
+  try {
+    once.proc.kill('SIGKILL');
+    writeFileSync(FULL, '');
+    await assert.rejects(startCore({ keep: true, dataDir: once.dataDir, env: fullDiskEnv(FULL) }), /Sign-in failed/);
+  } finally {
+    rmSync(FULL, { force: true });
+    rmSync(once.dataDir, { recursive: true, force: true });
+  }
+});
