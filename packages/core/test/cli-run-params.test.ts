@@ -134,3 +134,55 @@ test('what is typed arrives as typed: commits and versions as text, a remote com
     stand.close();
   }
 });
+
+const cliOf = (args: string[], extra: NodeJS.ProcessEnv = {}, input = '') =>
+  new Promise<{ code: number; text: string }>((done) => {
+    const p = execFile(process.execPath, [cli, ...args], { env: { ...env, ...extra }, timeout: 30_000 }, (e, out, err) =>
+      done({ code: e ? Number(e.code ?? 1) : 0, text: out + err }),
+    );
+    p.stdin!.end(input);
+  });
+
+test('vigil run refuses a write or a read before it calls anything, and names the command for it', async () => {
+  const w = await run('CreateTag', 'name=by-run', 'color=Red');
+  assert.equal(w.code, 1);
+  assert.match(w.text, /CreateTag is a write, not an execution: vigil write CreateTag … Nothing was run\./);
+  assert.ok(!(await v.read<any[]>('ListTags')).some((t) => t.name === 'by-run'));
+  assert.match((await run('ListTags')).text, /ListTags is a read, not an execution: vigil read ListTags/);
+  assert.match((await run('NoSuchCall')).text, /Unknown execution NoSuchCall/);
+});
+
+test('vigil workflow run refuses a word that is no input; vigil app finds a template by its name', async () => {
+  await v.write('CreateWorkflow', { name: 'cli-in', config: { steps: [], inputs: [{ name: 'apps', default: '*' }] } });
+  for (const args of [
+    ['cli-in', 'apps', 'web-1'],
+    ['--pattern', 'cli-*', 'apps'],
+  ]) {
+    const r = await cliOf(['workflow', 'run', ...args]);
+    assert.equal(r.code, 1);
+    assert.match(r.text, /"apps" is no input: write it as name=value\. Nothing was run\./);
+  }
+  assert.equal((await v.read<unknown[]>('ListActivity', { operation: 'RunWorkflow' })).length, 0);
+  assert.equal((await cliOf(['workflow', 'run', 'cli-in', 'apps=web-1'])).code, 0);
+  const { id } = await v.write('CreateApp', { name: 'cli-template', config: {} });
+  await v.write('UpdateResourceDetails', { target: { type: 'App', id }, template: true });
+  assert.doesNotMatch((await cliOf(['app', 'stop', 'cli-template'])).text, /No app named/);
+  assert.match((await cliOf(['app', 'stop', 'cli-nothing'])).text, /No app named cli-nothing/);
+});
+
+test('with nobody to answer, what asks says what is missing and exits 1; a file that is not there is a sentence', async () => {
+  const cases: [string[], RegExp, string?][] = [
+    [['login', v.url], /No username given/],
+    [['login', v.url], /No password given/, 'admin\n'],
+    [['login', v.url], /No password given/, 'admin'],
+    [['import', 'portainer', '--from', 'http://127.0.0.1:1', '--dry-run'], /No key given/],
+    [['decrypt-backup', 'x.vgb', '--key-file', '/nonexistent/key'], /The key file cannot be read: ENOENT/],
+    [['secrets', 'import', '/nonexistent/env', '--env', 'base'], /The file cannot be read: ENOENT/],
+  ];
+  for (const [args, says, input] of cases) {
+    const r = await cliOf(args, {}, input);
+    assert.equal(r.code, 1, `${args.join(' ')}: ${r.text}`);
+    assert.match(r.text, says);
+    assert.doesNotMatch(r.text, /unsettled|\n +at /);
+  }
+});

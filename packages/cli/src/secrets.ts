@@ -8,7 +8,7 @@
 import { encryptShare } from '@vigil/shared/share-link';
 import { spawn } from 'node:child_process';
 import { closeSync, fchmodSync, openSync, readFileSync, writeSync } from 'node:fs';
-import { createInterface } from 'node:readline/promises';
+import { askLine } from './ask.ts';
 import { redactionForms, secretForms } from '@vigil/shared';
 
 export interface SecretsCli {
@@ -190,7 +190,12 @@ export async function secretsCommand(rest: string[], cli: SecretsCli): Promise<v
     }
     case 'import': {
       const file = name ?? die(USAGE);
-      const text = file === '-' ? await readStdin() : readFileSync(file, 'utf8');
+      let text: string;
+      try {
+        text = file === '-' ? await readStdin() : readFileSync(file, 'utf8');
+      } catch (e) {
+        return die(`The file cannot be read: ${(e as Error).message}`);
+      }
       const format =
         typeof flags.format === 'string' ? flags.format : /\.json$/i.test(file) ? 'json' : /\.ya?ml$/i.test(file) ? 'yaml' : 'dotenv';
       const params = { env, path, text, format, ...(flags.plain ? { is_secret: false } : {}), source: 'cli' };
@@ -209,16 +214,10 @@ export async function secretsCommand(rest: string[], cli: SecretsCli): Promise<v
       if (!todo.length) return void console.log('Nothing to change.');
       if (!flags.yes) {
         if (!process.stdin.isTTY || file === '-') die('An import asks first: run it in a terminal, or pass --yes.');
-        const rl = createInterface({ input: process.stdin, output: process.stderr });
-        const a = (
-          await rl.question(
-            `Set ${todo.length} value${todo.length === 1 ? '' : 's'} in ${env}${path === '/' ? '' : ` under ${path}`}? [y/N] `,
-          )
-        )
-          .trim()
-          .toLowerCase();
-        rl.close();
-        if (a !== 'y' && a !== 'yes') die('Nothing was set.');
+        const a = await askLine(
+          `Set ${todo.length} value${todo.length === 1 ? '' : 's'} in ${env}${path === '/' ? '' : ` under ${path}`}? [y/N] `,
+        );
+        if (!/^y(es)?$/i.test(a)) die('Nothing was set.');
       }
       const r = await must<{ status: string; change_id: string | null; change?: { approval_id?: string | null } }>('ImportSecrets', params);
       console.log(

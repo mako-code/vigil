@@ -137,7 +137,7 @@ import { fileURLToPath } from 'node:url';
 import { appendFileSync, mkdirSync, readFileSync, writeFileSync, existsSync, chmodSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
-import { createInterface } from 'node:readline/promises';
+import { askLine } from './ask.ts';
 import WebSocket from 'ws';
 import { randomBytes } from 'node:crypto';
 import { decodeApiResponse } from '@vigil/client';
@@ -355,25 +355,30 @@ function readHidden(prompt: string, out: NodeJS.WriteStream = process.stderr): P
   out.write(prompt);
   return new Promise<string>((res) => {
     let s = '';
-    if (process.stdin.isTTY) process.stdin.setRawMode(true);
+    const done = () => {
+      process.stdin.off('data', on);
+      process.stdin.off('end', done);
+      if (process.stdin.isTTY) process.stdin.setRawMode(false);
+      process.stdin.pause();
+      // a pipe left open by whoever started the CLI (a script, a test) must not keep it running once it is done:
+      // nothing reads stdin now, so it no longer holds the process (the next prompt takes it again)
+      (process.stdin as unknown as { unref?: () => void }).unref?.();
+      out.write('\n');
+      res(s);
+    };
     const on = (d: Buffer) => {
       for (const ch of d.toString('utf8')) {
-        if (ch === '\r' || ch === '\n') {
-          process.stdin.off('data', on);
-          if (process.stdin.isTTY) process.stdin.setRawMode(false);
-          process.stdin.pause();
-          // a pipe left open by whoever started the CLI (a script, a test) must not keep it running once it is done:
-          // nothing reads stdin now, so it no longer holds the process (the next prompt takes it again)
-          (process.stdin as unknown as { unref?: () => void }).unref?.();
-          out.write('\n');
-          res(s);
-          return;
-        } else if (ch === '\u0003') process.exit(130);
+        if (ch === '\r' || ch === '\n') return done();
+        else if (ch === '\u0003') process.exit(130);
         else if (ch === '\u007f') s = s.slice(0, -1);
         else s += ch;
       }
     };
+    // nobody is there to type (a CI step, a closed stdin): what came so far is the answer
+    if (process.stdin.readableEnded) return done();
+    if (process.stdin.isTTY) process.stdin.setRawMode(true);
     (process.stdin as unknown as { ref?: () => void }).ref?.();
+    process.stdin.on('end', done);
     process.stdin.on('data', on);
     process.stdin.resume();
   });
@@ -398,6 +403,7 @@ async function unlockSecrets(o: { required: boolean }): Promise<boolean> {
       return false;
     }
     password = await readHidden('Secrets password: ');
+    if (!password) die('No secrets password given (VIGIL_SECRETS_PASSWORD, or typed when asked).');
   }
   const r = await api<{ expires_at: number }>('UnlockSecrets', { password });
   process.stderr.write(c.dim(`Secrets unlocked for this key until ${new Date(r.expires_at).toLocaleTimeString()}.\n`));
@@ -767,7 +773,8 @@ function report(r: RunResult) {
 
 /** An app, by name or id, as the app commands name it. */
 async function findTarget(name: string): Promise<Target> {
-  const apps = await api<any[]>('ListApps', {});
+  // a template is an app too: left out of lists, never of what is asked for by name
+  const apps = await api<any[]>('ListApps', { query: { templates: 'Include' } });
   const s = apps.find((x) => x.name === name || x.id === name);
   if (s) return { type: 'App', id: s.id, name: s.name, image: s.info?.source === 'image' };
   die(`No app named ${name}`);
@@ -1200,6 +1207,12 @@ const whereWords = (w: any) => {
     : [n ? `${n} resource${n === 1 ? '' : 's'}` : '', t ? `${t} tag${t === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and ');
 };
 
+/** The API as this profile's Core describes it (/openapi.json); undefined when it cannot be asked now. */
+const apiDoc = (): Promise<any> =>
+  fetch(`${profile().url}/openapi.json`, { signal: AbortSignal.timeout(10_000) })
+    .then((r) => (r.ok ? r.json() : undefined))
+    .catch(() => undefined);
+
 /**
  * The params a call takes, as this profile's Core describes them (/openapi.json). Undefined when it does not say: one that
  * cannot be asked now, a call it does not know, or one that takes any name. The call itself then says what is wrong.
@@ -1213,9 +1226,7 @@ async function paramsOf(name: string): Promise<string[] | undefined> {
     oneOf?: unknown;
     allOf?: unknown;
   };
-  const doc: any = await fetch(`${profile().url}/openapi.json`, { signal: AbortSignal.timeout(10_000) })
-    .then((r) => (r.ok ? r.json() : undefined))
-    .catch(() => undefined);
+  const doc = await apiDoc();
   let shape: Shape | undefined = doc?.paths?.[`/api/v1/${name}`]?.post?.requestBody?.content?.['application/json']?.schema;
   while (shape?.$ref)
     shape = shape.$ref
@@ -1306,11 +1317,12 @@ async function main() {
         console.log(`Signed in as ${c.bold(me.user.username)} with an API key. Profile "${name}" saved to ${CONFIG}.`);
         return;
       }
-      const rl = createInterface({ input: process.stdin, output: process.stdout });
-      const username = await rl.question('Username: ');
-      // closed first: left open it reads the password's keys too, and shows them
-      rl.close();
-      const password = await readHidden('Password: ', process.stdout);
+      const username = await askLine('Username: ', process.stdout);
+      const password = username ? await readHidden('Password: ', process.stdout) : '';
+      if (!username || !password)
+        die(
+          `No ${username ? 'password' : 'username'} given. Where nobody can type (a script, a CI step), sign in with --key and --secret, or --oidc.`,
+        );
       const r = await reach('/auth/login', {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -1393,6 +1405,12 @@ async function main() {
       const target = rest[1] && !rest[1].includes('=') ? rest[1] : undefined;
       const stray = rest.slice(target ? 2 : 1).find((x) => !x.includes('='));
       if (stray !== undefined) die(`"${stray}" is no parameter: write it as name=value. Nothing was run.`);
+      if (!Object.hasOwn(EXECUTIONS, name)) {
+        // a read or a write would be done, and then waited for as the run it is not
+        const kind = (await apiDoc())?.paths?.[`/api/v1/${name}`]?.post?.tags?.[0];
+        if (kind === 'read' || kind === 'write') die(`${name} is a ${kind}, not an execution: vigil ${kind} ${name} … Nothing was run.`);
+        if (kind !== 'execute') die(`Unknown execution ${name}. See /api in Vigil for the list. Nothing was run.`);
+      }
       // Core passes over a param it does not know, so a slip of the hand would run the rest without it
       const takes = Object.keys(p).length ? await paramsOf(name) : undefined;
       const slip = takes && Object.keys(p).find((k) => !takes.includes(k));
@@ -1447,7 +1465,10 @@ async function main() {
       if (sub === 'run') {
         const pattern = typeof flags.pattern === 'string' && flags.pattern ? flags.pattern : undefined;
         const name = pattern ? undefined : (rest[1] ?? die('Usage: vigil workflow run <name> [input=value…] (or --pattern <names>)'));
-        const inputs = params(rest.slice(pattern ? 1 : 2));
+        const given = rest.slice(pattern ? 1 : 2);
+        const stray = given.find((x) => !x.includes('='));
+        if (stray !== undefined) die(`"${stray}" is no input: write it as name=value. Nothing was run.`);
+        const inputs = params(given);
         const u = await api('RunWorkflow', {
           ...(pattern ? { pattern } : { workflow: name }),
           ...(Object.keys(inputs).length ? { inputs } : {}),
@@ -1636,15 +1657,7 @@ async function main() {
         die,
         readHidden,
         // no terminal to answer (stdin closed): no
-        ask: (q) =>
-          new Promise<boolean>((res) => {
-            const rl = createInterface({ input: process.stdin, output: process.stderr });
-            rl.on('close', () => res(false));
-            void rl.question(q).then((a) => {
-              res(/^y(es)?$/i.test(a.trim()));
-              rl.close();
-            });
-          }),
+        ask: async (q) => /^y(es)?$/i.test(await askLine(q)),
         flags,
         json: asJson(),
         dim: c.dim,
@@ -1691,10 +1704,7 @@ async function main() {
         process.stderr.write(
           `Core makes a new vault key and seals every secret again with it. The key ${k.key_id} is kept in keys/old/ for backups made before now.\n`,
         );
-        const rl = createInterface({ input: process.stdin, output: process.stderr });
-        const a = (await rl.question('Rotate the vault key? Type "rotate": ')).trim();
-        rl.close();
-        if (a !== 'rotate') die('Not rotated.');
+        if ((await askLine('Rotate the vault key? Type "rotate": ')) !== 'rotate') die('Not rotated.');
       }
       const r = await api<{ key_id: string; old_key_id: string; resealed: number; unopened: number; run_id: string }>('RotateVaultKey', {});
       if (asJson()) return console.log(JSON.stringify(r, null, 2));
@@ -1769,7 +1779,14 @@ async function main() {
               'Name the backup key file: --key-file vigil-backup-key-….txt (Settings, Backups gives it once; Core keeps it in keys/backup.key and keys/old/)',
             );
       const { DecryptStream, parseBackupKey, withKeys } = await import('@vigil/shared/node/backup-crypt');
-      const key = parseBackupKey(readFileSync(keyFile, 'utf8')) ?? die(`${keyFile} is not a Vigil backup key`);
+      const keyText = (() => {
+        try {
+          return readFileSync(keyFile, 'utf8');
+        } catch (e) {
+          return die(`The key file cannot be read: ${(e as Error).message}`);
+        }
+      })();
+      const key = parseBackupKey(keyText) ?? die(`${keyFile} is not a Vigil backup key`);
       const out = typeof flags.o === 'string' && flags.o ? flags.o : '';
       if (!out && process.stdout.isTTY) die('Say where to write it (-o vigil.db, or -o data.tar.gz), or send it to a pipe');
       const { createReadStream, createWriteStream, renameSync, rmSync } = await import('node:fs');
