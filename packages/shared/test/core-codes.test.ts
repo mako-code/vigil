@@ -30,7 +30,7 @@ const CODES: [string, string, string[], Record<string, unknown>][] = [
     { type: 'App', name: 'web' },
   ],
   ['err.api.alreadyConflict', 'conflict', ['deploying', 'pulling', 'building', 'running', 'applying', 'testing', 'scanning'], {}],
-  ['err.apps.nameRunsOnASwarmWhere', 'done', ['start', 'stop', 'pause', 'unpause', 'pull'], { name: 'web' }],
+  ['err.apps.nameRunsOnASwarmWhere', 'done', ['start', 'stop', 'pause', 'unpause'], { name: 'web' }],
   ['alert.startedByAV', 'via', ['webhook', 'schedule', 'auto-update'], {}],
   ['alert.whatNameSUpdateToImages', 'kind', ['deploy'], { what: 'App', name: 'web', images: 'nginx:1.27' }],
   ['err.secrets.youNeedLevel', 'level', ['View', 'Operate', 'Manage'], { key: 'DB_PASS', env: 'Production' }],

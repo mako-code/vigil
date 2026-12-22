@@ -148,7 +148,7 @@ test('a tag or a whole image in a variable with a default is set in the environm
   assert.equal(plan('${IMG:-ghcr.io/acme/web:1}', '', '2').environment, 'IMG=ghcr.io/acme/web:2\n');
   assert.equal(plan('${IMG:-ghcr.io/acme/web:1}', '', 'evil.example/x:2').problems.length, 1);
   assert.equal(plan('ghcr.io/acme/${NAME}:${TAG:-1}', '', '2').problems.length, 1, 'only the tag may be a variable');
-  assert.deepEqual(composeImageAt('services:\n  web:\n    image: a/b:${T:-1}\n', 'web'), { kind: 'variable', name: 'T' });
+  assert.deepEqual(composeImageAt('services:\n  web:\n    image: a/b:${T:-1}\n', 'web'), { kind: 'variable', name: 'T', repo: 'a/b' });
 });
 
 test('previousRelease: the same files under a tag that moved are another release; an entry from before images were kept is not', () => {
