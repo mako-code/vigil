@@ -254,6 +254,11 @@ func (a *Agent) containersAction(ctx context.Context, p namesParams) ([]proc.Log
 			ok = x.State == "exited" || x.State == "created"
 		case "unpause":
 			ok = x.State == "paused"
+		case "stop":
+			// one that restarts again and again is between two starts, and a paused one is still there
+			ok = x.State == "running" || x.State == "restarting" || x.State == "paused"
+		case "restart":
+			ok = x.State == "running" || x.State == "restarting"
 		default:
 			ok = x.State == "running"
 		}
