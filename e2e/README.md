@@ -195,7 +195,7 @@ connects to them): `node e2e/perf-seed.mjs stop` stops them afterwards, each by 
 | `route-fixture.mjs`, `route-traffic.mjs`, `route-menus.mjs`, `route-clip.mjs` | the route sweep's parts: its temporary Core and seed, the requests each view made, the page's menus opened and closed, and text a page cuts off with nothing to say so |
 | `browser-core.mjs` | a fresh Core per browser engine, for the checks that change instance-wide settings |
 | `preview-docker.mjs` | the Docker host a fixture uses against an existing Core (`VIGIL_TEST_DOCKER_HOST`, else `DOCKER_HOST`) |
-| `activity-status.mjs`, `alert-destinations.mjs`, `alert-history.mjs`, `api-reference.mjs`, `audit-refresh.mjs`, `failed-reads.mjs`, `form-access.mjs`, `header-tabs.mjs`, `search.mjs`, `secret-environments.mjs`, `selection.mjs`, `server-load.mjs`, `settings-grants.mjs`, `shortcuts.mjs`, `sidebar-width.mjs`, `table-refresh.mjs`, `template-choice.mjs`, `view-loading.mjs` | the parts of `release-check.mjs`, one area each |
+| `activity-status.mjs`, `alert-destinations.mjs`, `alert-history.mjs`, `api-reference.mjs`, `audit-refresh.mjs`, `edit-forms.mjs`, `failed-reads.mjs`, `form-access.mjs`, `header-tabs.mjs`, `search.mjs`, `secret-environments.mjs`, `selection.mjs`, `server-load.mjs`, `settings-grants.mjs`, `shortcuts.mjs`, `sidebar-width.mjs`, `table-refresh.mjs`, `template-choice.mjs`, `view-loading.mjs`, `view-only.mjs` | the parts of `release-check.mjs`, one area each |
 | `reach-standin.mjs` | a local stand-in for Diagnostics' reach probe |
 | `suite-env.sh`, `vite-static.config.mjs` | a fresh Core and a Vite without hot reload for one suite (`suite-env.sh` needs zsh) |
 
