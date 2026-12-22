@@ -7,12 +7,14 @@
  * (ScimCard). Beside the form: Test (a username, no password: what Vigil would see) and the latest changes. The sign-in
  * page itself does not change: the same username and password form.
  */
-import { useId, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Button } from '@/etro/ui/button';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/etro/ui/select';
 import { AlertCircleIcon, AlertIcon, CheckCircleIcon, PlusIcon, SitemapIcon, TrashIcon, XCircleIcon } from '@/etro/ui/icons';
 import { ApiError, read, write } from '../../lib/api';
-import { unlockSecrets } from '../../lib/secrets';
+import { secretsHidden, unlockSecrets } from '../../lib/secrets';
+import { useValue } from '../../lib/signal';
+import { useTurn } from '../../lib/turn';
 import { useRead } from '../../lib/reads';
 import { Facts, Section } from '../../components/page';
 import { Notice } from '../../components/Notice';
@@ -107,6 +109,13 @@ function Directory() {
   // the bind password: dots; the eye shows what is typed, or (an admin who may see secrets) the saved one
   const [revealed, setRevealed] = useState('');
   const [shown, setShown] = useState(false);
+  // what was revealed goes with the session, and with this session's right to see it
+  const hidden = useValue(secretsHidden);
+  const turn = useTurn(hidden);
+  useEffect(() => {
+    setShown(false);
+    setRevealed('');
+  }, [hidden]);
   const s = saved.value;
   const save = async (c: Partial<Settings>) => {
     try {
@@ -146,9 +155,10 @@ function Directory() {
           return;
         }
         if (!d.draft.bind_password) {
+          const mine = turn();
           if (!(await unlockSecrets(() => eye))) return;
           const r = await act(() => write('RevealLdapBindPassword', {}));
-          if (!r) return;
+          if (!r || !mine()) return;
           setRevealed(r.bind_password);
         }
         setShown(true);

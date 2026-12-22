@@ -37,6 +37,7 @@ import { read, write, ApiError } from '../../lib/api';
 import { faultOf, useRead, type Read, type ReadFault } from '../../lib/reads';
 import { useList } from '../../lib/store';
 import { useTrackDraft } from '../../lib/drafts';
+import { useTurn } from '../../lib/turn';
 import { Facts, Section } from '../../components/page';
 import { FormRow, TextField } from '../../components/ConfigForm';
 import { Notice } from '../../components/Notice';
@@ -439,14 +440,18 @@ function ConnectStep({
   const lacks = (k: keyof typeof missing) => tried && missing[k];
   const edit = (k: keyof Reach) => (v: string) => {
     setReach((r) => ({ ...r, [k]: v }));
+    setReading(false);
     // a new address or server asks its own questions; a refusal goes with what it refused
     if (k === 'address' || k === 'server' || asked?.kind === 'refused') setAsked(null);
   };
 
+  // an answer for what was typed before, or for a tool no longer chosen, opens nothing here (its session ends on Core)
+  const turn = useTurn(reach);
   const connect = async (o: { fingerprint?: string; plain?: boolean } = {}) => {
     if (reading) return;
     setTried(true);
     if (Object.values(missing).some(Boolean)) return;
+    const mine = turn();
     setReading(true);
     try {
       const p: Preview = await write(
@@ -462,16 +467,18 @@ function ConnectStep({
               ...(o.plain ? { plain_http: true } : {}),
             },
       );
+      if (!mine()) return void write('EndImport', { session: p.session }).catch(() => undefined);
       setAsked(null);
       onConnected(p);
     } catch (e) {
+      if (!mine()) return;
       if (e instanceof ApiError && e.code === 'err.import.certificate' && e.params)
         setAsked({ kind: 'cert', fingerprint: String(e.params.fingerprint), subject: String(e.params.subject ?? '') });
       else if (e instanceof ApiError && e.code === 'err.import.plainHttp')
         setAsked({ kind: 'plain', address: String(e.params?.address ?? reach.address.trim()) });
       else setAsked({ kind: 'refused', message: e instanceof ApiError ? e.message : String(e) });
     } finally {
-      setReading(false);
+      if (mine()) setReading(false);
     }
   };
   const submit = (e: FormEvent) => {

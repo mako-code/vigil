@@ -27,6 +27,7 @@ import { BracesIcon, CheckIcon, DownloadIcon, LockIcon, PencilIcon, PlusIcon, Re
 import { cn } from '@/etro/lib/utils';
 import { secretsHidden, unlockSecrets } from '../../lib/secrets';
 import { useValue } from '../../lib/signal';
+import { useTurn } from '../../lib/turn';
 import {
   BASE,
   createEnvironment,
@@ -93,9 +94,22 @@ function Field({
 }
 
 /** an environment to pick, by its name (a protected one says so) */
-function EnvSelect({ id, envs, value, onChange }: { id: string; envs: SecretEnv[]; value: string; onChange: (slug: string) => void }) {
+function EnvSelect({
+  id,
+  envs,
+  value,
+  disabled,
+  onChange,
+}: {
+  id: string;
+  envs: SecretEnv[];
+  value: string;
+  disabled?: boolean;
+  onChange: (slug: string) => void;
+}) {
   return (
     <Select<string>
+      disabled={disabled}
       items={envs.map((e) => ({ value: e.slug, label: e.name }))}
       value={value}
       onValueChange={(v) => v !== null && onChange(v)}
@@ -443,26 +457,33 @@ export function Import({
   const [preview, setPreview] = useState<Preview | null>(null);
   /** the lines of the text Core could not read, by number: shown from the text here (Core sends no line back) */
   const [unread, setUnread] = useState<number[]>([]);
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<false | 'look' | 'apply'>(false);
   useOpened(open, () => {
     setFolder(at);
     setText('');
     setPreview(null);
+    setBusy(false);
     setSecret(true);
     setEnv(writable.find((e) => e.slug === BASE)?.slug ?? writable[0]?.slug ?? BASE);
   });
-  // a change of what would be imported asks again
+  // a change of what would be imported asks again, also while its preview is on the way: what is imported is what was
+  // previewed (and it cannot change while it is imported)
+  const turn = useTurn(open, env, folder, text, secret);
+  const applying = busy === 'apply';
   const change =
     <T,>(set: (v: T) => void) =>
     (v: T) => {
       set(v);
       setPreview(null);
+      setBusy(false);
     };
   const path = normFolder(folder);
   const look = async () => {
     if (!path || !text.trim() || busy) return;
-    setBusy(true);
+    const mine = turn();
+    setBusy('look');
     const r = await act(() => importSecrets({ env, path, text, is_secret: secret, dry_run: true }));
+    if (!mine()) return;
     setBusy(false);
     if (!r) return;
     setUnread((r as { unread?: number[] }).unread ?? []);
@@ -476,7 +497,7 @@ export function Import({
   };
   const apply = async () => {
     if (!path || busy || !(counts.new + counts.changed)) return;
-    setBusy(true);
+    setBusy('apply');
     const r = await act(() => importSecrets({ env, path, text, is_secret: secret }));
     setBusy(false);
     if (!r) return;
@@ -488,7 +509,7 @@ export function Import({
   // a pasted file is gone with the dialog: asked first, as New secret does
   const { leave, Asking } = useLeave(!!text.trim(), onClose);
   return (
-    <Dialog open={open} onOpenChange={(o) => !o && !busy && void leave()}>
+    <Dialog open={open} onOpenChange={(o) => !o && !applying && void leave()}>
       <DialogContent className="max-w-2xl" data-import-dialog="">
         <Asking />
         <DialogHeader>
@@ -497,16 +518,17 @@ export function Import({
         <div className="grid min-w-0 gap-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('secrets.environment')} id={`${ids}-env`}>
-              <EnvSelect id={`${ids}-env`} envs={writable} value={env} onChange={change(setEnv)} />
+              <EnvSelect id={`${ids}-env`} envs={writable} value={env} disabled={applying} onChange={change(setEnv)} />
             </Field>
             <Field label={t('secrets.folder')} id={`${ids}-folder`} rule={path ? undefined : t('secrets.folderRule')}>
-              <TextField id={`${ids}-folder`} value={folder} onInput={change(setFolder)} mono invalid={!path} />
+              <TextField id={`${ids}-folder`} value={folder} onInput={change(setFolder)} disabled={applying} mono invalid={!path} />
             </Field>
           </div>
           <Field label={t('secrets.dotenvText')} id={`${ids}-text`}>
             <Textarea
               id={`${ids}-text`}
               value={text}
+              disabled={applying}
               onValueChange={(v) => change(setText)(String(v))}
               minRows={6}
               maxRows={14}
@@ -517,7 +539,7 @@ export function Import({
             />
           </Field>
           <div className="flex items-start gap-3">
-            <Switch id={`${ids}-secret`} checked={secret} onCheckedChange={change(setSecret)} className="mt-0.5" />
+            <Switch id={`${ids}-secret`} checked={secret} disabled={applying} onCheckedChange={change(setSecret)} className="mt-0.5" />
             <div className="grid gap-0.5">
               <Label htmlFor={`${ids}-secret`}>{t('secrets.importAsSecrets')}</Label>
               <span className="text-meta text-muted-foreground">{t('secrets.importSecretLine')}</span>
@@ -562,18 +584,18 @@ export function Import({
           ) : null}
         </div>
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose} disabled={applying}>
             {t('secrets.cancel')}
           </Button>
           {preview ? (
             <Why why={counts.new + counts.changed ? undefined : t('secrets.importN', { n: 0 })}>
-              <Button working={busy} onClick={() => void apply()} data-import-apply="">
+              <Button working={applying} onClick={() => void apply()} data-import-apply="">
                 {t('secrets.importN', { n: counts.new + counts.changed })}
               </Button>
             </Why>
           ) : (
             <Why why={!path ? t('secrets.folderRule') : !text.trim() ? t('secrets.pasteEnvFirst') : undefined}>
-              <Button working={busy} onClick={() => void look()} data-import-preview="">
+              <Button working={!!busy} onClick={() => void look()} data-import-preview="">
                 {t('secrets.preview')}
               </Button>
             </Why>
@@ -620,12 +642,24 @@ export function Export({ open, items, envs, onClose }: { open: boolean; items: S
   const hidden = useValue(secretsHidden);
   useEffect(() => {
     setText(null);
+    setBusy(false);
   }, [open, hidden]);
+  // values read for one environment or format are never shown, named or downloaded as another's
+  const turn = useTurn(open, hidden, env, format);
+  const choose =
+    <T,>(set: (v: T) => void) =>
+    (v: T) => {
+      set(v);
+      setText(null);
+      setBusy(false);
+    };
   const make = async () => {
     if (busy) return;
     const e = env;
+    const mine = turn();
     // a secret's value is read as the eye reads it: after the secrets password, one at a time, each recorded
     if (items.some((s) => s.is_secret && s.values[e]) && !(await unlockSecrets(() => exportBtn.current ?? undefined))) return;
+    if (!mine()) return;
     setBusy(true);
     const out: [string, string][] = [];
     const left: string[] = [];
@@ -644,6 +678,7 @@ export function Export({ open, items, envs, onClose }: { open: boolean; items: S
         continue;
       }
       const value = await act(() => revealSecret({ id: s.id, env: e }));
+      if (!mine()) return;
       if (typeof value === 'string') out.push([s.name, value]);
       else left.push(s.name);
     }
@@ -669,25 +704,14 @@ export function Export({ open, items, envs, onClose }: { open: boolean; items: S
         <div className="grid min-w-0 gap-4">
           <div className="grid gap-3 sm:grid-cols-2">
             <Field label={t('secrets.environment')} id={`${ids}-env`}>
-              <EnvSelect
-                id={`${ids}-env`}
-                envs={envs}
-                value={env}
-                onChange={(v) => {
-                  setEnv(v);
-                  setText(null);
-                }}
-              />
+              <EnvSelect id={`${ids}-env`} envs={envs} value={env} onChange={choose(setEnv)} />
             </Field>
             <div className="grid gap-1.5">
               <Label id={`${ids}-format`}>{t('secrets.format')}</Label>
               <SegmentedControl
                 aria-labelledby={`${ids}-format`}
                 value={format}
-                onValueChange={(v) => {
-                  setFormat(v as Format);
-                  setText(null);
-                }}
+                onValueChange={(v) => choose(setFormat)(v as Format)}
                 className="w-fit"
               >
                 {FORMATS.map((f) => (
