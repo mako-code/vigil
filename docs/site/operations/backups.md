@@ -181,7 +181,7 @@ Agents that dial in (outbound) reconnect by themselves if the new Core has the s
 
 A backup holds your secrets sealed, never the vault key that opens them. Restored on a Core that has another vault key, they do not open. **Restore** says so in its run before you restart, with the names, so you can still take it back or fetch the key:
 
-- **You have the old `keys/vault.key`** (or the value of `VIGIL_VAULT_KEY`): put it into `<data dir>/keys/old/` under any name ending in `.key`, for example `keys/old/before.key`, and restart Core. Everything opens again. This works before the restore and at any time after it, and what you entered in between stays.
+- **You have the old `keys/vault.key`** (or the value of `VIGIL_VAULT_KEY`): put it into `<data dir>/keys/old/` under any name ending in `.key` that does not start with `backup-` (those are backup keys), for example `keys/old/before.key`, and restart Core. Everything opens again. This works before the restore and at any time after it, and what you entered in between stays.
 - **You do not**: enter the values again. Core makes new keys of its own when it starts, so every secret takes a new value at once. **Settings › Diagnostics** lists what still does not open (secrets by name and environment, notification channels, git and registry accounts, and so on) until you have entered it, and Core's log names it at every start. A deploy that needs one of these secrets stops and names it. The old values stay in the database, sealed, in case the key turns up.
 
 Two things people hold do not work on the new Core either, as they were made with the old `keys/` folder:

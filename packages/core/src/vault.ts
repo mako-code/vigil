@@ -30,7 +30,7 @@ interface Keys {
   fromEnv: boolean;
   /** keys before (keys/old/<id>.key, keys/vault.key.old), by id */
   old: Map<string, Buffer>;
-  /** key files that hold no key (cut short, or something else): what they once held is not known to be gone */
+  /** key files that hold no key (cut short, or something else) or cannot be read: what they once held is not known to be gone */
   unread: string[];
 }
 let cached: Keys | null = null;
@@ -71,7 +71,15 @@ function loadOld(dir: string, fromEnv: boolean): Pick<Keys, 'old' | 'unread'> {
   if (isThere(oldDir(dir)))
     for (const f of readdirSync(oldDir(dir)).sort()) if (f.endsWith('.key') && !f.startsWith('backup-')) add(join(oldDir(dir), f));
   if (isThere(oldCopy(dir))) add(oldCopy(dir));
-  if (fromEnv && isThere(join(keysDir(dir), 'vault.key'))) add(join(keysDir(dir), 'vault.key'));
+  const own = join(keysDir(dir), 'vault.key');
+  if (fromEnv && isThere(own))
+    try {
+      add(own);
+    } catch (e) {
+      // it is not the key in use, so Core starts without it
+      unread.push(own);
+      log.warn(`${own} cannot be read: left out (${(e as Error).message})`);
+    }
   return { old, unread };
 }
 

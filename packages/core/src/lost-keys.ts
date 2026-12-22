@@ -124,7 +124,7 @@ export function unopenedLines(u: Unopened): string[] {
     );
   if (out.length)
     out.push(
-      "If you still have the old vault key, put it into keys/old/ in Core's data directory (any name ending in .key) and restart Core: everything opens again.",
+      "If you still have the old vault key, put it into keys/old/ in Core's data directory (any name ending in .key that does not start with backup-) and restart Core: everything opens again.",
     );
   return out;
 }
@@ -137,7 +137,7 @@ export function replaceLostKeys(): number {
   const { unread } = vaultKeyInfo();
   if (unread.length) {
     log.warn(
-      `${unread.join(', ')} ${unread.length === 1 ? 'holds' : 'hold'} no vault key, so Core replaces no key that does not open. Put a good copy there, or remove the file.`,
+      `${unread.join(', ')} ${unread.length === 1 ? 'holds' : 'hold'} no vault key Core can read, so Core replaces no key that does not open. Put a good copy there, or remove the file.`,
     );
     return 0;
   }
