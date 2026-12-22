@@ -78,7 +78,7 @@ vigil read ListActivity '{"q": "web", "types": ["App"], "outcome": "failed", "li
 vigil read GetRun '{"id": "6740c2…"}'
 ```
 
-An execution returns its run immediately. Follow it with `GetRun` or live over the `/ws` socket, as `vigil run` does. The socket sends a `run` event when a run starts, moves on to another step or ends: the run and its `steps`, each with how much it has printed (`out`, `err`). What a step prints comes once, in `update_log` events; read `GetRun` for a run's whole log. `ListActivity` combines `q` with `target`, `types`, `operation`, `operator` and `outcome` (`failed`, `running`) before applying `limit`. Pass the last result’s `start_ts` as `before` and its `id` as `before_id` to continue even when several runs started in the same millisecond.
+An execution returns its run immediately. Follow it with `GetRun` or live over the `/ws` socket, as `vigil run` does. The socket sends a `run` event when a run starts, moves on to another step or ends, with the run and its `logs` so far, and what a step prints in `update_log` events as it prints it. To follow runs that print a lot, send `{ "t": "runs", "output": false }` once the socket is open: a `run` event then has `steps` instead, each with how much it has printed (`out`, `err`) and none of its text ([the API reference](/reference/api/#the-live-socket) has both). `ListActivity` combines `q` with `target`, `types`, `operation`, `operator` and `outcome` (`failed`, `running`) before applying `limit`. Pass the last result’s `start_ts` as `before` and its `id` as `before_id` to continue even when several runs started in the same millisecond.
 
 ## How long they are kept
 
