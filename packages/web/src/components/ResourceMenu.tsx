@@ -549,15 +549,22 @@ function MetaDialog({ a, open }: { a: Ask | null; open: boolean }) {
   const [tags, setTags] = useState<string[]>([]);
   const [template, setTemplate] = useState(false);
   const work = useWork();
+  // as they were when the dialog opened: what is saved is what changed here, never the rest as it was then
+  const was = useRef({ desc: '', tags: [] as string[], template: false });
   // what Core has now: the page's record (read again on every change), else the list item
   const wasOpen = useRef(false);
   useEffect(() => {
     if (open && !wasOpen.current && a) {
       void refreshTags().catch(() => {});
       const live = store.lists()[a.type].find((x) => x.id === a.r.id);
-      setDesc(a.r.description ?? live?.description ?? '');
-      setTags([...(a.r.tags ?? live?.tags ?? [])]);
-      setTemplate(!!(a.r.template ?? live?.template));
+      was.current = {
+        desc: a.r.description ?? live?.description ?? '',
+        tags: [...(a.r.tags ?? live?.tags ?? [])],
+        template: !!(a.r.template ?? live?.template),
+      };
+      setDesc(was.current.desc);
+      setTags(was.current.tags);
+      setTemplate(was.current.template);
     }
     wasOpen.current = open;
   }, [open, a]);
@@ -565,7 +572,14 @@ function MetaDialog({ a, open }: { a: Ask | null; open: boolean }) {
     const x = a;
     if (!x || work.working) return;
     const r = await work.run(async () => {
-      await write('UpdateResourceDetails', { target: { type: x.type, id: x.r.id }, description: desc, tags, template });
+      const from = was.current;
+      const changes = {
+        ...(desc !== from.desc ? { description: desc } : {}),
+        ...(tags.join('\n') !== from.tags.join('\n') ? { tags, was_tags: from.tags } : {}),
+        ...(template !== from.template ? { template } : {}),
+      };
+      if (!Object.keys(changes).length) return;
+      await write('UpdateResourceDetails', { target: { type: x.type, id: x.r.id }, ...changes });
       await store.refreshType(x.type);
     });
     if (!r.ok) toast.error(t('parts.couldNotSaveName', { name: x.r.name }), { description: words(r.error) });

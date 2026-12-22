@@ -24,6 +24,7 @@ import type {
 } from '@vigil/shared';
 import { PERMISSION_LEVELS, RESOURCE_TYPES, SECRETS_TYPE, SPECIFIC_PERMISSIONS } from '@vigil/shared';
 import type { DirectGrant, UserResult } from '../openapi-results.ts';
+import { mergeNames } from '../merge-list.ts';
 import { read, write } from '../api.ts';
 import { ciUserId } from '../ci-trust.ts';
 import { bus } from '../bus.ts';
@@ -768,10 +769,11 @@ export function registerUsersAdmin() {
     );
     return saveGroup({ ...g, users: g.users.filter((x) => x !== u.id) });
   });
-  write('SetUsersInUserGroup', (p: { user_group: string; users: string[] }, ctx) => {
+  write('SetUsersInUserGroup', (p: { user_group: string; users: string[]; was_users?: string[] }, ctx) => {
     requireAdmin(ctx.user);
     const g = findGroup(p.user_group);
-    const users = [...new Set((p.users ?? []).map((x) => findUser(x).id))];
+    const named = [...new Set((p.users ?? []).map((x) => findUser(x).id))];
+    const users = p.was_users ? mergeNames(g.users, p.was_users, named) : named;
     recordWrite(
       'SetUsersInUserGroup',
       SYS,

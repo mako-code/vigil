@@ -64,6 +64,7 @@ import { json } from '../db.ts';
 import { allResources, findResource, getResource, runnerFor } from '../resources.ts';
 import { mayHoldCoreTokens } from '../secrets.ts';
 import { recordWrite } from '../updates.ts';
+import { mergeList } from '../merge-list.ts';
 import { getUser, HttpError, SYSTEM_USER, userFromApiKey, userFromSession } from '../users.ts';
 import { open as openSealed, seal } from '../vault.ts';
 import { raiseAlert, resolveAlert } from './alerts.ts';
@@ -571,6 +572,16 @@ function cleanRule(r: Partial<VolumeBackupRule>): VolumeBackupRule {
   return rule;
 }
 
+/** The rules once what somebody changed in their copy (`was` to `next`) is made to them; refused when a rule they changed is not as they saw it. */
+function mergeRules(now: VolumeBackupRule[], was: Partial<VolumeBackupRule>[], next: VolumeBackupRule[]) {
+  // only a rule's own fields: a copy as it was read also says when each runs next
+  const text = (r: VolumeBackupRule) =>
+    JSON.stringify([r.enabled, r.volumes, r.schedule_format, r.schedule, r.keep_last, r.keep_days, r.destination, r.stop_containers]);
+  const merged = mergeList(now, was as VolumeBackupRule[], next, { key: (r) => r.id, same: (a, b) => text(a) === text(b) });
+  if ('clash' in merged) throw new HttpError(409, { code: 'err.volumes.aRuleChangedMeanwhile', params: { volumes: merged.clash.volumes } });
+  return merged.list;
+}
+
 /** Alerts about volumes that went without Vigil doing it (`docker volume rm` on the host) close within ten minutes. */
 export function startVolumeAlertCleanup() {
   setInterval(() => {
@@ -598,7 +609,15 @@ export function registerVolumes() {
 
   write(
     'UpdateVolumeBackupSettings',
-    (p: { server: string; rules?: Partial<VolumeBackupRule>[]; s3?: (Partial<VolumeBackupS3> & { keep_keys?: boolean }) | null }, ctx) => {
+    (
+      p: {
+        server: string;
+        rules?: Partial<VolumeBackupRule>[];
+        was_rules?: Partial<VolumeBackupRule>[];
+        s3?: (Partial<VolumeBackupS3> & { keep_keys?: boolean }) | null;
+      },
+      ctx,
+    ) => {
       const s = server(p, ctx.user, 'Manage');
       const st = stored(s.id);
       const said: string[] = [];
@@ -641,8 +660,9 @@ export function registerVolumes() {
         said.push(`S3 bucket ${next.bucket}${next.endpoint ? ` at ${new URL(next.endpoint).host}` : ''}${newKeys ? ', new keys' : ''}`);
       }
       if (p.rules) {
-        if (p.rules.length > 50) throw new HttpError(400, { code: 'err.volumes.aServerHas50BackupRules' });
-        st.rules = p.rules.map(cleanRule);
+        const next = p.rules.map(cleanRule);
+        st.rules = p.was_rules ? mergeRules(st.rules, p.was_rules, next) : next;
+        if (st.rules.length > 50) throw new HttpError(400, { code: 'err.volumes.aServerHas50BackupRules' });
         st.saved_by = ctx.user.id;
         said.push(
           `${st.rules.length} ${st.rules.length === 1 ? 'rule' : 'rules'}: ${st.rules.map((r) => `${r.volumes} ${r.schedule}`).join('; ') || 'none'}`,

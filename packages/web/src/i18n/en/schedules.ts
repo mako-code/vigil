@@ -1,5 +1,6 @@
 /** schedules: English, the source (scripts/i18n/extract.mjs adds keys; edit the words freely, keep the keys). */
 export default {
+  'schedules.changedMeanwhile': "The schedules of this workflow changed meanwhile. The list now shows them as they are.",
   'schedules.everyDayAt': "Every day at {time}",
   'schedules.everyDaysAt': "Every {days} at {time}",
   'schedules.everyHour': "Every hour",

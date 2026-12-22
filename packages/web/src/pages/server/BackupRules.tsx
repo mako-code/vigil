@@ -17,6 +17,10 @@ import { CalendarClockIcon, CloudIcon, PencilIcon, PlusIcon, TrashIcon } from '@
 import { cn } from '@/etro/lib/utils';
 import { read, write, errorText } from '../../lib/api';
 import { useRead } from '../../lib/reads';
+import { readSchedule } from '../../lib/schedule-read';
+import { withZone } from '../../lib/schedule-words';
+import { useValue } from '../../lib/signal';
+import { store } from '../../lib/store';
 import { dateTime } from '../../lib/format';
 import { FormSection } from '../../components/ConfigForm';
 import { FaultNotice } from '../../components/FaultNotice';
@@ -49,22 +53,29 @@ const hostOf = (u: string) => {
 };
 
 export function VolumeBackupRules({ server, canWrite }: { server: { id: string; name: string }; canWrite: boolean }) {
-  const settings = useRead(() => read('GetVolumeBackupSettings', { server: server.id }), [server.id]);
+  // saved here or by somebody else: read again
+  const saved = useValue(store.updates).find((u) => u.operation === 'UpdateVolumeBackupSettings' && u.target.id === server.id)?.start_ts;
+  const settings = useRead(() => read('GetVolumeBackupSettings', { server: server.id }), [server.id], { refreshTick: saved });
   const volumes = useRead(() => read('ListVolumes', { server: server.id }), [server.id], { fallback: [] });
   const names = (volumes.value ?? []).map((v) => v.name);
   const s = settings.value;
-  const [editing, setEditing] = useState<{ rule: Rule; index: number } | null>(null);
+  const [editing, setEditing] = useState<{ rule: Rule } | null>(null);
   const [s3Open, setS3Open] = useState(false);
   const { ask, Asking } = useAsk();
 
-  const saveRules = async (rules: Rule[]) => {
-    const r = await write('UpdateVolumeBackupSettings', {
-      server: server.id,
-      rules: rules.map(({ next_run: _n, schedule_error: _e, ...x }) => x),
-    });
-    settings.mutate({ ...r, dir: s?.dir });
+  /** saves what `change` makes of the rules shown: Core keeps what somebody else changed since they were read, or refuses */
+  const saveRules = async (change: (rules: Rule[]) => Rule[]) => {
+    const was: Rule[] = s?.rules ?? [];
+    const own = ({ next_run: _n, schedule_error: _e, ...x }: Rule) => x;
+    try {
+      const r = await write('UpdateVolumeBackupSettings', { server: server.id, rules: change(was).map(own), was_rules: was.map(own) });
+      settings.mutate({ ...r, dir: s?.dir });
+    } catch (e) {
+      settings.refetch();
+      throw e;
+    }
   };
-  const remove = async (i: number) => {
+  const remove = async (rule: Rule) => {
     const ok = await ask({
       title: t('volume.removeThisRule'),
       body: t('volume.itStopsBackingUpThe'),
@@ -72,7 +83,7 @@ export function VolumeBackupRules({ server, canWrite }: { server: { id: string; 
       danger: true,
     });
     if (!ok) return;
-    await saveRules((s?.rules ?? []).filter((_, j) => j !== i)).catch((e) =>
+    await saveRules((rules) => rules.filter((x) => x.id !== rule.id)).catch((e) =>
       toast.error(t('volume.theRuleWasNotRemoved'), { description: errorText(e) }),
     );
   };
@@ -84,7 +95,7 @@ export function VolumeBackupRules({ server, canWrite }: { server: { id: string; 
       description={t('volume.rulesThatBackThisServer')}
       actions={
         canWrite ? (
-          <Button variant="outline" size="sm" onClick={() => setEditing({ rule: blank(), index: -1 })}>
+          <Button variant="outline" size="sm" onClick={() => setEditing({ rule: blank() })}>
             <PlusIcon aria-hidden="true" />
             {t('volume.addRule')}
           </Button>
@@ -102,10 +113,10 @@ export function VolumeBackupRules({ server, canWrite }: { server: { id: string; 
       ) : (
         <>
           {s.rules.length ? (
-            s.rules.map((r, i) => {
+            s.rules.map((r) => {
               const covers = ruleVolumes(r, names);
               return (
-                <div key={r.id ?? i} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
+                <div key={r.id} className="flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2 px-5 py-3">
                   <span
                     className={cn(
                       'grid size-8 shrink-0 place-items-center rounded-lg',
@@ -126,7 +137,7 @@ export function VolumeBackupRules({ server, canWrite }: { server: { id: string; 
                     <span className="text-meta text-muted-foreground">
                       {r.schedule_error
                         ? t('volume.vigilCannotReadTheSchedule', { schedule_error: r.schedule_error })
-                        : `${r.schedule}${r.next_run ? t('volume.nextFmt', { fmt: dateTime(r.next_run) }) : ''}`}{' '}
+                        : `${withZone(r.schedule, readSchedule(r.schedule_format, r.schedule), zoneOf(), r.next_run ?? Date.now())}${r.next_run ? t('volume.nextFmt', { fmt: dateTime(r.next_run) }) : ''}`}{' '}
                       · {keepWords(r)} · {whereWords(r.destination)}
                       {r.stop_containers ? ` ${t('volume.stopsContainers')}` : ''} ·{' '}
                       {covers.length ? t('volume.takesJoin', { join: covers.join(', ') }) : t('volume.takesNoVolumeNow')}
@@ -134,7 +145,7 @@ export function VolumeBackupRules({ server, canWrite }: { server: { id: string; 
                   </span>
                   {canWrite ? (
                     <span className="flex shrink-0 items-center gap-1">
-                      <Button variant="ghost" size="sm" onClick={() => setEditing({ rule: { ...r }, index: i })}>
+                      <Button variant="ghost" size="sm" onClick={() => setEditing({ rule: { ...r } })}>
                         <PencilIcon aria-hidden="true" />
                         {t('volume.edit')}
                       </Button>
@@ -143,7 +154,7 @@ export function VolumeBackupRules({ server, canWrite }: { server: { id: string; 
                         size="icon-sm"
                         aria-label={t('volume.removeTheRuleForVolumes', { volumes: r.volumes })}
                         title={t('volume.removeTheRuleForVolumes', { volumes: r.volumes })}
-                        onClick={() => void remove(i)}
+                        onClick={() => void remove(r)}
                       >
                         <TrashIcon aria-hidden="true" />
                       </Button>
@@ -186,12 +197,10 @@ export function VolumeBackupRules({ server, canWrite }: { server: { id: string; 
         names={names}
         s3={!!s?.s3}
         onClose={() => setEditing(null)}
-        onSave={async (rule, index) => {
-          const rules = [...(s?.rules ?? [])];
-          if (index < 0) rules.push(rule as VolumeBackupSettings['rules'][number]);
-          else rules[index] = rule as VolumeBackupSettings['rules'][number];
-          await saveRules(rules);
-        }}
+        // (a rule somebody removed while it was edited here comes back with the save after the refusal)
+        onSave={(rule) =>
+          saveRules((rules) => (rules.some((x) => x.id === rule.id) ? rules.map((x) => (x.id === rule.id ? rule : x)) : [...rules, rule]))
+        }
       />
       <S3Dialog open={s3Open} server={server.id} current={s?.s3 ?? null} onClose={() => setS3Open(false)} onSaved={settings.refetch} />
       <Asking />
@@ -230,11 +239,11 @@ function Count(p: { label: string; description: string; aria: string; value: num
 }
 
 function RuleDialog(p: {
-  edit: { rule: Rule; index: number } | null;
+  edit: { rule: Rule } | null;
   names: string[];
   s3: boolean;
   onClose: () => void;
-  onSave: (r: Rule, index: number) => Promise<void>;
+  onSave: (r: Rule) => Promise<void>;
 }) {
   const [r, setR] = useState<Rule>(blank);
   const [err, setErr] = useState('');
@@ -260,7 +269,7 @@ function RuleDialog(p: {
     setErr('');
     if (problem) return setErr(problem);
     if (!p.edit || work.working) return;
-    const res = await work.run(() => p.onSave(r, p.edit!.index));
+    const res = await work.run(() => p.onSave(r));
     if (res.ok) p.onClose();
     else setErr(errorText(res.error));
   };
@@ -268,7 +277,7 @@ function RuleDialog(p: {
     <Dialog open={!!p.edit} onOpenChange={(o) => !o && p.onClose()}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
-          <DialogTitle>{p.edit && p.edit.index >= 0 ? t('volume.editBackupRule') : t('volume.newBackupRule')}</DialogTitle>
+          <DialogTitle>{p.edit?.rule.id ? t('volume.editBackupRule') : t('volume.newBackupRule')}</DialogTitle>
           <DialogDescription>{t('volume.whichVolumesWhenHowMany')}</DialogDescription>
         </DialogHeader>
         <form

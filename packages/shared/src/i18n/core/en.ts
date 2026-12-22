@@ -909,6 +909,7 @@ export const CORE_EN = {
   'err.vaultRotate.theValuesWereNotSealedAgain': "The values were not sealed again: {error}",
   'err.vaultRotate.unlockSecretsWithTheSecretsPassword': "Unlock secrets with the secrets password first: a new vault key needs the same proof as seeing them",
   'err.volumes.aFileWrittenHereIs256': "A file edited in Vigil can be 256 KB at most",
+  'err.volumes.aRuleChangedMeanwhile': "Someone else changed or removed the rule for {volumes} meanwhile, so nothing was saved. Look at the rules as they are now, then save again.",
   'err.volumes.aRuleSendsItsBackupsTo': "A rule sends its backups to S3: set up S3 first",
   'err.volumes.aServerHas50BackupRules': "A server can have at most 50 backup rules",
   'err.volumes.choose1000PathsAtMostA': "Choose 1000 paths at most (a folder includes everything in it)",

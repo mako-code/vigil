@@ -909,6 +909,7 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'err.vaultRotate.theValuesWereNotSealedAgain': "Die Werte wurden nicht neu versiegelt: {error}",
   'err.vaultRotate.unlockSecretsWithTheSecretsPassword': "Entsperre zuerst die Secrets mit dem Secrets-Passwort: Ein neuer Vault-Schlüssel braucht denselben Nachweis wie das Anzeigen von Secrets",
   'err.volumes.aFileWrittenHereIs256': "Eine in Vigil bearbeitete Datei darf höchstens 256 KB groß sein",
+  'err.volumes.aRuleChangedMeanwhile': "Die Regel für {volumes} wurde inzwischen von jemand anderem geändert oder entfernt, es wurde nichts gespeichert. Sieh dir die Regeln an, wie sie jetzt sind, und speichere dann noch einmal.",
   'err.volumes.aRuleSendsItsBackupsTo': "Eine Regel sendet ihre Backups nach S3: Richte zuerst S3 ein",
   'err.volumes.aServerHas50BackupRules': "Ein Server kann höchstens 50 Backup-Regeln haben",
   'err.volumes.choose1000PathsAtMostA': "Wähle höchstens 1000 Pfade (ein Ordner umfasst alles darin)",

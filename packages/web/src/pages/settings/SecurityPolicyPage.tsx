@@ -29,7 +29,7 @@ import { FaultNotice } from '../../components/FaultNotice';
 import { RowTile } from '../../components/SidePanels';
 import { BoolRow, FormRow, FormSection, ListRow, NumberRow, SaveBar, SelectRow, useDraft } from '../../components/ConfigForm';
 import { NOTHING_DONE } from '../../components/use-work';
-import { act, AdminOnly, Chip, LatestChanges, SettingsPage } from './kit';
+import { act, AdminOnly, Chip, LatestChanges, SettingsPage, useOnFinished } from './kit';
 import { Row, RowList } from './rows';
 import { t } from '../../i18n';
 
@@ -111,6 +111,9 @@ function Policy() {
   // what the policy in force leaves to do (keys over it): read with an empty change
   const standing = useRead(() => read('PreviewSecurityPolicy', { policy: {} }), []);
   const sharing = useRead(() => read('GetSecretsPolicy').then((r) => r.sharing), []);
+  // saved by somebody else meanwhile: the save bar asks about it
+  useOnFinished(['UpdateSecurityPolicy'], view.refetch);
+  useOnFinished(['SetSecretsPolicy'], sharing.refetch);
   const v = view.value;
   const saved = useMemo(() => (v && sharing.value ? flat(v.policy, sharing.value) : undefined), [v, sharing.value]);
   const d = useDraft<Flat>(saved);

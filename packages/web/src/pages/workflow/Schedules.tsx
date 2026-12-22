@@ -16,7 +16,7 @@ import { ToggleGroup, ToggleGroupItem } from '@/etro/ui/toggle-group';
 import { toast } from '@/etro/ui/toast';
 import { AlarmIcon, HistoryIcon, PlusIcon, SwapVerticalIcon, WorkflowIcon } from '@/etro/ui/icons';
 import { cn } from '@/etro/lib/utils';
-import { read, write, ApiError } from '../../lib/api';
+import { read, write, errorText } from '../../lib/api';
 import { onLive } from '../../lib/live';
 import { A, go, setQuery, useQuery } from '../../lib/router';
 import { ago, dateTime, tick } from '../../lib/format';
@@ -122,13 +122,16 @@ export function SchedulesTab() {
         workflow: s.target.id,
       });
       const schedules = w.config.schedules.map((x, i) => (i === s.index ? { ...x, enabled: v } : x));
+      // the row says which of its schedules by its place: one that is another by now is not touched
+      const now = w.config.schedules[s.index];
+      if (now?.schedule.trim() !== s.schedule.trim() || now.format !== s.format) throw new Error(t('schedules.changedMeanwhile'));
       await write('UpdateWorkflow', {
         workflow: s.target.id,
         config: { schedules, ...(v && !w.config.schedules_enabled ? { schedules_enabled: true } : {}) },
       });
       soon.current(150);
     } catch (e) {
-      toast.error(t('schedules.nameDidNotChange', { name: s.name }), { description: e instanceof ApiError ? e.message : String(e) });
+      toast.error(t('schedules.nameDidNotChange', { name: s.name }), { description: errorText(e) });
       list.refetch();
     }
   };

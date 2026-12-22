@@ -61,7 +61,8 @@ export const NOTES = {
   MoveVolumeFile: 'Rename or move a file or folder inside a volume (needs Manage on the server).',
   DeleteVolumeFile: 'Delete a file or folder inside a volume (needs Manage on the server).',
   GetVolumeBackupSettings: "A server's volume backup rules (which volumes, when, how many to keep) and where backups go.",
-  UpdateVolumeBackupSettings: "Set a server's volume backup rules and its S3 destination (needs Manage on the server).",
+  UpdateVolumeBackupSettings:
+    "Set a server's volume backup rules and its S3 destination (needs Manage on the server). `rules` replaces every rule. With `was_rules`, the rules as you read them, only what you changed in them is saved: a rule somebody else added stays, and one you both changed is refused with 409.",
   ListVolumeBackups: "The backups of a server's volumes (or one volume): when, how big, where, their checksum.",
   DeleteVolumeBackup: 'Delete one volume backup (needs Manage on the server).',
   ListVolumeBackupFiles:
@@ -173,7 +174,8 @@ export const NOTES = {
   RenameTag: 'Rename a tag; resources keep it.',
   UpdateTagColor: "Change a tag's colour.",
   DeleteTag: 'Delete a tag and take it off every resource.',
-  UpdateResourceDetails: "Change a resource's description, tags, template mark or base permission.",
+  UpdateResourceDetails:
+    "Change a resource's description, tags, template mark or base permission. `tags` replaces them all; with `was_tags`, the tags as you read them, one somebody else added meanwhile stays.",
 
   // variables and accounts
   PullImage: 'Pull an image onto the server, with a registry account when one is named.',
@@ -233,7 +235,8 @@ export const NOTES = {
   DeleteUserGroup: 'Delete a user group; its members lose what it granted.',
   AddUserToUserGroup: 'Add a user to a group.',
   RemoveUserFromUserGroup: 'Take a user out of a group.',
-  SetUsersInUserGroup: "Set a group's members, all at once.",
+  SetUsersInUserGroup:
+    "Set a group's members, all at once. With `was_users`, the members as you read them, somebody added or taken out meanwhile stays so.",
   SetGroupForEveryone: 'Make a group hold everyone (present and future), or only its members.',
   ListPermissions: 'Your own grants on single resources.',
   GetPermission: 'Your level and specifics on one resource.',
