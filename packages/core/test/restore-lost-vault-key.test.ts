@@ -10,6 +10,7 @@
  *   - a vault key that cannot be read stops Core and changes nothing.
  */
 import assert from 'node:assert/strict';
+import { randomBytes } from 'node:crypto';
 import { test } from 'node:test';
 import { copyFileSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -163,6 +164,7 @@ test(
 test('restored on the Core that made it, nothing is replaced and nothing is said', { timeout: 60_000 }, async () => {
   const a = await startCore({ keep: true, env });
   let b: Vigil | undefined;
+  let c: Vigil | undefined;
   try {
     await a.write('CreateSecret', { name: 'KEPT', value: 'kept-value' });
     await a.run('BackupCoreDatabase', {});
@@ -176,9 +178,19 @@ test('restored on the Core that made it, nothing is replaced and nothing is said
     b = await startCore({ keep: true, env, dataDir: a.dataDir });
     assert.equal(await secretValue(b, 'KEPT'), 'kept-value');
     assert.equal(await unopened(b), undefined);
+    await b.stop();
+    // a key given from outside from now on: keys/vault.key is still there, and opens what it sealed
+    c = await startCore({
+      keep: true,
+      env: { ...env, VIGIL_VAULT_KEY: randomBytes(32).toString('base64') },
+      dataDir: a.dataDir,
+    });
+    assert.equal(await secretValue(c, 'KEPT'), 'kept-value');
+    assert.equal(await unopened(c), undefined);
   } finally {
     await a.stop();
     await b?.stop();
+    await c?.stop();
     rmSync(a.dataDir, { recursive: true, force: true });
   }
 });

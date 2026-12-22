@@ -106,7 +106,7 @@ A failed upload keeps the backup on Core's disk, and the run says why. **Setting
 tar -czf vigil-keys.tgz -C /var/lib/vigil keys
 ```
 
-Or give Core its vault key from outside (`VIGIL_VAULT_KEY_FILE`), kept in your secrets manager; then `keys/vault.key` is not used.
+Or give Core its vault key from outside (`VIGIL_VAULT_KEY_FILE`), kept in your secrets manager; then `keys/vault.key` is only read to open what it sealed before.
 
 ## Restoring
 
