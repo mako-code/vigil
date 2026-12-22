@@ -780,6 +780,8 @@ export const CORE_EN = {
   'err.apps.noManagerOfNameIsConnected': "No manager of {name, select, none {its swarm} other {{name}}} is connected, and {name2} has no server set",
   'err.apps.noOldCopyThere': "{name} left no copy on {on} that still runs",
   'err.apps.noServerNamedServer': "No server named {server}",
+  'err.apps.lastDeployWentWell': "The last deploy of {name} went well: say which one to go back to (history_id, from ListAppDeployHistory)",
+  'err.apps.noDeployWentWell': "No deploy of {name} went well yet: there is nothing to roll back to",
   'err.apps.noSuchDeployInTheHistory': "No such deploy in the history",
   'err.apps.notRolledBackRefused': "Not rolled back: {refused}",
   'err.apps.rollbackFileLostASecret': "{path} of that deploy held a secret’s value, which Vigil never keeps, so the file cannot be written again as it was. Nothing was changed: put {path} back by hand, then deploy",

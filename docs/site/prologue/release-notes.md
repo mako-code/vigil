@@ -36,9 +36,9 @@ A second release of fixes, more than 130 of them, most for faults older than 1.1
 - **Swarm apps.** Changing one of several services no longer fails **Verify** while everything runs.
 - **Secrets in a Compose file** reach the container exactly: `0123` arrived as `83`, `pass #word` as `pass`. What can't be passed whole stops the deploy and is named.
 - **Updates.** An image or a tag you rolled back from stays away until you deploy it, also when another service is updated. **Follow newer tags** goes on with the next version after one that failed.
-- **Rollback** works with `--pull=always`, with a command wrapper that covers only some commands, and never writes over the files in your own folder on the server.
+- **Rollback** works with `--pull=always` and with a command wrapper that covers only some commands. It never writes over the files in your own folder on the server, nor deploys changes you saved but did not deploy.
 - **Some services.** A deploy of a few services no longer hides that the others still run an old secret or setting.
-- **Pushes** that wait for a busy app are deployed in the order they came. An older release could end up live.
+- **Pushes** that wait for a busy app are deployed in the order they came. An older release could end up live. Each waits an hour of its own.
 - **Moving an app** to another server: its page says that the old copy still runs, and takes it down there.
 - An app whose Compose file broke can still be stopped, started and restarted.
 - **Deploy an app** takes the variables of the template or file you chose last. An image named by digest is deployed as written.
@@ -49,7 +49,7 @@ A second release of fixes, more than 130 of them, most for faults older than 1.1
 - **Restoring single files** no longer deletes a file it cannot put back, and keeps the owner and mode of folders it makes again.
 - **Backups** that finished while the connection was lost are listed. A log that is cut short while it is read no longer fails a live backup.
 - **Disks and network.** A server whose agent runs in a container shows the host's real network traffic, and never one disk's figures for another. Disks it can't read are named. See [Every disk of the host](/fleet/connecting#every-disk).
-- **A long command** run in a container returns.
+- **A long command** run in a container, or one that holds tabs, runs whole and returns.
 - **Rotating a swarm config or secret** ends when a task finds no node to run on, and names the service.
 - A swarm is no longer reported as unhealthy while its agents reconnect after Core starts.
 
@@ -67,7 +67,7 @@ A second release of fixes, more than 130 of them, most for faults older than 1.1
 
 - **Blueprints.** With **Delete what the files leave out** on, something declared in a file that can no longer be read is kept, and the run names the file and line. The rest still applies.
 - **Commit** never writes a file that doesn't read back, keeps `.json` files as JSON, and leaves alone what a colleague pushed that you have not applied yet.
-- **When a deploy fails**, the starting point for a workflow, really rolls back. Its script never did.
+- **When a deploy fails**, the starting point for a workflow, really rolls back. Its script never did. Workflows you made from it work now as they are: `RollbackApp` without `history_id` goes back to the last good deploy after one that failed.
 - **Alerts.** A channel limited to some levels hears that an alert it was told about has ended.
 - **A wait** can come from an input, as `5s`, `2m` or `1h`. One that can't be read fails its step; it was skipped before.
 - **CLI.** `vigil run` refuses the name of a call that changes settings and names the right command. `vigil workflow run` refuses words it does not know. Nothing waits for an answer nobody can give.

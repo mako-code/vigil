@@ -9,6 +9,7 @@
  * change in a protected secret environment answers `pending`), never by a call of its own.
  */
 import { APPROVAL_COVERS, BREAK_GLASS_MAX_MINUTES, secretKey, type ApprovalTarget, type ResourceTarget, type User } from '@vigil/shared';
+import { beforeFailed } from './apps.ts';
 import { read, setExecutionGate, write } from '../api.ts';
 import {
   activeBreakGlass,
@@ -22,6 +23,7 @@ import {
   endBreakGlassOf,
   gateChange,
   gateExecution,
+  setUndoesTo,
   holdProtection,
   listBreakGlass,
   listPolicies,
@@ -79,6 +81,7 @@ const maySet = (user: User, t: ApprovalTarget) => {
 export function registerApprovals() {
   setDeclarationWriter(yamlFor);
   setExecutionGate(gateExecution);
+  setUndoesTo(beforeFailed);
   setChangeGate(gateChange);
   setBreakGlassAlerts({
     raise: (bg, ip) =>

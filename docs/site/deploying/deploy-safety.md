@@ -90,6 +90,8 @@ curl -X POST https://vigil.example.com/api/v1/RollbackApp \
 
 :::
 
+After a deploy that failed, `RollbackApp` takes the app alone, without `history_id`: it goes back to the last deploy that went well. When the last deploy went well it asks which one you mean, and changes nothing.
+
 ### The exact images
 
 Vigil keeps the image each service of a deploy ran, by its digest, and a roll back runs those again. The run's **Images** stage names them:

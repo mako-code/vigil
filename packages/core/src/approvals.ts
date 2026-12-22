@@ -1213,6 +1213,9 @@ function savesConfig(name: string, params: Record<string, unknown>, policy: Appr
     Array.isArray(v) ? v.length > 0 : v && typeof v === 'object' ? Object.keys(v).length > 0 : v !== undefined && v !== null && v !== '';
   return given(params.images) || given(params.image) || given(params.follow);
 }
+/** the deploy a roll back that names none goes back to (modules/apps.ts gives it: this file is below it) */
+let undoesTo: (app: Resource) => string | undefined = () => undefined;
+export const setUndoesTo = (f: typeof undoesTo) => void (undoesTo = f);
 export function gateExecution(
   name: string,
   target: ResourceTarget,
@@ -1259,6 +1262,8 @@ export function gateExecution(
   return {
     hold: () => {
       const app = findResource('App', target.id)!;
+      // a roll back that names no deploy is asked for with the one it means now, whatever is deployed before the decision
+      if (name === 'RollbackApp' && params.history_id === undefined) params = { ...params, history_id: undoesTo(app) };
       const r = createAppRequest({
         operation: name,
         app,

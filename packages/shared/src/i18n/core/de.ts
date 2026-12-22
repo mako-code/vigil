@@ -780,6 +780,8 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'err.apps.noManagerOfNameIsConnected': "Kein Manager {name, select, none {ihres Swarms} other {von {name}}} ist verbunden, und für {name2} ist kein Server festgelegt",
   'err.apps.noOldCopyThere': "{name} hat auf {on} keine alte Kopie, die noch läuft",
   'err.apps.noServerNamedServer': "Kein Server namens {server}",
+  'err.apps.lastDeployWentWell': "Der letzte Deploy von {name} hat geklappt: Gib an, auf welchen Deploy zurückgerollt wird (history_id, aus ListAppDeployHistory)",
+  'err.apps.noDeployWentWell': "Von {name} hat noch kein Deploy geklappt: Es gibt nichts, worauf zurückgerollt werden kann",
   'err.apps.noSuchDeployInTheHistory': "Kein solcher Deploy im Verlauf",
   'err.apps.notRolledBackRefused': "Nicht zurückgerollt: {refused}",
   'err.apps.rollbackFileLostASecret': "{path} aus diesem Deploy enthielt den Wert eines Secrets. Den speichert Vigil nie, deshalb kann die Datei nicht wieder so geschrieben werden. Es wurde nichts geändert: Stelle {path} von Hand wieder her und deploye dann",

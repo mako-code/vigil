@@ -548,6 +548,29 @@ test(
     assert.ok(u.success, v.logsOf(u));
     assert.match(v.logsOf(u), /wf-back: rolled back or deployed again already/);
     await v.write('DeleteWorkflow', { workflow: w.id });
+
+    // one made from it by 1.1.4 names no deploy: after a failed one that is the last good one, and nothing otherwise
+    await v.write('UpdateApp', { app: back, config: { rollback_on_failure: false, compose: compose('good') } });
+    assert.ok((await v.run('DeployApp', { app: back })).success);
+    await assert.rejects(v.execute('RollbackApp', { app: back }), /409.*went well: say which one/);
+    await assert.rejects(v.execute('RollbackApp', { app: first }), /409.*No deploy of wf-first went well/);
+    const old = `if (trigger.kind !== 'event' || trigger.on !== 'deploy_failed') {
+  log('Not started by a failed deploy: nothing to roll back.');
+} else if (trigger.target.type === 'App') {
+  const u = await vigil.executeAndWait('RollbackApp', { app: trigger.target.id });
+  log(\`\${trigger.target.name}: \${u.success ? 'rolled back' : 'the rollback failed too'}\`);
+}`;
+    const o = await v.write('CreateWorkflow', {
+      name: 'wf-on-failed-old',
+      config: { events: [{ on: 'deploy_failed', names: 'wf-back' }], steps: [script(old)] },
+    });
+    await v.write('UpdateApp', { app: back, config: { compose: compose('bad', true) } });
+    assert.equal((await v.run('DeployApp', { app: back })).success, false);
+    u = await v.waitUpdate((await until('the older workflow', async () => (await runsOf(o.id))[0])).id);
+    assert.ok(u.success, v.logsOf(u));
+    assert.match(v.logsOf(u), /wf-back: rolled back/);
+    assert.match((await v.read('GetApp', { app: back })).info.deployed_files.map((f: any) => f.contents).join(''), /rel: "good"/);
+    await v.write('DeleteWorkflow', { workflow: o.id });
   },
 );
 

@@ -1911,6 +1911,25 @@ function releasesAt(s: App, at: { ts: number; data: string }, only?: string[]): 
   return out;
 }
 
+/**
+ * Where a roll back that names no deploy goes: after a deploy that failed, to the last one that went well (the history
+ * holds no other). When the last one went well nothing is there to undo: a release that works is never put aside by a
+ * call that does not say for which.
+ */
+export function beforeFailed(s: { id: string; name: string }): string {
+  const last = core.db.get<{ success: number }>(
+    "SELECT success FROM runs WHERE target_type = 'App' AND target_id = ? AND operation IN ('DeployApp', 'RollbackApp') AND status = 'Complete' ORDER BY start_ts DESC, rowid DESC LIMIT 1",
+    s.id,
+  );
+  if (!last || last.success) throw new HttpError(409, { code: 'err.apps.lastDeployWentWell', params: { name: s.name } });
+  const h = core.db.get<{ id: string }>(
+    "SELECT id FROM deploy_history WHERE target_type = 'App' AND target_id = ? ORDER BY ts DESC LIMIT 1",
+    s.id,
+  );
+  if (!h) throw new HttpError(409, { code: 'err.apps.noDeployWentWell', params: { name: s.name } });
+  return h.id;
+}
+
 /** Deploy the files, environment and commit (or tag) of what an app ran after an earlier deploy of it (`end`: its entry). */
 async function rollbackTo(s: App, end: AppHistory, releases: Release[], ctx: ExecuteContext, o: { nested?: boolean; gate?: Gate } = {}) {
   // what it leaves: an auto update must not bring it again a few minutes later
@@ -3027,11 +3046,12 @@ export function registerApps() {
   // Vigil: roll back to any earlier deploy (its files, environment and commit)
   execute(
     'RollbackApp',
-    async (p: { app: string; history_id: string }, ctx) => {
+    async (p: { app: string; history_id?: string }, ctx) => {
       const s = appParam(p);
+      const history_id = p.history_id ?? beforeFailed(s);
       const h = core.db.get<{ ts: number; data: string }>(
         "SELECT ts, data FROM deploy_history WHERE id = ? AND target_type = 'App' AND target_id = ?",
-        p.history_id,
+        history_id,
         s.id,
       );
       if (!h) throw new HttpError(404, { code: 'err.apps.noSuchDeployInTheHistory' });
@@ -3053,7 +3073,7 @@ export function registerApps() {
       const pins = Object.entries(pinsOf(d));
       const gate = await appScanGate(was, ctx, {
         kind: 'deploy',
-        rerun: { operation: 'RollbackApp', params: { history_id: p.history_id } },
+        rerun: { operation: 'RollbackApp', params: { history_id } },
         ref: d.commit ? { kind: 'commit', name: d.commit } : d.ref,
         ...(pins.length && pins.every(([, x]) => x.image ?? x.id)
           ? { images: pins.map(([service, x]) => ({ service, image: (x.image ?? x.id)!, ...(x.image ? {} : { built: true }) })) }
@@ -3062,7 +3082,11 @@ export function registerApps() {
       if (gate === false) return;
       return rollbackTo(s, d, releases, ctx, { gate });
     },
-    { target: (p) => ({ type: 'App', id: appParam(p).id }) },
+    {
+      target: (p) => ({ type: 'App', id: appParam(p).id }),
+      check: (p: { app: string; history_id?: string }) => void (p.history_id ?? beforeFailed(appParam(p))),
+      params: { history_id: 'the deploy to go back to; left out after a deploy that failed, the last one before it that went well' },
+    },
   );
 
   // ---------------------------------------------------------------- reads

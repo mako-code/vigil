@@ -1948,6 +1948,7 @@ Returns a record.
 | `id` | string \| null | Yes |
 | `key` | string | Yes |
 | `change` | object | No |
+| `plain` | string[] | No |
 | `status` | `applied` \| `pending` \| `unchanged` | Yes |
 | `change_id` | string \| null | Yes |
 
@@ -2028,7 +2029,7 @@ A new random value for a secret in an environment, made by its generator (or the
 | `generator` | object |  |
 | `target` | any |  |
 
-Returns `{ change?: object, status: applied | pending | unchanged, change_id: string | null }`.
+Returns `{ change?: object, plain?: string[], status: applied | pending | unchanged, change_id: string | null }`.
 
 ```http
 POST /api/v1/GenerateSecretValue
@@ -2061,9 +2062,10 @@ Returns a record.
 
 | Field | Type | Required |
 |---|---|---|
+| `unread` | number[] | Yes |
+| `plain` | string[] | No |
 | `status` | `preview` | Yes |
 | `changes` | ImportLine[] | Yes |
-| `unread` | number[] | Yes |
 
 **Variant 2**
 
@@ -2072,6 +2074,7 @@ Returns a record.
 | `changes` | ImportLine[] | Yes |
 | `unread` | number[] | Yes |
 | `change` | object | No |
+| `plain` | string[] | No |
 | `status` | `applied` \| `pending` \| `unchanged` | Yes |
 | `change_id` | string \| null | Yes |
 
@@ -2208,7 +2211,7 @@ One change to an environment: set, generate or remove values of names in folders
 | `comment` | string |  |
 | `source` | string |  |
 
-Returns `{ change?: object, status: applied | pending | unchanged, change_id: string | null }`.
+Returns `{ change?: object, plain?: string[], status: applied | pending | unchanged, change_id: string | null }`.
 
 ```http
 POST /api/v1/SetSecrets
@@ -2348,6 +2351,7 @@ Returns a record.
 | Field | Type | Required |
 |---|---|---|
 | `change` | object | No |
+| `plain` | string[] | No |
 | `status` | `applied` \| `pending` \| `unchanged` | Yes |
 | `change_id` | string \| null | Yes |
 
@@ -2615,7 +2619,7 @@ Undo one applied change: every value it wrote goes back to what it was before it
 | `id` | string |  |
 | `comment` | string |  |
 
-Returns `{ change?: object, status: applied | pending | unchanged, change_id: string | null }`.
+Returns `{ change?: object, plain?: string[], status: applied | pending | unchanged, change_id: string | null }`.
 
 ```http
 POST /api/v1/RevertSecretChange
@@ -2638,7 +2642,7 @@ A secret's value put back to what an earlier version held: written as a new vers
 | `target` | any |  |
 | `comment` | string |  |
 
-Returns `{ change?: object, status: applied | pending | unchanged, change_id: string | null }`.
+Returns `{ change?: object, plain?: string[], status: applied | pending | unchanged, change_id: string | null }`.
 
 ```http
 POST /api/v1/RollbackSecret

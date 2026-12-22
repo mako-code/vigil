@@ -8341,8 +8341,9 @@ export interface Executions {
   };
   RollbackApp: {
     params: {
+      /** the deploy to go back to; left out after a deploy that failed, the last one before it that went well */
+      history_id?: string | null;
       app: string;
-      history_id: string;
     };
     result: Run;
   };
@@ -8866,6 +8867,9 @@ type AppInfo = ResourceSaveInfo & {
     };
   };
   rolled_back_from?: {
+    [key: string]: string;
+  };
+  held_back?: {
     [key: string]: string[];
   };
   next_window_at?: number;
@@ -8957,6 +8961,7 @@ type AppListInfo = {
     type: "Server" | "Swarm";
     id: string;
     containers?: number;
+    running?: number;
   }[];
   secrets_changed: string[];
   update_held?: string;
@@ -10748,6 +10753,8 @@ type ServerInfo = ResourceSaveInfo & {
   connection?: "inbound" | "outbound" | "local";
   last_seen?: number;
   public_key_seen?: string;
+  engine_id?: string;
+  cluster_id?: string;
 };
 type ServerListInfo = {
   region: string;
