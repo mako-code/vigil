@@ -77,6 +77,7 @@ beforeEach(() => {
   hold = refuse = false;
 });
 async function end(signal: NodeJS.Signals) {
+  if (v.proc.exitCode !== null || v.proc.signalCode !== null) return;
   const gone = new Promise((r) => v.proc.once('exit', r));
   v.proc.kill(signal);
   await gone;

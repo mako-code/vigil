@@ -67,7 +67,7 @@ A resolved alert keeps the level it reached, and notification channels are told 
 | `CheckFailing` | Check failing | an [uptime check](./checks) failed more often than its retries allow |
 | `CertificateExpiring` | Certificate ending | an https check's certificate ends within its warning days |
 | **Runs** | | |
-| `BuildFailed` | Build failed | a build failed |
+| `BuildFailed` | Build failed | a build failed, or Core restarted during it |
 | `WorkflowFailed` | Workflow failed | a workflow's run failed (when its failure alert is on) |
 | `ScheduleRun` | Scheduled run | a schedule started a workflow (when its schedule alert is on) |
 | `VolumeBackupFailed` | Volume backup failed | a volume backup failed (until the next good one) |

@@ -84,7 +84,7 @@ import {
   updateInfo,
 } from '../resources.ts';
 import { Interpolator } from '../secrets.ts';
-import { recordWrite } from '../updates.ts';
+import { interruptedLog, recordWrite } from '../updates.ts';
 import { HttpError } from '../users.ts';
 import { registerWebhookReads } from '../webhooks.ts';
 import { projectName, appServerId } from './apps.ts';
@@ -1749,6 +1749,8 @@ function remember(set: Set<string>, id: string) {
 
 const parentOf = (u: Run) => json<{ parent?: string }>(u.other_data ?? '', {}).parent;
 const failedStep = (u: Run) => {
+  const cut = interruptedLog(u);
+  if (cut) return cut.stderr;
   const l = u.logs.find((x) => !x.success);
   if (!l) return undefined;
   // its last line whole (up to 1000, at a word): the alert says it in plain words and keeps this as its detail
@@ -1786,7 +1788,12 @@ function onUpdate(u: Run) {
   if (!u.success) {
     const error = failedStep(u);
     if (u.operation === 'RunBuild' && t.type === 'Build')
-      raiseAlert(t, 'BuildFailed', 'Warning', { version: u.version, run_id: u.id, error });
+      raiseAlert(t, 'BuildFailed', 'Warning', {
+        version: u.version,
+        run_id: u.id,
+        error,
+        ...(interruptedLog(u) ? { error_said: { code: interruptedLog(u)!.code } } : {}),
+      });
     else if (u.operation === 'RunWorkflow' && t.type === 'Workflow') {
       // the run's last word in Core's own code, so the alert says it in the reader's language
       const coded = [...u.logs].reverse().find((l) => !l.success && l.code);

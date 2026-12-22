@@ -558,6 +558,8 @@ export const CORE_DE: Partial<Record<keyof typeof CORE_EN, string>> = {
   'err.resources.nameCharacters': "Namen dürfen keine Steuerzeichen oder unsichtbaren Formatzeichen enthalten",
   'err.resourcesApi.mayNotCreate': "Du darfst keine {type, select, Server {Server} Swarm {Swarms} App {Apps} Build {Builds} Workflow {Workflows} Blueprint {Blueprints} NotificationChannel {Kanäle} Sandbox {Sandboxes} other {{type}}} erstellen",
   'err.resourcesApi.onlyAdminsSetBasePermissions': "Nur Admins können Basisberechtigungen festlegen",
+  'err.run.deployInterrupted': "Core wurde während dieses Deploys neu gestartet: Das neue Release wurde weder geprüft noch zurückgerollt.",
+  'err.run.interrupted': "Core wurde währenddessen neu gestartet.",
   'err.roles.noSuchCapability': "{capability} ist keine Fähigkeit: {among}",
   'err.roles.theRoleDocumentIsNotValid': "Die Rolle {name} lässt sich nicht lesen: {why}",
   'err.roles.theRoleIsDeclaredTwice': "Die Rolle {name} ist doppelt deklariert",

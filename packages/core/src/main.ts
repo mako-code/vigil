@@ -9,7 +9,7 @@ import { startMonitor } from './monitor.ts';
 import { startServer } from './server.ts';
 import { auditCheckpoint } from './audit.ts';
 import { startAudit } from './audit-jobs.ts';
-import { closeInterruptedUpdates } from './updates.ts';
+import { announceInterrupted, closeInterruptedUpdates } from './updates.ts';
 import { bootstrap } from './bootstrap.ts';
 import { checkVaultKey, dropOldVaultKeyCopy } from './vault.ts';
 import { resumeWebhookQueue } from './webhooks.ts';
@@ -77,6 +77,8 @@ dropOldVaultKeyCopy();
 resumeWebhookQueue();
 // Vigil's own release channel (once a day), and the run of an upgrade of Core that started this Core
 startUpgradeChecks();
+// the runs a stop cut off end as any failed run does: their alerts, their workflows, their commits' status
+announceInterrupted();
 // an older Core started again after an upgrade from the app (docker compose up with the old image line): one alert
 checkCoreDowngrade();
 if (upgrading.length) void finishCoreUpgrade().catch((e) => log.error('The Core upgrade run was not finished', e));

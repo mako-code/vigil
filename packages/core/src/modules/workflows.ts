@@ -67,6 +67,7 @@ import { workflowsUser } from '../workflows-user.ts';
 import { triggerOf, workflowRunParams, type WorkflowTrigger } from '../workflow-trigger.ts';
 import { listFor } from './resources-api.ts';
 import { log } from '../log.ts';
+import { getUpdate, interruptedLog } from '../updates.ts';
 
 type Wf = Resource<'Workflow'>;
 const META = EXECUTIONS as Record<string, ExecutionMeta>;
@@ -1056,7 +1057,20 @@ function workflowsAbove(parent: string | undefined): Set<string> {
 
 const isDeploy = (op: string, type: string) => /^Deploy/.test(op) && META[op]?.target === type;
 
+/** the workflows that react to what a stop of Core cut off, one after another */
+let reactions: Promise<unknown> = Promise.resolve();
+/** how long the next one waits for the one before it */
+const REACTION_MS = 60_000;
+
+/** Many runs cut off at once are one event, not many failures: what they start never starts all at once. */
 function startOnEvent(w: Wf, trigger: WorkflowTrigger, target: ResourceTarget | undefined, parent: string) {
+  const cause = getUpdate(parent);
+  if (!cause || !interruptedLog(cause)) return void startReaction(w, trigger, target, parent);
+  reactions = reactions.then(() =>
+    Promise.race([startReaction(w, trigger, target, parent), sleep(REACTION_MS, undefined, { ref: false })]),
+  );
+}
+function startReaction(w: Wf, trigger: WorkflowTrigger, target: ResourceTarget | undefined, parent: string) {
   const runner = runnerFor(w);
   if (!runner) return;
   // what its saver may not see does not start it (its run would say it)
@@ -1064,7 +1078,7 @@ function startOnEvent(w: Wf, trigger: WorkflowTrigger, target: ResourceTarget | 
   if (target?.type === 'System' && runner.id !== 'System' && !runner.admin) return;
   try {
     // the run records how it ended
-    startExecution('RunWorkflow', workflowRunParams(w.id, trigger), { user: runner, parent }).done.catch(() => {});
+    return startExecution('RunWorkflow', workflowRunParams(w.id, trigger), { user: runner, parent }).done.catch(() => {});
   } catch (e) {
     log.error(`${w.name} did not start on ${trigger.kind === 'event' ? trigger.on : trigger.kind}`, (e as Error).message);
   }

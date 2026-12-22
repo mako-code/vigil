@@ -22,7 +22,7 @@ import { core } from '../core.ts';
 import { json } from '../db.ts';
 import { findResource, runnerFor, stateOf } from '../resources.ts';
 import type { Interpolator } from '../secrets.ts';
-import type { UpdateLog } from '../updates.ts';
+import { interruptedLog, type UpdateLog } from '../updates.ts';
 import { raiseAlert, resolveAlert } from './alerts.ts';
 import { log } from '../log.ts';
 
@@ -225,6 +225,8 @@ function viaOf(u: Pick<Run, 'other_data'>, depth = 0): 'manual' | 'webhook' | 's
 }
 
 const failedStep = (u: Run) => {
+  const cut = interruptedLog(u);
+  if (cut) return cut.stderr;
   const l = [...u.logs].reverse().find((x) => !x.success && x.stage !== 'Roll back') ?? u.logs.find((x) => !x.success);
   if (!l) return 'It failed';
   // its last line whole (up to 1000, at a word, never inside one): the alert says it in plain words, keeps this as
@@ -263,11 +265,13 @@ function onDeployDone(u: Run) {
   const rolledBack = !!od.rolled_back?.ok;
   const state = stateOf(r as Resource);
   const level = deployFailureLevel(u.logs, rolledBack, state);
+  const said = interruptedLog(u);
   raiseAlert(target, alertType, level, {
     ...placeOf(r),
     run_id: u.id,
     operation: u.operation,
     error: failedStep(u),
+    error_said: said ? { code: said.code } : null,
     commit: u.commit_hash ?? null,
     ref: od.ref?.name ?? null,
     rolled_back: rolledBack,

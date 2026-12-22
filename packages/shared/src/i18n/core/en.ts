@@ -558,6 +558,8 @@ export const CORE_EN = {
   'err.resources.nameCharacters': "Names cannot contain control characters or invisible formatting characters",
   'err.resourcesApi.mayNotCreate': "You may not create {type, select, Server {servers} Swarm {swarms} App {apps} Build {builds} Workflow {workflows} Blueprint {blueprints} NotificationChannel {notification channels} Sandbox {sandboxes} other {{type}}}",
   'err.resourcesApi.onlyAdminsSetBasePermissions': "Only admins can set base permissions",
+  'err.run.deployInterrupted': "Core restarted during this deploy: the new release was neither checked nor rolled back.",
+  'err.run.interrupted': "Core restarted while this was running.",
   'err.roles.noSuchCapability': "{capability} is not a capability: {among}",
   'err.roles.theRoleDocumentIsNotValid': "The role {name} cannot be read: {why}",
   'err.roles.theRoleIsDeclaredTwice': "The role {name} is declared twice",

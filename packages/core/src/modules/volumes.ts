@@ -63,7 +63,8 @@ import { require_ } from '../permissions.ts';
 import { json } from '../db.ts';
 import { allResources, findResource, getResource, runnerFor } from '../resources.ts';
 import { mayHoldCoreTokens } from '../secrets.ts';
-import { recordWrite } from '../updates.ts';
+import { interruptedLog, onInterrupted, recordWrite } from '../updates.ts';
+import { noteOnUpdate } from './deploy-safety.ts';
 import { getUser, HttpError, SYSTEM_USER, userFromApiKey, userFromSession } from '../users.ts';
 import { open as openSealed, seal } from '../vault.ts';
 import { raiseAlert, resolveAlert } from './alerts.ts';
@@ -692,6 +693,19 @@ export function registerVolumes() {
     return { ok: true };
   });
 
+  // a backup a stop of Core cut off failed as any other
+  onInterrupted((u) => {
+    const { volume } = json<{ volume?: string }>(u.other_data, {});
+    const cut = interruptedLog(u);
+    if (u.operation !== 'BackupVolume' || !volume || !cut || !findResource('Server', u.target.id)) return;
+    raiseAlert(u.target, 'VolumeBackupFailed', 'Critical', {
+      key: volume,
+      volume,
+      error: cut.stderr,
+      error_said: { code: cut.code },
+      run_id: u.id,
+    });
+  });
   execute(
     'BackupVolume',
     async (p: { server: string; volume: string; destination?: 'local' | 's3'; stop?: boolean; rule?: string }, ctx) => {
@@ -703,6 +717,8 @@ export function registerVolumes() {
       const destination = rule?.destination ?? (p.destination === 's3' ? 's3' : 'local');
       const stop = rule ? rule.stop_containers : !!p.stop;
       const target = { type: 'Server' as const, id: s.id };
+      // which volume it was, for a run a stop of Core cuts off
+      noteOnUpdate(ctx.update, { volume });
       let s3: VolumeBackupS3 | undefined;
       try {
         if (destination === 's3') s3 = s3For(s.id);
