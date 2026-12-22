@@ -3429,8 +3429,8 @@ export function registerApps() {
       bus.emit({ type: 'resource', target: { type: 'App', id: s.id }, state, info: undefined });
     }
   });
-  // which engine it is: not known from one that does not answer, and asked again
-  onPoll((server) => noteEngine(server).catch(() => {}));
+  // which engine it is (nothing waits for it): not known from one that does not answer, and asked again
+  onPoll((server) => void noteEngine(server).catch(() => {}));
   // swarm apps: their services and tasks from the manager the monitor just polled (tasks on other nodes, replicas)
   onPoll(async (server) => {
     for (const s of allResources('App').filter((x) => x.config.swarm_id && x.info.deployed_project_name)) {
