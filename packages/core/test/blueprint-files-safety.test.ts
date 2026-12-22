@@ -102,8 +102,11 @@ test('with deletes on, a secret’s value whose place is mistyped keeps the stor
   for (const bad of ['target: servr:bfs-edge', 'target: server:bfs-edgy', 'env: nowhere']) {
     f.put('s.yaml', secret(bad));
     const info = await plan('bfs-secrets');
-    assert.match(info.plan_error ?? '', /s\.yaml:6:1 {2}The value declared here for BFS_KEY.* is skipped/, bad);
-    assert.deepEqual(info.secret_changes, []);
+    // the rest of the blueprint still applies
+    assert.equal(info.plan_error, undefined, bad);
+    assert.deepEqual(info.secret_changes, [], bad);
+    const kept = info.problems.filter((p: any) => p.code === 'err.sync.valueKept');
+    assert.deepEqual([kept.length, kept[0]?.file.split('/').at(-1), kept[0]?.line], [1, 's.yaml', 6], bad);
   }
 });
 

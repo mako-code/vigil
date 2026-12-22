@@ -193,8 +193,8 @@ export function require_(user: User, target: { type: ResourceType; id: string },
  * Grants add up over the person, their groups and `Everyone` (a row whose subject type is Everyone: every signed-in
  * person). `*` as the environment covers every environment that is not protected; a protected one only a pattern
  * that names it. Admins hold Manage and Reveal everywhere. An API key is capped by its access, and reveals only inside
- * its own `reveal_paths` (below Manage it otherwise never does). One that reaches only chosen resources has nothing
- * outside those paths, and at most Use inside them: a secret feeds every app that names it, also those it does not reach.
+ * its own `reveal_paths` (below Manage it otherwise never does). One that reaches only chosen resources has at most Use,
+ * also with Manage: a secret feeds every app that names it, also those it does not reach.
  */
 export interface SecretsEffective {
   level: PermissionLevel;
@@ -262,7 +262,6 @@ function effectiveSecretPermission(user: User, env: GrantEnvironment, key: strin
   const e = personSecretsPermission(user, env, key, grants);
   const ks = user.key_scope;
   if (!ks) return e;
-  if (whereLimited(ks.where) && !ks.reveal_paths?.some((p) => secretPatternMatches(p, env, key))) return { level: 'None', reveal: false };
   if (ks.access !== 'Manage' || whereLimited(ks.where)) e.level = minLevel(e.level, ks.access === 'View' ? 'View' : 'Operate');
   // a key reveals inside its own reveal paths, and never more than its person may. One without any reveals nothing
   // but an admin's whole key (Manage, on all resources), which is that admin and needs the secrets password as the

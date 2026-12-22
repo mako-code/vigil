@@ -826,7 +826,7 @@ POST /api/v1/GetRegistryAccount
 
 <div class="call-facts"><span>read</span><span>Admin</span></div>
 
-One secret sync with every name and where it stands (new, changed, missing or drifted on GitHub, in sync, removed, unmanaged, not a name GitHub takes, or a clash: several secrets give the same name, and none of them is pushed), and whether the GitHub App holds what it needs. Never a value. Admins only.
+One secret sync with every name and where it stands (new, changed, missing or drifted on GitHub, in sync, removed, unmanaged, not a name GitHub takes, a clash: several secrets give the same name, and none of them is pushed, or covered: a nearer folder has one of the same name, which is pushed), and whether the GitHub App holds what it needs. Never a value. Admins only.
 
 | Param | Type | |
 |---|---|---|

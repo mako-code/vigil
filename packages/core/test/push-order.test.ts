@@ -112,7 +112,7 @@ test('tags pushed while the app deploys run in the order they came', { timeout: 
   }
 });
 
-test('more of the same keeps its place, and a push never goes past the ones that wait', { timeout: 600_000 }, async () => {
+test('a ref pushed again goes last, and a push never goes past the ones that wait', { timeout: 600_000 }, async () => {
   const since = new Set((await deploys()).map((u) => u.id));
   await release('v2.0')();
   const [one, two] = ['v2.1', 'v2.2'].map(release);
@@ -129,6 +129,7 @@ test('more of the same keeps its place, and a push never goes past the ones that
     late.push(tag);
     await sleep(900);
   }
-  assert.deepEqual(await ran(since, 9), ['v2.0', 'v2.1', 'v2.2', ...late]);
+  // (what was pushed last runs last: v2.2 is older than the v2.1 that moved)
+  assert.deepEqual(await ran(since, 9), ['v2.0', 'v2.2', 'v2.1', ...late]);
   assert.equal(running(), 'v2.8');
 });

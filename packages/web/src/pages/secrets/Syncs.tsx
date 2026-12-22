@@ -46,6 +46,7 @@ const TONE: Record<SecretSyncItem['state'], 'info' | 'warn' | 'fail' | 'quiet' |
   unmanaged: 'quiet',
   unusable: 'fail',
   clash: 'fail',
+  covered: 'quiet',
 };
 const split = (s: string) =>
   s

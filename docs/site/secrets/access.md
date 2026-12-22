@@ -122,21 +122,13 @@ A View only key with reveal paths may call `RevealSecret` and `ExportSecrets` an
 
 ### A key for chosen resources {#key-for-chosen-resources}
 
-A key that reaches only chosen resources or tags has no access to secrets outside its reveal paths, whatever its access and its person's. A secret feeds every app that names it, also the ones the key does not reach. So such a key, a Manage key included:
+A key that reaches only chosen resources or tags changes no secret, a **Manage** key included: it can't set, import, move, roll back or delete one. A secret feeds every app that names it, also the ones the key does not reach. Use a Manage key on all resources for that.
 
-- sets, imports, moves, rolls back and deletes no secret;
-- reads and uses (names in an app it saves) only secrets inside its reveal paths;
-- is told of no other secret, in no list, history or approval request.
+What such a key can do:
 
-To let such a key save an app that names secrets, give it reveal paths that cover them:
-
-```sh
-vigil write CreateApiKey '{"name": "shop editor", "access": "Manage",
-  "resources": [{"type": "App", "id": "shop"}, {"type": "Server", "id": "edge-1"}],
-  "reveal_paths": ["production:/shop/**"]}'
-```
-
-An app such a key saved last runs as that key. If the app names a secret outside the key's paths, its next deploy stops and names the key: save the app again in Vigil. Deploying an app someone else saved needs none of this.
+- read a value inside its reveal paths;
+- save an app, a build or a workflow that names secrets its person may use;
+- see the name of no other secret, in no list, history or approval request.
 
 ## AI clients
 

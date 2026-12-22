@@ -119,6 +119,8 @@ For a live log viewer, connect first and then read `GetRun`. Use `log_index` to 
 
 If a message overlaps text you already have, append only the new part. If there’s a gap or the connection closes, read `GetRun` again. Older Cores can omit both position fields. A complete `run` event contains the final logs and supersedes any older read still in flight.
 
+Every `run` event repeats the logs so far. To follow runs that print a lot, send `{ "t": "runs", "output": false }` once the socket is open. A `run` event then has `steps` instead of `run.logs`: each step without its text, with `out` and `err` saying how much it has printed. The text itself comes in the `update_log` events, and `GetRun` has it whole.
+
 To follow a container’s logs on the same socket, send `{ "t": "stream", "id": "a", "kind": "container_logs", "params": { … } }`. Core replies with `{ "t": "data", "id": "a", "d": … }` until `{ "t": "end", "id": "a" }`. Both `vigil app logs -f` and `vigil ssh` use this protocol.
 
 ## OpenAPI

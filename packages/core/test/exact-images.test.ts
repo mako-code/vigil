@@ -278,14 +278,17 @@ test('an auto update waits for each service from its own newer image; the ones i
     x.exec('PRAGMA busy_timeout = 5000');
     x.prepare(`UPDATE resources SET info = ${sql} WHERE id = ?`).run(id);
     x.close();
+    // Core keeps the apps it read: a write of another one has it read them again
+    return app(`nudge${++nudges}`, { source: 'vigil' });
   };
+  let nudges = 0;
   const hours = Date.now() - 2 * 3_600_000;
   // as an earlier Vigil left it: one time for the whole app, from db's newer image
-  edit(`json_set(json_remove(info, '$.update_seen'), '$.first_seen_update', ${hours})`);
+  await edit(`json_set(json_remove(info, '$.update_seen'), '$.first_seen_update', ${hours})`);
   pushed(web);
   assert.deepEqual(await autoUpdate(id), [], "web's hour starts now");
   assert.equal((await info(id)).update_seen.db.at, hours);
-  edit(`json_set(info, '$.update_seen.web.at', ${hours})`);
+  await edit(`json_set(info, '$.update_seen.web.at', ${hours})`);
   const [u] = await autoUpdate(id);
   ok(u);
   assert.equal(runs('wait-db-1'), `running ${d1}`, 'redeploying every service leaves db alone');

@@ -57,6 +57,7 @@ import {
   type SyncFile,
   type SyncProblem,
   type Unread,
+  type SkippedValue,
 } from '@vigil/shared/sync-format';
 import { busyFor, execute, read, startExecution, write, type ApiContext, type ExecuteContext } from '../api.ts';
 import { agent, coreHostServer } from '../agents.ts';
@@ -689,6 +690,7 @@ interface Declared {
   roles: { name: string; doc: { kind: 'Role'; name: string; config: Obj }; file: string; line: number }[];
   problems: SyncProblem[];
   unread: Unread[];
+  skipped: SkippedValue[];
 }
 
 /** Read files against Core's state: references to what exists or what the files declare. */
@@ -705,6 +707,7 @@ function readDeclared(files: FileContents[], o: { walked?: Set<string>; unknownK
     roles: [],
     problems: r.problems,
     unread: r.unread,
+    skipped: r.skipped,
   };
   for (const x of r.resources) {
     let config: Obj;
@@ -1122,17 +1125,11 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
     // whether a name is a secret is the secret's own: an entry that says it plain decides, else it is one
     const kind = new Map<string, boolean>();
     for (const v of declared.variables) kind.set(secretKey(v.path, v.name), (kind.get(secretKey(v.path, v.name)) ?? true) && v.is_secret);
+    const unsure = [...declared.skipped];
     for (const v0 of declared.variables) {
       let v: VarDecl = { ...v0, is_secret: kind.get(secretKey(v0.path, v0.name)) ?? v0.is_secret };
-      // a value skipped is still declared: with deletes on, the stored values of its name are not taken for left out
-      const skipped = () =>
-        declared.unread.push({
-          level: 'error',
-          ...where(v),
-          code: 'err.sync.skippedValue',
-          params: { name: planLabel(v) },
-          names: [v.name],
-        });
+      // a value skipped is still declared: with deletes on, the stored ones it may mean are not taken for left out
+      const skipped = () => void unsure.push({ ...where(v), path: v.path, name: v.name });
       if (v.env && !findEnv(v.env)) {
         skipped();
         plan.problems.push({ level: 'warning', ...where(v), code: 'err.sync.noSuchEnv', params: { name: planLabel(v), env: v.env } });
@@ -1207,6 +1204,13 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
     if (c.delete) {
       for (const v of all) {
         if (keys.has(varKey(v))) continue;
+        // (a value for one environment, server or swarm: what is skipped never means the base one)
+        const maybe = v.env || v.scope ? unsure.find((x) => x.name === v.name && x.path === v.path) : undefined;
+        if (maybe) {
+          const { file, line, col } = maybe;
+          plan.problems.push({ level: 'warning', file, line, col, code: 'err.sync.valueKept', params: { name: planLabel(v) } });
+          continue;
+        }
         plan.varOps.push({ kind: 'Delete', v });
         plan.secret_changes.push({
           target: { type: 'Secret', id: varKey(v) },

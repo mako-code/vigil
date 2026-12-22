@@ -319,9 +319,14 @@ export function cronSteps(
 }
 
 const WAIT_UNITS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
-/** How long a workflow's Wait step waits, in milliseconds: a number of them, or 30s, 5m, 1h; undefined for anything else. */
+/**
+ * How long a workflow's Wait step waits, in milliseconds: a number of them, or 30s, 5m, 1h; nothing, or less than none, is
+ * no wait; undefined for anything else.
+ */
 export function waitMs(v: unknown): number | undefined {
-  const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)?$/i.exec(typeof v === 'number' || typeof v === 'string' ? String(v).trim() : '');
+  const text = typeof v === 'number' || typeof v === 'string' ? String(v).trim() : v == null ? '' : undefined;
+  if (text === '' || Number(text) < 0) return 0;
+  const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)?$/i.exec(text ?? '-');
   return m ? Math.round(Number(m[1]) * WAIT_UNITS[(m[2] ?? 'ms').toLowerCase()]!) : undefined;
 }
 

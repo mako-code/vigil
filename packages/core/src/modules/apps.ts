@@ -894,8 +894,8 @@ function composeSpec(
     files: composeFiles(s),
     write,
     env_files: envFiles,
-    extra_args: s.config.up_args.flatMap((a) => argWords(a, ip)),
-    build_extra_args: s.config.build_args.flatMap((a) => argWords(a, ip)),
+    extra_args: extraArgs(s.config.up_args, ip),
+    build_extra_args: extraArgs(s.config.build_args, ip),
     wrapper: wrapper?.command.split(WRAPPER_COMMAND).join(AGENT_COMPOSE_COMMAND),
     wrapper_env: wrapper?.env,
     wrapper_own_env: wrapper?.own_env,
@@ -907,6 +907,12 @@ function composeSpec(
     skip_secret_interp: s.config.skip_secret_interp || undefined,
   };
 }
+
+/**
+ * An app's extra arguments. An option written with its value in one entry (`--pull always`), which compose would not
+ * know, is read as words; any other entry is one argument, its spaces with it (`NOTE=two words`).
+ */
+const extraArgs = (xs: string[], ip: Interpolator) => xs.flatMap((x) => (/^\s*--?[a-z][\w-]*\s/i.test(x) ? argWords(x, ip) : [ip.arg(x)]));
 
 /** An image app's registry login (its image's registry, or its Build's); undefined for any other app. */
 function imageRegistry(s: App, held?: string[]) {

@@ -58,6 +58,14 @@ export interface SyncProblem {
   params: Record<string, unknown>;
 }
 export type Unread = SyncProblem & { names?: string[] };
+/** A secret's value for one environment, server or swarm that is not there, or not named as one. */
+export interface SkippedValue {
+  file: string;
+  line?: number;
+  col?: number;
+  path: string;
+  name: string;
+}
 export type DocKind = ResourceType | 'Secret' | 'UserGroup' | 'Role';
 export const DOC_KINDS: readonly DocKind[] = [...RESOURCE_TYPES, 'Secret', 'UserGroup', 'Role'];
 /** what is not a resource: a secret's value, a group, a role */
@@ -122,6 +130,8 @@ export interface ReadResult {
    * `names`: it speaks only for what has one of these names.
    */
   unread: Unread[];
+  /** values left out because what they say of their place is not one: declared all the same */
+  skipped: SkippedValue[];
   /** each file read and how many documents it declares */
   files: { path: string; declares: number }[];
 }
@@ -705,7 +715,7 @@ interface Pending {
 /** Read a blueprint's files: every declaration with its place, and every problem at file:line:col. */
 export function readSyncFiles(files: SyncFile[], o: ReadOptions = {}): ReadResult {
   const problems: SyncProblem[] = [];
-  const out: ReadResult = { resources: [], secrets: [], groups: [], roles: [], problems, unread: [], files: [] };
+  const out: ReadResult = { resources: [], secrets: [], groups: [], roles: [], problems, unread: [], skipped: [], files: [] };
   const pending: Pending[] = [];
   const unknownLevel = o.unknownKeys ?? 'warning';
   for (const f of files) {
@@ -898,10 +908,7 @@ function readSecret(
   }
   const e = r.data;
   const env = e.env === 'base' ? '' : e.env;
-  const skipped = () => {
-    const { doc: _d, ...at } = place;
-    out.unread.push({ level: 'error', ...at, code: 'err.sync.skippedValue', params: { name: e.name }, names: [e.name] });
-  };
+  const skipped = () => void out.skipped.push({ file: place.file, line: place.line, col: place.col, path: e.path, name: e.name });
   let target: string | undefined;
   if (e.target) {
     const m = /^\s*(server|swarm)\s*:\s*(.+?)\s*$/i.exec(e.target);
@@ -945,7 +952,7 @@ const secretLabel = (v: Obj) => {
 /** Text that does not parse and says one of Vigil's kinds (in a document, a list's item, JSON): a blueprint's file with a mistake in it. */
 function saysKind(text: string): boolean {
   if (/^["']?apiVersion["']?\s*:/m.test(text)) return false; // Kubernetes has a Secret and a Role too
-  return [...text.matchAll(/^[\s{[-]*["']?kind["']?\s*:\s*["']?(\w*)/gim)].some(
+  return [...text.matchAll(/^[ \t{[-]*["']?kind["']?[ \t]*:[ \t]*["']?(\w*)/gim)].some(
     ([, word]) => !word || DOC_KINDS.some((k) => k.toLowerCase() === word.toLowerCase()),
   );
 }

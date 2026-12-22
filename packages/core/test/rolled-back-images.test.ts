@@ -264,6 +264,7 @@ test('an extra argument written with its value in one entry, as the settings pag
   const id = await app('args', {
     compose: `services:\n${service('web', at)}`,
     up_args: ['--pull always', "--scale 'web=1'", '--wait'],
+    build_args: ['--build-arg', 'NOTE=two words'],
   });
   ok(await v.run('DeployApp', { app: id }));
   assert.equal(runs('args-web-1'), `running ${first}`);

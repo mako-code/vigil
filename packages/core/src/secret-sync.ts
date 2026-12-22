@@ -161,10 +161,12 @@ interface Source {
   unusable: { name: string; source: string }[];
   /** the names several secrets give, with those secrets */
   clashes: Map<string, string[]>;
+  /** secrets a nearer folder has one of the same name for, which is the one pushed */
+  covered: { name: string; source: string; by: string }[];
 }
 /** What Vigil has for a sync now: each GitHub name with the secret it comes from and its value's digest (never the value). */
 function sourceOf(c: SecretSyncConfig, env: SecretEnv): Source {
-  const usable: (Wanted & { name: string })[] = [];
+  const usable: (Wanted & { name: string; own: string; depth: number })[] = [];
   const unusable: { name: string; source: string }[] = [];
   const skip = new Set(c.exclude);
   for (const s of listSecrets({ path: c.source.path, recursive: c.source.recursive })) {
@@ -174,27 +176,44 @@ function sourceOf(c: SecretSyncConfig, env: SecretEnv): Source {
     const gh = githubNameFor(c, s.name);
     const source = `${s.path === '/' ? '' : s.path}/${s.name}`;
     if (!githubSecretNameOk(gh)) unusable.push({ name: gh, source });
-    else usable.push({ name: gh, source, digest: hit.version.digest, secret_id: s.id });
+    else
+      usable.push({
+        name: gh,
+        source,
+        digest: hit.version.digest,
+        secret_id: s.id,
+        own: s.name,
+        depth: s.path.split('/').filter(Boolean).length,
+      });
   }
-  // one name on GitHub holds one secret. Where several give the same (in capitals, renamed onto each other, or of the
-  // same name in two folders) none is pushed: whichever Vigil picked, the other's value would stand under its name
+  // one name on GitHub holds one secret. A folder's own wins over one of the same name further down. Where several
+  // others give the same (in capitals, renamed onto each other, or of the same name in two folders beside each other)
+  // none is pushed: whichever Vigil picked, the other's value would stand under its name
   const wanted: Source['wanted'] = new Map();
   const clashes: Source['clashes'] = new Map();
-  for (const [name, all] of Map.groupBy(usable, (x) => x.name))
-    if (all.length === 1) wanted.set(name, all[0]);
-    else
+  const covered: Source['covered'] = [];
+  for (const [name, all] of Map.groupBy(usable, (x) => x.name)) {
+    const near = Math.min(...all.map((x) => x.depth));
+    const [first, second] = all.filter((x) => x.depth === near);
+    if (!second && all.every((x) => x.own === first!.own)) {
+      wanted.set(name, first!);
+      for (const x of all) if (x !== first) covered.push({ name, source: x.source, by: first!.source });
+    } else
       clashes.set(
         name,
         all.map((x) => x.source),
       );
-  return { wanted, unusable, clashes };
+  }
+  return { wanted, unusable, clashes, covered };
 }
 
 /** Where every name stands, from what Vigil has, what it pushed and what GitHub listed when it was last asked. */
 function planSync(r: SyncRow): SecretSyncItem[] {
   const c = configOf(r);
   const env = findEnv(c.source.environment);
-  const { wanted, unusable, clashes }: Source = env ? sourceOf(c, env) : { wanted: new Map(), unusable: [], clashes: new Map() };
+  const { wanted, unusable, clashes, covered }: Source = env
+    ? sourceOf(c, env)
+    : { wanted: new Map(), unusable: [], clashes: new Map(), covered: [] };
   const pushed = new Map(itemsOf(r.id).map((i) => [i.name, i]));
   const remote = new Map(json<Remote[]>(r.remote, []).map((x) => [x.name.toUpperCase(), x]));
   const asked = r.checked_at !== null;
@@ -234,6 +253,8 @@ function planSync(r: SyncRow): SecretSyncItem[] {
         pushed_at: pushed.get(name)?.pushed_at ?? null,
         remote_updated_at: remote.get(name)?.updated_at ?? '',
       });
+  for (const x of covered)
+    out.push({ name: x.name, source: x.source, state: 'covered', clashes_with: [x.by], pushed_at: null, remote_updated_at: '' });
   for (const u of unusable) out.push({ name: u.name, source: u.source, state: 'unusable', pushed_at: null, remote_updated_at: '' });
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }

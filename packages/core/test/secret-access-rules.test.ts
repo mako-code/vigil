@@ -194,7 +194,7 @@ test('no write of a secret goes through for a Manage key limited to one app, and
   assert.equal((await v.read<any>('GetApprovalRequest', { id: ids.request })).status, 'pending');
 });
 
-test("inside its reveal paths a limited key reads and uses, and still changes nothing; an app's links stay savable", async () => {
+test("a limited key reads inside its reveal paths, uses what its person may, and changes no secret; an app's links stay savable", async () => {
   await set('SARKEY', 'sar-value-1', { path: '/sar' });
   const inside = await key('sar paths', 'Manage', {
     resources: [
@@ -210,13 +210,10 @@ test("inside its reveal paths a limited key reads and uses, and still changes no
   );
   assert.equal((await inside('SetSecrets', { changes: [{ path: '/sar', name: 'SARKEY', value: 'x' }] })).status, 403);
   assert.equal((await inside('DeleteSecret', { path: '/sar', name: 'SARKEY' })).status, 403);
-  // Use goes no further than Reveal: what it could read out it may name, and nothing else
+  // what an app it saves names is its person's to use, as before: such an app goes on deploying
   const names = (ref: string) => inside('UpdateApp', { app: ids.app, config: { environment: `A=\${{ secrets['${ref}'] }}\n` } });
   assert.equal((await names('/sar/SARKEY')).status, 200);
-  const outside = await names(`/${FOLDER}/${NAME}`);
-  assert.equal(outside.status, 403, outside.text);
-  assert.match(outside.json.error, /API key sar paths/);
-  // the app names a secret now: a key that may not use it still changes what runs nothing
+  assert.equal((await names(`/${FOLDER}/${NAME}`)).status, 200);
   assert.equal((await kmanage('UpdateApp', { app: ids.app, config: { links: ['https://seen.example'] } })).status, 200);
 });
 

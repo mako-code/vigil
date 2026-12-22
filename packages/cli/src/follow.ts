@@ -131,7 +131,10 @@ export function followRun(id: string, options: FollowOptions): Promise<Result> {
       );
     }
     if (!socket) return fallback();
-    socket.once('open', check);
+    socket.once('open', () => {
+      socket.send(JSON.stringify({ t: 'runs', output: false }));
+      void check();
+    });
     socket.on('error', fallback);
     socket.once('close', fallback);
     socket.on('message', (raw) => {

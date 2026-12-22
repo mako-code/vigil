@@ -1338,7 +1338,7 @@ export interface Reads {
       unlocked: boolean;
     };
   };
-  /** One secret sync with every name and where it stands (new, changed, missing or drifted on GitHub, in sync, removed, unmanaged, not a name GitHub takes, or a clash: several secrets give the same name, and none of them is pushed), and whether the GitHub App holds what it needs. Never a value. Admins only */
+  /** One secret sync with every name and where it stands (new, changed, missing or drifted on GitHub, in sync, removed, unmanaged, not a name GitHub takes, a clash: several secrets give the same name, and none of them is pushed, or covered: a nearer folder has one of the same name, which is pushed), and whether the GitHub App holds what it needs. Never a value. Admins only */
   GetSecretSync: {
     params: {
       sync: string;
@@ -11028,7 +11028,7 @@ type SyncDiff = {
   line?: number;
   col?: number;
 };
-type SyncItemState = "new" | "changed" | "missing" | "drifted" | "in_sync" | "removed" | "unmanaged" | "unusable" | "clash";
+type SyncItemState = "new" | "changed" | "missing" | "drifted" | "in_sync" | "removed" | "unmanaged" | "unusable" | "clash" | "covered";
 type SystemInformation = {
   name?: string;
   os?: string;

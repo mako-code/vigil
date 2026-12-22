@@ -138,8 +138,8 @@ function work(target: Target, delay: number) {
 
 /**
  * Queue work to start once the resource is free, behind what waits already. False when the same work waits: it is folded
- * into that one and keeps its place (whose run then answers for the commits of both), or with `replace` (a CI body),
- * takes the place of it and goes last: what came between the two is older.
+ * into that one (whose run then answers for the commits of both), or with `replace` (a CI body), takes the place of it.
+ * Either way it goes last: what came between the two is older, and must not run after it.
  */
 export function queueAfter(target: Target, name: string, job: QueuedJob, o: { replace?: boolean } = {}): boolean {
   ensureQueue();
@@ -155,7 +155,7 @@ export function queueAfter(target: Target, name: string, job: QueuedJob, o: { re
     target.id,
     JSON.stringify({ ...(keep ? waits : job), ...(reports.length ? { reports } : {}) }),
     // after everything that waits, whatever the clock says
-    keep ? row!.ts : Math.max(Date.now(), (inLine(target, true)?.ts ?? 0) + 1),
+    Math.max(Date.now(), (inLine(target, true)?.ts ?? 0) + 1),
   );
   work(target, 500);
   return !waits;

@@ -57,8 +57,20 @@ export type SecretSyncConfig = z.infer<typeof SecretSyncConfigSchema>;
  *   unmanaged  GitHub has it, Vigil never pushed it (shown; never changed, never removed)
  *   unusable   Vigil has it, and GitHub takes no secret of that name (rename it in the sync)
  *   clash      another secret in Vigil gives the same name on GitHub (`clashes_with`): none of them is pushed
+ *   covered    a secret of the same name in a nearer folder (`clashes_with`) is pushed in its place
  */
-export const SYNC_ITEM_STATES = ['new', 'changed', 'missing', 'drifted', 'in_sync', 'removed', 'unmanaged', 'unusable', 'clash'] as const;
+export const SYNC_ITEM_STATES = [
+  'new',
+  'changed',
+  'missing',
+  'drifted',
+  'in_sync',
+  'removed',
+  'unmanaged',
+  'unusable',
+  'clash',
+  'covered',
+] as const;
 export type SyncItemState = (typeof SYNC_ITEM_STATES)[number];
 export interface SecretSyncItem {
   /** the name on GitHub */
@@ -69,7 +81,7 @@ export interface SecretSyncItem {
   pushed_at: number | null;
   /** when GitHub last saw it change (its `updated_at`), when known */
   remote_updated_at: string;
-  /** clash: the other secrets that give the same name, as `/folder/NAME` */
+  /** clash: the other secrets that give the same name, as `/folder/NAME`; covered: the one pushed in its place */
   clashes_with?: string[];
   /** new: a secret of that name is on GitHub already, not from Vigil (a push replaces it) */
   replaces?: boolean;

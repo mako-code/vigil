@@ -556,12 +556,15 @@ export function mayReadRequest(id: string, user: User): boolean {
   return !!r && mayRead(r, user);
 }
 
+/** Theirs, whatever it is about: a person's own, or a CI job's (which waits for it); not what a limited key's person asked. */
+const askedFor = (r: RequestRow, user: User) => (!limitedKey(user) || !!user.key_scope?.ci) && requestersOf(r).has(user.id);
+
 /**
  * Whether this caller may see a request at all: theirs, on something they may read, or as an admin or an auditor. A
  * limited API key sees what its person asked for only where it reaches, as it does their runs (GetRun).
  */
 function mayRead(r: RequestRow, user: User): boolean {
-  if (isAdmin(user) || hasCapability(user, 'audit.read') || (!limitedKey(user) && requestersOf(r).has(user.id))) return true;
+  if (isAdmin(user) || hasCapability(user, 'audit.read') || askedFor(r, user)) return true;
   if (r.target_type === SECRET_ENV) {
     // a change of an environment's protection: whoever manages environments, and its approvers
     if (r.kind === PROTECTION) return hasCapability(user, 'secrets.environments.manage') || eligible(r, user) === '';
@@ -575,7 +578,7 @@ function mayRead(r: RequestRow, user: User): boolean {
 /** A request in a line; a secret change's names only the names the reader may see (an auditor and whoever asked: all). */
 function summaryFor(r: RequestRow, user: User): string {
   if (r.kind !== 'secret_change' || isAdmin(user) || hasCapability(user, 'audit.read')) return r.summary;
-  if (!limitedKey(user) && requestersOf(r).has(user.id)) return r.summary;
+  if (askedFor(r, user)) return r.summary;
   const change = r.change_id ? getChange(r.change_id) : undefined;
   const env = findEnv(r.target_id);
   const seen = change && env ? change.items.filter((i) => maySeeLine(user, env, i)) : [];

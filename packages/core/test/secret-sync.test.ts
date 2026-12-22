@@ -289,6 +289,9 @@ test('secrets that give one GitHub name are both shown and neither is pushed, wh
   await put('/clash/api', 'CL_TOKEN', 'api-token');
   await put('/clash/web', 'CL_TOKEN', 'web-token');
   await put('/clash/web', 'CL_FINE', 'fine');
+  // the folder's own wins over the same name further down, as it always did
+  await put('/clash', 'CL_NEAR', 'near');
+  await put('/clash/api', 'CL_NEAR', 'far');
   const rename = { [`CL_STRIPE_${U}`]: `CL_OTHER_${U}` };
   const d = await v.write<Detail>('UpdateSecretSync', { sync: made.id, config: config({ rename }) });
   const rows = d.items.filter((i) => i.name.startsWith('CL_')).map((i) => [i.name, i.source, i.state, i.clashes_with ?? []]);
@@ -304,11 +307,18 @@ test('secrets that give one GitHub name are both shown and neither is pushed, wh
       ...pair('CL_OTHER', `/clash/CL_OTHER_${U}`, `/clash/CL_STRIPE_${U}`),
       ...pair('CL_TOKEN', `/clash/api/CL_TOKEN_${U}`, `/clash/web/CL_TOKEN_${U}`),
       [`CL_FINE_${U}`, `/clash/web/CL_FINE_${U}`, 'new', []],
+      [`CL_NEAR_${U}`, `/clash/CL_NEAR_${U}`, 'new', []],
+      [`CL_NEAR_${U}`, `/clash/api/CL_NEAR_${U}`, 'covered', [`/clash/CL_NEAR_${U}`]],
     ]),
   );
-  assert.equal(d.pending, 1);
+  assert.equal(d.pending, 2);
   const done = await v.write<Detail>('ApplySecretSync', { sync: made.id });
-  assert.deepEqual([done.run!.written, done.run!.removed], [[`CL_FINE_${U}`], []], 'and nothing pushed before is taken away');
+  assert.deepEqual(
+    [[...done.run!.written].sort(), done.run!.removed],
+    [[`CL_FINE_${U}`, `CL_NEAR_${U}`], []],
+    'and nothing pushed before is taken away',
+  );
+  assert.equal(fake.secretValue(REPO, `CL_NEAR_${U}`), 'near');
   assert.equal(fake.secretValue(REPO, `CL_KEY_${U}`), 'upper');
   await v.write('DeleteSecretSync', { sync: made.id });
 });
