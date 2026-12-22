@@ -178,7 +178,7 @@ test('many deploys cut off at once start their workflow one after another', { ti
   for (const id of ids) assert.equal((await alertsOf('AppDeployFailed', id)).length, 1);
 });
 
-test('a volume backup cut off opens its alert', { timeout: 120_000 }, async () => {
+test('a volume backup Core stopped in is followed to its end: listed, or its alert opens', { timeout: 120_000 }, async () => {
   dind('volume', 'create', `${P}-vol`);
   // takes no room, and a while to read
   dind('run', '--rm', '-v', `${P}-vol:/v`, 'busybox:1.37', 'sh', '-c', 'truncate -s 20G /v/a');
@@ -188,10 +188,17 @@ test('a volume backup cut off opens its alert', { timeout: 120_000 }, async () =
   await sleep(1500);
   await end('SIGKILL');
   v = await start();
-  const run = await v.read('GetRun', { id });
-  assert.equal(run.logs.at(-1).stage, 'Interrupted', v.logsOf(run));
-  const alert = await until('the alert', async () => (await alertsOf('VolumeBackupFailed', server))[0]);
-  assert.deepEqual([alert.data.volume, alert.data.run_id], [`${P}-vol`, id]);
+  // its agent may have made it meanwhile, or have gone with Core (volume-cut-off.test.ts has each case)
+  const run = await until('its end', async () => {
+    const r = await v.read('GetRun', { id });
+    return r.status === 'Complete' ? r : undefined;
+  });
+  const listed = await v.read<any[]>('ListVolumeBackups', { server, volume: `${P}-vol` });
+  const alerts = await alertsOf('VolumeBackupFailed', server);
+  assert.deepEqual(
+    [listed.length, alerts.map((a: any) => [a.data.volume, a.data.run_id])],
+    run.success ? [1, []] : [0, [[`${P}-vol`, id]]],
+  );
 });
 
 test(
