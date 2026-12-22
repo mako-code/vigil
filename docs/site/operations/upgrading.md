@@ -128,6 +128,7 @@ The app can't upgrade:
 
 - **The agent inside Core.** It upgrades with Core.
 - **An agent that doesn't run in a container** (a service, a checkout), or runs from another image. Its **Agent upgrade** section says why, and how to do it by hand.
+- **An agent started with `docker run --rm`.** Docker removes it when it stops, so there would be nothing to go back to: the upgrade is refused before anything is touched. Start it again without `--rm`.
 
 For an agent container, pull the new image and start it again with the same settings and the same `/etc/vigil`:
 

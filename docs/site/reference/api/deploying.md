@@ -351,6 +351,7 @@ Returns a list of records.
 | `message` | string | No |
 | `ref` | DeployRef | No |
 | `images` | object | No |
+| `ran` | object | No |
 | `author_id` | string | No |
 | `id` | string | Yes |
 | `ts` | number | Yes |

@@ -1381,7 +1381,7 @@ The files and folders at a path inside a volume.
 | `volume` | string | required |
 | `path` | string |  |
 
-Returns `{ entries: object[] }`.
+Returns `{ entries: object[], total?: number }`.
 
 ```http
 POST /api/v1/BrowseVolume
@@ -1459,6 +1459,7 @@ Returns a record.
 
 | Field | Type | Required |
 |---|---|---|
+| `here` | number | No |
 | `path` | string | Yes |
 | `entries` | BackupFolderEntry[] | Yes |
 | `total` | number | Yes |
@@ -1555,7 +1556,7 @@ A text file inside a volume (the viewer's size limit applies).
 | `volume` | string | required |
 | `path` | string | required |
 
-Returns `{ contents: string, truncated: boolean }`.
+Returns `{ contents: string, truncated: boolean, utf8?: boolean }`.
 
 ```http
 POST /api/v1/ReadVolumeFile

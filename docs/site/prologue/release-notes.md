@@ -14,6 +14,63 @@ Each release is published as three images, `ghcr.io/mako-code/vigil-core`, `ghcr
 
 The API, the file formats, the settings and the environment variables keep their names within a major version. [Compatibility](/reference/compatibility) says what that promise covers.
 
+## 1.1.4 {#v1-1-4}
+
+A release of fixes. The most serious ones: one very long line of output could end the agent, a rollback could start the broken image again, some volume backups could not be restored, and changing one variable of an app could damage the others. Upgrade Core and every agent, and read [what changes](./upgrade#v1-1-4).
+
+### Security
+
+- **People who leave.** Deleting an account now ends its share links and withdraws its approval requests, as deactivating it does. Before, a deleted person's request could still be approved.
+- **Two-step sign-in.** Groups given by name in `VIGIL_SECURITY_POLICY` asked nobody for two-step sign-in. A group that the policy names can no longer be deleted, which turned the requirement off without a word. Someone who joins such a group later gets the full time to set it up.
+- **Vulnerability policy.** With **All deploys** on, Vigil scanned the images of the last deploy. It now scans [the ones about to start](/deploying/deploy-safety), also on a first deploy and a rollback by hand.
+- **Audit log.** A long name with an emoji at the wrong place made the log look tampered with. A chain broken that way verifies again. Syslog events to a receiver that asked for a client certificate were counted as delivered; they are now sent again, and the failure shows.
+- **Secrets on screen** are hidden as soon as your session ends.
+
+### Deploys, builds and Git
+
+- **Rollback** runs exactly the images that ran, by digest, on servers and swarms. A `latest` that turned out broken was started again before. An auto update does not bring back an image you rolled back from. A rollback also works after the branch or tag is gone, and never writes `«secret»` into a file.
+- **Pushes.** GitLab, Gitea, Forgejo and Bitbucket pushes of commits older than a day are no longer refused. Every branch and tag of one Bitbucket push counts. Moving a tag deploys again. A push to one branch no longer cancels the build of another ref.
+- **Updates.** Private images are checked with the app's own registry account. A registry that does not answer is shown as a failed check, not as "no newer image". Each service has its own waiting time.
+- **Deploy if changed** notices a changed environment, secret or setting.
+- **Environment.** A secret such as `pass #word` reaches the container whole. Compose cut it at the `#`.
+- **Redeploy after a build** waits for a deploy that is still running, instead of being skipped.
+- **Pipelines.** `vigil deploy --wait` keeps asking for two minutes when Core does not answer.
+- A Git submodule that moved to a new address, a registry account with capital letters, and `${TAG:-main}` in an image name now work.
+
+### Servers, volumes and swarms
+
+- **The agent** no longer ends when a command prints a line longer than 8,192 characters, and an error in one call fails only that call.
+- **Volume backups.** Volumes with links that point elsewhere, long folder names or very many files can be backed up and restored. A restore checks the free space before it clears anything. Containers in a restart loop and swarm services are stopped too, so nothing writes to the volume meanwhile. Two backup rules due at once both run.
+- **Browsing a volume** works for private folders such as a database's, and for folders with very many files. A file that is not UTF-8 text is no longer offered for editing, which damaged it.
+- **Stop all containers** leaves Vigil's own container running.
+- **Rotating a swarm config or secret** waits for each service, and puts all of them back when one refuses the new value.
+- **Logs** show long lines as they were printed. **Run a command** returns when the command ends in a comment, `&` or `;`.
+- A global swarm service that no node may run no longer makes the swarm critical.
+
+### Blueprints, workflows, alerts and import
+
+- **Large files.** Saving an app or planning a blueprint with thousands of lines no longer blocks Core.
+- **Blueprints.** An app declared with only `repo` or `service` gets the right source. Changes to roles alone are applied. Swarms, masked addresses and workflows that use `${{ inputs.X }}` no longer keep a blueprint pending or stop its plan. **Commit** keeps what a colleague pushed in the meantime.
+- **Cancel** stops everything the run started, also what a step started on several resources.
+- **Workflows** that start themselves are stopped. Schedules say when they really run.
+- **Alerts.** A channel always hears that an alert ended, also after a restart. Long reports are shortened to what each service accepts. Failed workflows and builds arrive on ntfy and Pushover as failures.
+- **Checks** with the same name on one app are refused; the second was never run.
+- **Import** reads `.env` files by Compose's rules, so values with quotes, comments, `${OTHER}` and several lines arrive as they were. What cannot be taken over is named.
+- **Secrets.** YAML and JSON imports keep `0123` and `1.10` as written, and a `.env` import names the lines it cannot read. A secret made again under a deleted name no longer inherits the old rotation, which replaced its value.
+- **Directory and SCIM.** A person whose Vigil name differs from the directory's is no longer signed out every few minutes. A refused SCIM change changes nothing.
+
+### In the app
+
+- **Your work is kept.** Changing one variable leaves every other line and comment as it was. Words typed while a save is under way stay. A pasted key or certificate keeps its lines, and stays hidden.
+- **When your session ends**, Vigil asks you to [sign in over the page](/security/sessions#when-a-session-ends-by-itself), and what you typed is still there.
+- **When someone deletes what you have open**, the page says who did, and lets you copy what you typed.
+- **Terminals** whose shell ended offer **Open it again**.
+- **Logs** mark the place where lines are missing after a lost connection.
+- **Activity** gets the days right after midnight and when the clocks change, and **Show older** skips nothing.
+- `vigil run DeployApp shop commit=12e4567` deploys that commit, and `vigil ssh web rm -f file` passes every option on to the server.
+
+[Upgrade from 1.1.3](./upgrade#v1-1-4).
+
 ## 1.1.3 {#v1-1-3}
 
 This release fixes several security problems that let people with limited access reach further than their grants: see the [security advisory](https://github.com/mako-code/vigil/security/advisories/GHSA-fqr9-jpxc-859w). Upgrade Core and every agent, and read [what to check](./upgrade#v1-1-3).

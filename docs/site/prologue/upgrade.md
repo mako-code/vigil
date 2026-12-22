@@ -72,6 +72,25 @@ A database moves to the new version's schema when Core starts, and an older Core
 
 ## By version {#by-version}
 
+### 1.1.4 {#v1-1-4}
+
+Upgrade Core first, then every agent: many of the [fixes](./release-notes#v1-1-4) are in the agent. Until a server's agent is upgraded, a rollback there goes by tag and images built on that server are not scanned; the run says so. No database migration or configuration change is needed. Some things behave differently:
+
+- **Two-step sign-in.** People in a group that `VIGIL_SECURITY_POLICY` gives by name are now asked to set it up. Their time to do so counts from the upgrade.
+- **Vulnerability policy.** With **All deploys** on, a first deploy and a rollback by hand can now be held up. A rollback that Vigil makes itself after a failed deploy never is.
+- **Syslog.** A receiver that asks for a client certificate now shows as failing. Its events were lost before.
+- **Deploy if changed** may redeploy an app once, if its settings or secrets changed since its last deploy.
+- **Environment values.** A secret that stands alone on its line, or a value you type on the app's page, is now written in quotes where Compose would cut it: `pass #word` arrived as `pass`. The next deploy gives the container the whole value. Lines you put in quotes yourself stay as they are. In a longer line, such a secret stops the deploy with a message that names it.
+- **Volume backups with stop** now scale a swarm service to 0 and back. A global service is refused, because it cannot be scaled.
+- **Restoring a volume** brings back links that point outside it. When you restore single files, such a link is left out and named.
+- **Rotating a swarm config or secret** takes longer, because Vigil waits for each service.
+- **Blueprints.** An app that 1.1.3 created from a file without `source` stays as it is until the file says `source: git` (or what it is). An `environment` written as a map with quotes, ` #` or line breaks, and a channel stored by name, show one pending change.
+- **Workflows.** A script can no longer start its own workflow.
+- **Checks.** Two checks with one name on an app both run, but the next change to its checks asks you to rename one.
+- **CLI.** Put options for `vigil ssh` before the server's name: everything after it goes to the server.
+
+At its first start, Core closes alerts of audit destinations that are off or gone, and ends share links and requests of deleted accounts.
+
 ### 1.1.3 {#v1-1-3}
 
 Upgrade soon if anyone besides you has an account. Upgrade Core first, then every remote agent: part of the [security fixes](./release-notes#v1-1-3) is in the agent. No database migration or configuration change is needed. Some things now ask for more than they did:
