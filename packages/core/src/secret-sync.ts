@@ -166,7 +166,7 @@ interface Source {
 }
 /** What Vigil has for a sync now: each GitHub name with the secret it comes from and its value's digest (never the value). */
 function sourceOf(c: SecretSyncConfig, env: SecretEnv): Source {
-  const usable: (Wanted & { name: string; own: string; depth: number })[] = [];
+  const usable: (Wanted & { name: string; own: string; path: string })[] = [];
   const unusable: { name: string; source: string }[] = [];
   const skip = new Set(c.exclude);
   for (const s of listSecrets({ path: c.source.path, recursive: c.source.recursive })) {
@@ -183,21 +183,20 @@ function sourceOf(c: SecretSyncConfig, env: SecretEnv): Source {
         digest: hit.version.digest,
         secret_id: s.id,
         own: s.name,
-        depth: s.path.split('/').filter(Boolean).length,
+        path: s.path,
       });
   }
-  // one name on GitHub holds one secret. A folder's own wins over one of the same name further down. Where several
+  // one name on GitHub holds one secret. A folder's own wins over one of the same name in the folders under it. Where several
   // others give the same (in capitals, renamed onto each other, or of the same name in two folders beside each other)
   // none is pushed: whichever Vigil picked, the other's value would stand under its name
   const wanted: Source['wanted'] = new Map();
   const clashes: Source['clashes'] = new Map();
   const covered: Source['covered'] = [];
   for (const [name, all] of Map.groupBy(usable, (x) => x.name)) {
-    const near = Math.min(...all.map((x) => x.depth));
-    const [first, second] = all.filter((x) => x.depth === near);
-    if (!second && all.every((x) => x.own === first!.own)) {
-      wanted.set(name, first!);
-      for (const x of all) if (x !== first) covered.push({ name, source: x.source, by: first!.source });
+    const first = all.find((x) => all.every((y) => y === x || (y.own === x.own && y.path.startsWith(x.path === '/' ? '/' : `${x.path}/`))));
+    if (first) {
+      wanted.set(name, first);
+      for (const x of all) if (x !== first) covered.push({ name, source: x.source, by: first.source });
     } else
       clashes.set(
         name,
