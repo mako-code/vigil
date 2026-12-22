@@ -108,4 +108,11 @@ test('tags and group members: what somebody else put in or took out stays so', a
   await v.write('SetUsersInUserGroup', { user_group: group.id, users: ['ltp-ada'], was_users: [] });
   const next = await v.write<any>('SetUsersInUserGroup', { user_group: group.id, users: ['ltp-ben'], was_users: [] });
   assert.deepEqual(next.users.sort(), [await id('ltp-ada'), await id('ltp-ben')].sort());
+  // named as `users` is, by username, someone taken out is out
+  const out = await v.write<any>('SetUsersInUserGroup', {
+    user_group: group.id,
+    users: ['ltp-ada'],
+    was_users: ['ltp-ada', 'ltp-ben', 'ltp-gone'],
+  });
+  assert.deepEqual(out.users, [await id('ltp-ada')]);
 });

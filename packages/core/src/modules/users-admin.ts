@@ -94,7 +94,7 @@ type PermissionRow = {
 };
 
 // ------------------------------------------------------------------ lookups
-export function findUser(ident: string): User {
+function userNamed(ident: string): User | undefined {
   // the account with this id before one with this name (which of two rows an OR finds first is SQLite's choice)
   const r = core.db.get<UserRow>(
     'SELECT * FROM users WHERE id = ? OR username = ? ORDER BY (id = ?) DESC LIMIT 1',
@@ -102,8 +102,12 @@ export function findUser(ident: string): User {
     ident ?? '',
     ident ?? '',
   );
-  if (!r) throw new HttpError(404, { code: 'err.usersAdmin.noUserIdent', params: { ident } });
-  return rowToUser(r);
+  return r && rowToUser(r);
+}
+export function findUser(ident: string): User {
+  const u = userNamed(ident);
+  if (!u) throw new HttpError(404, { code: 'err.usersAdmin.noUserIdent', params: { ident } });
+  return u;
 }
 function rowToGroup(r: { id: string; name: string; data: string }): UserGroup {
   return {
@@ -776,7 +780,14 @@ export function registerUsersAdmin() {
     requireAdmin(ctx.user);
     const g = findGroup(p.user_group);
     const named = [...new Set((p.users ?? []).map((x) => findUser(x).id))];
-    const users = p.was_users ? mergeNames(g.users, p.was_users, named) : named;
+    const users = p.was_users
+      ? mergeNames(
+          g.users,
+          // by name or id, as `users` is; one who is gone since counts for nothing
+          p.was_users.map((x) => userNamed(x)?.id ?? x),
+          named,
+        )
+      : named;
     recordWrite(
       'SetUsersInUserGroup',
       SYS,
