@@ -42,6 +42,7 @@ import { focusWhenScrollable } from '../lib/scroll-focus';
 import { useCallback, useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { flushSync } from 'react-dom';
 import { looksLikeGitAddress, nextRuns, resourceNameProblem, type ResourceType } from '@vigil/shared';
+import type { Coded } from '@vigil/shared/i18n/core';
 import { StepForm, type StepFormStep } from '@/etro/ui/step-form';
 import { Switch } from '@/etro/ui/switch';
 import { RadioGroup, RadioGroupItem } from '@/etro/ui/radio-group';
@@ -112,7 +113,7 @@ import { UpdateLog } from './RunBrowser';
 import { isCancelled, waitForRun } from './run';
 import { FaultNotice } from './FaultNotice';
 import { Columns, Page, ResourceHeader } from './page';
-import { Msg, fmt, locale, t } from '../i18n';
+import { Msg, fmt, locale, t, tk } from '../i18n';
 
 /** the words of an error, plainly (Core's are in the reader's language already: lib/api) */
 const said = (e: unknown) => (e instanceof Error ? e.message : String(e));
@@ -1274,7 +1275,7 @@ export function useName(type: ResourceType, suggested: string): NameState {
     : final.length > 100
       ? t('parts.keepTheNameUnder100')
       : // the rest of the rule Core holds a name to (shared/text.ts), said here in the reader's language
-        resourceNameProblem(type, final)
+        resourceNameProblem(final)
         ? t('parts.nameControlChars')
         : list.some((r) => r.name === final && r.id !== made)
           ? t('parts.aVNamedNExists', { type, n: final })
@@ -1312,10 +1313,13 @@ export function NameField(p: { n: NameState; description?: ReactNode; alone?: bo
 export const zoneOf = (tz = ''): string =>
   tz || (store.core() as { timezone?: string } | null)?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
 
+/** why `nextRuns` gives none, in the person's language */
+export const unreadWords = (r: { error?: string; said?: Coded }) => (r.said ? tk(r.said.code, r.said.params, r.error) : r.error);
+
 /** what is wrong with a schedule, in words (undefined: it reads, or it is empty) */
 export function scheduleProblem(format: 'English' | 'Cron', text: string): string | undefined {
   if (!text.trim()) return undefined;
-  const error = nextRuns(format, text.trim(), zoneOf(), 1).error;
+  const error = unreadWords(nextRuns(format, text.trim(), zoneOf(), 1));
   return error ? t('parts.vigilCannotReadThisError', { error }) : undefined;
 }
 

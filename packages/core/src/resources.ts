@@ -576,7 +576,7 @@ export function toListItem<T extends ResourceType>(r: Resource<T>): ResourceList
  * not a name's.
  */
 function validName(name: string) {
-  const problem = resourceNameProblem('', name);
+  const problem = resourceNameProblem(name);
   if (problem) throw new HttpError(400, problem);
   return name.trim();
 }
@@ -588,8 +588,6 @@ export async function createResource<T extends ResourceType>(
 ): Promise<Resource<T>> {
   if (!RESOURCE_TYPES.includes(type)) throw new HttpError(400, { code: 'err.resources.unknownResourceTypeType', params: { type } });
   const name = validName(o.name);
-  const typeProblem = resourceNameProblem(type, name);
-  if (typeProblem) throw new HttpError(400, typeProblem);
   if (findResource(type, name)) throw new HttpError(409, { code: 'err.resources.typeNamedExists', params: { type, name } });
   const config = parseConfig(type, checkConfigKeys(type, o.config ?? {}));
   checkRefs(config as Record<string, unknown>, undefined, user);
@@ -728,11 +726,6 @@ export function updateMeta(
 export function renameResource(type: ResourceType, idOrName: string, name: string, user: User) {
   const r = getResource(type, idOrName);
   const n = validName(name);
-  // a new name holds to the rule a new resource's does
-  if (n !== r.name) {
-    const typeProblem = resourceNameProblem(type, n);
-    if (typeProblem) throw new HttpError(400, typeProblem);
-  }
   if (n !== r.name && findResource(type, n)) throw new HttpError(409, { code: 'err.resources.typeNamedExists', params: { type, name: n } });
   guardSave(type, { name: n, config: r.config }, r as Resource, user);
   checkKeySave(r, user);

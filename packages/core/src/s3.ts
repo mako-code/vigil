@@ -7,6 +7,7 @@
  * never followed (a body is never sent on to another address). Bodies are signed by their hash. Errors say what S3 said,
  * never the keys.
  */
+import type { Coded } from '@vigil/shared/i18n/core';
 import { trimTrailing } from '@vigil/shared/trim';
 import http, { type IncomingMessage } from 'node:http';
 import https from 'node:https';
@@ -22,27 +23,24 @@ export type S3Settings = VolumeBackupS3;
 const s3Endpoint = (c: S3Settings) => trimTrailing(c.endpoint || `https://s3.${c.region || 'us-east-1'}.amazonaws.com`, '/');
 
 /** What is wrong with S3 settings, in words, or undefined. Pure. */
-export function s3Problem(c: Partial<S3Settings> | null | undefined): string | undefined {
-  if (!c) return 'No S3 settings';
-  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(c.bucket ?? ''))
-    return 'A bucket name has 3 to 63 lowercase letters, digits, dots and dashes';
-  if (!/^[a-z0-9-]{1,40}$/.test(c.region || 'us-east-1')) return 'A region is written like eu-west-1';
+export function s3Problem(c: Partial<S3Settings> | null | undefined): Coded | undefined {
+  if (!c) return { code: 'err.s3.noSettings' };
+  if (!/^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/.test(c.bucket ?? '')) return { code: 'err.s3.aBucketName' };
+  if (!/^[a-z0-9-]{1,40}$/.test(c.region || 'us-east-1')) return { code: 'err.s3.aRegion' };
   if (!/^[A-Za-z0-9._/-]{0,200}$/.test(c.prefix ?? '') || (c.prefix ?? '').split('/').some((x) => x === '..' || x === '.'))
-    return 'A prefix has letters, digits, dots, dashes, underscores and slashes';
-  if (!c.access_key_id || !c.secret_access_key) return 'Give an access key id and a secret access key';
+    return { code: 'err.s3.aPrefix' };
+  if (!c.access_key_id || !c.secret_access_key) return { code: 'err.s3.giveKeys' };
   if (c.endpoint) {
     let u: URL;
     try {
       u = new URL(c.endpoint);
     } catch {
-      return 'The endpoint is not a URL';
+      return { code: 'err.s3.endpointNotAUrl' };
     }
-    if (u.protocol !== 'https:' && u.protocol !== 'http:') return 'The endpoint is an https URL';
-    if (u.username || u.password || u.search || u.hash || (u.pathname && u.pathname !== '/'))
-      return 'The endpoint is a scheme, a host and a port only (https://s3.example.com)';
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return { code: 'err.s3.endpointHttps' };
+    if (u.username || u.password || u.search || u.hash || (u.pathname && u.pathname !== '/')) return { code: 'err.s3.endpointOnlyHost' };
   }
-  if (!/^https:\/\//i.test(s3Endpoint(c as S3Settings)) && !c.allow_http)
-    return 'The endpoint is not https: allow plain http only for an S3 on this host or network';
+  if (!/^https:\/\//i.test(s3Endpoint(c as S3Settings)) && !c.allow_http) return { code: 'err.s3.endpointNotHttps' };
   return undefined;
 }
 

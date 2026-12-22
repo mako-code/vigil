@@ -225,10 +225,7 @@ test('names, references, paths, ids and links that would escape are refused', ()
 
 test('S3 settings: https unless allowed, no path or credentials in the endpoint, prefixes cannot climb', () => {
   const base = { bucket: 'b-1', region: 'us-east-1', prefix: '', access_key_id: 'AKID1234', secret_access_key: 'secret1234', endpoint: '' };
-  assert.equal(
-    s3Problem({ ...base, endpoint: 'http://minio:9000' }),
-    'The endpoint is not https: allow plain http only for an S3 on this host or network',
-  );
+  assert.equal(s3Problem({ ...base, endpoint: 'http://minio:9000' })?.code, 'err.s3.endpointNotHttps');
   assert.ok(s3Problem({ ...base, endpoint: 'https://u:p@s3.example' }));
   assert.ok(s3Problem({ ...base, endpoint: 'https://s3.example/other-bucket' }));
   assert.ok(s3Problem({ ...base, endpoint: 'file:///etc' }));

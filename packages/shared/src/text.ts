@@ -2,6 +2,7 @@
  * Text helpers both ends need: `${{ secrets.NAME }}` interpolation with secret redaction, KEY=value env parsing,
  * line lists, command joining, and name matching for batch executions (wildcards and \\regex\\).
  */
+import type { Coded } from './i18n/core.ts';
 import { trimTrailing } from './trim.ts';
 import { linearRegex, type LinearRegex } from './linear-regex.ts';
 
@@ -363,18 +364,17 @@ export function looksLikeGitAddress(text: string): boolean {
 }
 
 /**
- * What is wrong with a new resource's name, in Core's words (empty: nothing). The creation flows ask this, and Core
+ * What is wrong with a new resource's name (undefined: nothing). The creation flows ask this, and Core
  * refuses the same when a resource is made. Every type: given, at most 120 characters, no control or invisible
  * formatting characters (a name is shown in terminals and pages). An app's name may hold spaces
  * and capitals: its compose project is made from it (slugify).
  */
-export function resourceNameProblem(_type: string, name: string): string {
+export function resourceNameProblem(name: string): Coded | undefined {
   const n = name.trim();
-  if (!n) return 'A name is required';
-  if (n.length > 120) return 'Names are at most 120 characters';
-  if (/[\x00-\x1f\x7f-\x9f]|[\p{Cf}\p{Zl}\p{Zp}]/u.test(n))
-    return 'Names cannot contain control characters or invisible formatting characters';
-  return '';
+  if (!n) return { code: 'err.resources.nameRequired' };
+  if (n.length > 120) return { code: 'err.resources.nameTooLong' };
+  if (/[\x00-\x1f\x7f-\x9f]|[\p{Cf}\p{Zl}\p{Zp}]/u.test(n)) return { code: 'err.resources.nameCharacters' };
+  return undefined;
 }
 
 /** A safe name for folders, compose projects and container names. */

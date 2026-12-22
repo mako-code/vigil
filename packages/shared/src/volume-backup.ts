@@ -4,6 +4,7 @@
  * contract both ends share: the shapes, the agent methods, and the small pure helpers (names, ids, which backups a
  * rule's retention lets go, which volumes a rule takes).
  */
+import type { Coded } from './i18n/core.ts';
 import { trimTrailing } from './trim.ts';
 import type { Log } from './entities.ts';
 import type { ScheduleFormat } from './common.ts';
@@ -180,17 +181,16 @@ export function ruleVolumes(rule: Pick<VolumeBackupRule, 'volumes'>, names: stri
 }
 
 /** What is wrong with a rule, in words, or undefined. The schedule is checked by Core (toCron). */
-export function ruleProblem(r: Partial<VolumeBackupRule>): string | undefined {
-  if (!String(r.volumes ?? '').trim()) return 'Say which volumes: names, wildcards (data-*) or a regex between backslashes';
+export function ruleProblem(r: Partial<VolumeBackupRule>): Coded | undefined {
+  if (!String(r.volumes ?? '').trim()) return { code: 'err.volumes.ruleVolumes' };
   const p = patternProblem(String(r.volumes));
-  if (p) return `The volumes pattern does not run: ${p}`;
-  if (!String(r.schedule ?? '').trim()) return 'Say when: for example "every day at 03:00"';
+  if (p) return { code: 'err.volumes.rulePattern', params: { detail: p } };
+  if (!String(r.schedule ?? '').trim()) return { code: 'err.volumes.ruleWhen' };
   for (const k of ['keep_last', 'keep_days'] as const) {
     const v = r[k] ?? 0;
-    if (!Number.isInteger(v) || v < 0 || v > 100_000)
-      return `${k === 'keep_last' ? 'Keep the last' : 'Keep for days'} is a whole number from 0`;
+    if (!Number.isInteger(v) || v < 0 || v > 100_000) return { code: 'err.volumes.ruleKeep', params: { field: k } };
   }
-  if (r.destination !== 'local' && r.destination !== 's3') return 'Choose where the backups go';
+  if (r.destination !== 'local' && r.destination !== 's3') return { code: 'err.volumes.ruleWhere' };
   return undefined;
 }
 

@@ -3,6 +3,7 @@
  * into cron here (the browser shows the reading as you type; Core runs it with croner).
  */
 import { Cron } from 'croner';
+import { coreText, type Coded } from './i18n/core.ts';
 import type { ScheduleFormat } from './common.ts';
 import type { MaintenanceWindow } from './common-schema.ts';
 
@@ -56,6 +57,17 @@ function ordinalDay(s: string): number | null {
   return d >= 1 && d <= 31 ? d : null;
 }
 
+/** Why a schedule cannot be read, by its code: its message is the English. */
+class Unread extends Error {
+  said: Coded;
+  constructor(code: string, params?: Record<string, unknown>) {
+    super(coreText(code, params));
+    this.said = params ? { code, params } : { code };
+  }
+}
+const unread = (e: unknown): { error: string; said?: Coded } =>
+  e instanceof Unread ? { error: e.message, said: e.said } : { error: (e as Error).message };
+
 /**
  * English to six-field cron ("sec min hour dom month dow"). Understands: every N seconds/minutes/hours,
  * hourly/daily/weekly/monthly, every day at T, every <weekday>[, <weekday> and <weekday>] at T, weekdays,
@@ -63,7 +75,7 @@ function ordinalDay(s: string): number | null {
  */
 export function englishToCron(input: string): string {
   let s = input.trim().toLowerCase().replace(/\s+/g, ' ').replace(/^run /, '');
-  if (!s) throw new Error('The schedule is empty');
+  if (!s) throw new Unread('err.schedule.empty');
   s = s.replace(/^every day/, 'daily').replace(/^each /, 'every ');
   let m: RegExpMatchArray | null;
 
@@ -78,7 +90,7 @@ export function englishToCron(input: string): string {
   const atPart = (rest: string | undefined) => {
     if (!rest) return { h: 0, m: 0, sec: 0 };
     const t = parseTime(rest);
-    if (!t) throw new Error(`I couldn't read the time "${rest}"`);
+    if (!t) throw new Unread('err.schedule.time', { rest });
     return t;
   };
 
@@ -100,7 +112,7 @@ export function englishToCron(input: string): string {
   }
   if ((m = s.match(/^(?:monthly|every month)(?: on the (\w+))?(?: at (.+))?$/))) {
     const d = m[1] ? ordinalDay(m[1]) : 1;
-    if (d === null) throw new Error(`I couldn't read the day "${m[1]}"`);
+    if (d === null) throw new Unread('err.schedule.day', { day: m[1] });
     const t = atPart(m[2]);
     return `${t.sec} ${t.m} ${t.h} ${d} * *`;
   }
@@ -117,7 +129,7 @@ export function englishToCron(input: string): string {
       return `${t.sec} ${t.m} ${t.h} * * ${[...new Set(days)].sort().join(',')}`;
     }
   }
-  throw new Error(`I couldn't read "${input}". Try "every day at 03:00", "every monday at 9am" or "every 15 minutes".`);
+  throw new Unread('err.schedule.words', { input });
 }
 
 /** Each cron field's name and the values a step may start at (a weekday step starts at 0 to 6: Sunday is 0). */
@@ -125,7 +137,7 @@ const FIELDS: [string, number, number][] = [
   ['seconds', 0, 59],
   ['minutes', 0, 59],
   ['hours', 0, 23],
-  ['day of the month', 1, 31],
+  ['days', 1, 31],
   ['months', 1, 12],
   ['weekdays', 0, 6],
 ];
@@ -138,39 +150,39 @@ export function toCron(format: ScheduleFormat, schedule: string): string {
     .trim()
     .split(/\s+/)
     .map((f) => (f === '?' ? '*' : f));
-  if (parts.length !== 5 && parts.length !== 6) throw new Error('Cron needs six fields: second minute hour day month weekday');
+  if (parts.length !== 5 && parts.length !== 6) throw new Unread('err.schedule.fields');
   const six = parts.length === 5 ? ['0', ...parts] : parts;
   six.forEach((field, i) => {
     // a weekday's leading + (croner's "day and weekday") is read past, so it hides neither problem below
     for (const item of field.split(',').map((x) => x.replace(/^\+/, ''))) {
-      if (item.startsWith('/')) throw new Error(`A step needs a start: write *${item}, not ${item}`);
+      if (item.startsWith('/')) throw new Unread('err.schedule.stepStart', { item });
       const start = /^(\d+)\//.exec(item);
       const [name, min, max] = FIELDS[i];
       if (start && (Number(start[1]) < min || Number(start[1]) > max))
-        throw new Error(`The step ${item} starts outside the ${name} (${min} to ${max})`);
+        throw new Unread('err.schedule.stepRange', { item, field: name, min, max });
     }
   });
   return six.join(' ');
 }
 
-/** The next n runs, or the error in words. */
+/** The next n runs, or why there are none: `error` in English, `said` by its code (what the scheduler itself says has none). */
 export function nextRuns(
   format: ScheduleFormat,
   schedule: string,
   timezone = '',
   n = 3,
   from = new Date(),
-): { runs: Date[]; cron?: string; error?: string } {
+): { runs: Date[]; cron?: string; error?: string; said?: Coded } {
   try {
     const cron = toCron(format, schedule);
     const job = new Cron(cron, { timezone: timezone || undefined, paused: true, ...CRON_READING });
     const runs = job.nextRuns(n, from);
     job.stop();
     // a schedule no date matches (31 February) reads, and would never run
-    if (!runs.length) return { runs, cron, error: 'no date ever matches it, so it would never run' };
+    if (!runs.length) return { runs, cron, ...unread(new Unread('err.schedule.never')) };
     return { runs, cron };
   } catch (e) {
-    return { runs: [], error: (e as Error).message };
+    return { runs: [], ...unread(e) };
   }
 }
 
