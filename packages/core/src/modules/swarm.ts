@@ -372,7 +372,8 @@ async function rotate(ctx: ExecuteContext, sw: Swarm, kind: 'config' | 'secret',
   const logs = await agent(mgr.id).call(
     'fleet.swarm.rotate',
     { kind, name, data },
-    { timeout: 600_000, signal: ctx.signal, onEvent: ctx.update.onStream },
+    // the agent ends by itself: it waits for each of the two moves of a service ten minutes at most (swarm.go settleMax)
+    { timeout: 0, signal: ctx.signal, onEvent: ctx.update.onStream },
   );
   ctx.update.settle(
     mark,
