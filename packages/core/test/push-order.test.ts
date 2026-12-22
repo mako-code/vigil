@@ -8,6 +8,9 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHmac, randomUUID } from 'node:crypto';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { DIND } from './dind.ts';
 import { gitHost, type GitHost } from './git-http.ts';
 import { RUN, startCore, type Vigil } from './helpers.ts';
@@ -22,11 +25,21 @@ const files = (release: string) => ({
 let v: Vigil;
 let host: GitHost;
 let id = '';
+// Core's clock, which a test moves on by minutes (its timers stay as they are)
+const clock = mkdtempSync(join(tmpdir(), 'vigil-por-clock-'));
+const minute = (n: number) => writeFileSync(join(clock, 'minutes'), String(n));
 
 before(async () => {
   host = await gitHost();
   host.repo('por/shop', { main: files('main') });
-  v = await startCore({});
+  minute(0);
+  writeFileSync(
+    join(clock, 'clock.mjs'),
+    `import { readFileSync } from 'node:fs';
+const real = Date.now.bind(Date);
+Date.now = () => real() + Number(readFileSync(${JSON.stringify(join(clock, 'minutes'))}, 'utf8')) * 60_000;\n`,
+  );
+  v = await startCore({ env: { NODE_OPTIONS: `--import ${join(clock, 'clock.mjs')}` } });
   const s = await v.write('CreateApp', {
     name: NAME,
     config: {
@@ -49,6 +62,7 @@ after(async () => {
   await v?.write('DeleteApp', { app: id }).catch(() => {});
   await v?.stop();
   await host?.close();
+  rmSync(clock, { recursive: true, force: true });
 });
 
 async function push(ref: string, sha: string) {
@@ -132,4 +146,21 @@ test('a ref pushed again goes last, and a push never goes past the ones that wai
   // (what was pushed last runs last: v2.2 is older than the v2.1 that moved)
   assert.deepEqual(await ran(since, 9), ['v2.0', 'v2.2', 'v2.1', ...late]);
   assert.equal(running(), 'v2.8');
+});
+
+test('each waits an hour of its own: one that came late is not dropped with the one before it', { timeout: 300_000 }, async () => {
+  const since = new Set((await deploys()).map((u) => u.id));
+  await v.write('UpdateApp', { app: id, config: { after_deploy: { path: '', command: 'sleep 20', shell_mode: true } } });
+  await release('v3.0')();
+  assert.equal((await release('v3.1')()).queued, true);
+  await sleep(1_000);
+  minute(58);
+  assert.equal((await release('v3.2')()).queued, true);
+  await sleep(1_500);
+  // the first has waited its hour, the second three minutes
+  minute(61);
+  await sleep(3_000);
+  assert.match(v.output(), /queued DeployApp on \S+ failed to start/);
+  assert.deepEqual(await ran(since, 2), ['v3.0', 'v3.2']);
+  assert.equal(running(), 'v3.2');
 });

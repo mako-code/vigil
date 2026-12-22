@@ -2,8 +2,9 @@
  * Work that waits for a busy resource: a push that landed while the same work ran, an app's redeploy after a build that
  * ended while it deployed. One line per resource: what came first starts first once the resource is free, so a newer
  * release is never followed by an older one. It runs as whoever the resource runs as then, and once: more of the same
- * while it waits is folded into it, in its place. Kept in SQLite (webhook_queue) until it starts and queued again when Core starts
- * (resumeWebhookQueue), so work taken before a restart is not lost (a delivery's redelivery is refused as a replay).
+ * while it waits is folded into it, and the one that runs goes last, behind what came in between. Each waits an hour of
+ * its own. Kept in SQLite (webhook_queue) until it starts and queued again when Core starts (resumeWebhookQueue), so
+ * work taken before a restart is not lost (a delivery's redelivery is refused as a replay).
  */
 import type { ResourceType } from '@vigil/shared';
 import { ApprovalPending, runningFor, startExecution, type StartedExecution } from './api.ts';
@@ -78,7 +79,8 @@ function work(target: Target, delay: number) {
   const id = `${target.type}:${target.id}`;
   if (working.has(id)) return;
   working.add(id);
-  let t0 = Date.now();
+  /** when this line was taken up (a restart), or last got its turn: what waits has its hour from then on at least */
+  let turn = Date.now();
   let last: string | undefined;
   const again = (ms = 500) => void setTimeout(tick, ms).unref();
   const tick = () => {
@@ -95,7 +97,7 @@ function work(target: Target, delay: number) {
     // the first in the line, as it is now: a newer one may have taken its place
     const row = inLine(target);
     if (!row) return void working.delete(id);
-    const waited = Date.now() - t0 > WAIT_MS;
+    const waited = Date.now() - Math.max(turn, row.ts) > WAIT_MS;
     if (runningFor(target).length && !waited) return again();
     const job = jobOf(row);
     const next = () => {
@@ -129,7 +131,7 @@ function work(target: Target, delay: number) {
       return drop('failed to start', e);
     }
     // it got free: the next one waits for this one, not since it came
-    t0 = Date.now();
+    turn = Date.now();
     next();
     if (job.reports?.length) report(target, job.reports, run);
   };
