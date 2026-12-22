@@ -54,7 +54,7 @@ import {
   verifyToken,
   type StoredUser,
 } from './users.ts';
-import { directoryConfirm, directoryStillAllows, DirectoryUnreachable, isLdapUser } from './ldap.ts';
+import { directoryConfirm, directoryStillAllows, DirectoryUnreachable, isLdapUser, ldapOn } from './ldap.ts';
 import { openValue, sealValue, totpPurpose } from './at-rest.ts';
 import { refuseLimitedKey } from './key-scope.ts';
 import { failed, lockedSeconds, passed, secondFactorKey, throttle } from './lockout.ts';
@@ -516,7 +516,7 @@ function readTicket(c: Context, given?: string): Ticket {
   accountLocked(user.id);
   return { user, key, exp: p.exp * 1000, method: typeof p.m === 'string' ? p.m : 'password' };
 }
-function ticketFailed(t: Ticket, why: string, factor: 'totp' | 'passkey'): never {
+function ticketFailed(t: Ticket, why: HttpError, factor: 'totp' | 'passkey'): never {
   audit({
     action: 'auth.second_factor.failed',
     outcome: 'failure',
@@ -527,9 +527,9 @@ function ticketFailed(t: Ticket, why: string, factor: 'totp' | 'passkey'): never
   accountFailed(t.user.id);
   if (failed(ticketTriesKey(t.key), { threshold: TICKET_TRIES })) {
     usedTickets.set(t.key, t.exp);
-    throw new HttpError(401, { code: 'err.authExtra.whyThatWasTheFifthTry', params: { why } });
+    throw new HttpError(401, { code: 'err.authExtra.thatWasTheFifthTry' });
   }
-  throw new HttpError(401, why);
+  throw why;
 }
 function ticketDone(c: Context, t: Ticket, second_factor: string) {
   usedTickets.set(t.key, t.exp);
@@ -732,7 +732,8 @@ export function extraAuthRoutes() {
     // a code from the app where the policy asks this person for their key: refused before it is looked at (a recovery
     // code, which is no six digits, goes on: it always works, once, counted and audited as before)
     if (/^\d{3}\s?\d{3}$/.test((p.code ?? '').trim())) refuseUnlessItCounts(t.user, 'code', { method: t.method, second: true });
-    if (!p.code || !secondFactorCode(t.user.id, p.code)) ticketFailed(t, 'That code is not right', 'totp');
+    if (!p.code || !secondFactorCode(t.user.id, p.code))
+      ticketFailed(t, new HttpError(401, { code: 'err.authExtra.thatCodeIsNotRight' }), 'totp');
     return c.json({ user: ticketDone(c, t, /^\d{3}\s?\d{3}$/.test(p.code!.trim()) ? 'totp' : 'recovery_code') });
   });
   r.post('/mfa/passkey/options', async (c) => {
@@ -758,7 +759,7 @@ export function extraAuthRoutes() {
     try {
       await verifyAssertion(t.user, p.response, 'mfa');
     } catch (e) {
-      ticketFailed(t, (e as Error).message, 'passkey');
+      ticketFailed(t, e instanceof HttpError ? e : new HttpError(401, { code: 'err.authExtra.thePasskeyDidNotCheckOut2' }), 'passkey');
     }
     return c.json({ user: ticketDone(c, t, 'passkey') });
   });
@@ -1011,6 +1012,8 @@ export function extraAuthRoutes() {
       signsInAlone(w) &&
       !getUserRow(u.id)?.password_hash &&
       !identitiesOf(u.id).length &&
+      // (a directory account signs in with its directory password while the directory is on)
+      !(isLdapUser(u) && ldapOn()) &&
       credentialsOf(u.id).filter(signsInAlone).length === 1
     )
       throw new HttpError(400, { code: 'err.authExtra.thisPasskeyIsYourOnlyWay' });

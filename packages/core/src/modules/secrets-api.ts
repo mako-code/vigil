@@ -66,6 +66,7 @@ import {
   type ListedVersion,
   deleteEnv,
   diffSince,
+  dropGoneRotationEnvs,
   envOf,
   findSecret,
   generateValue,
@@ -556,39 +557,64 @@ function writeOut(values: Record<string, string>, format: Format): string {
     .map(([k, v]) => `${k}=${dotenvValue(v)}\n`)
     .join('');
 }
+/** What a text to import holds, and (a .env text) the numbers of the lines that say no value Vigil can read. */
+interface ReadIn {
+  values: Record<string, string>;
+  unread: number[];
+}
+/** a record no name is special in (`__proto__` is a name like any other) */
+const noValues = (): Record<string, string> => Object.create(null) as Record<string, string>;
 /**
  * A .env text as the tools that read such files do: `KEY=value` lines, `export` allowed in front, `#` comments, a
- * value in double quotes with its escapes (\n, \", \\, \$) and over several lines, one in single quotes as it is.
+ * value in double quotes with its escapes (\n, \", \\, \$) and over several lines, one in single quotes as it is. A line
+ * that is none of these is named by its number, never by what it holds (it may be part of a secret).
  */
-function readDotenv(text: string): Record<string, string> {
-  const out: Record<string, string> = {};
+function readDotenv(given: string): ReadIn {
+  const out = noValues();
+  // (a file saved with a byte order mark: it is no part of the first name)
+  const text = given.replace(/^\ufeff/, '').replace(/\r\n?/g, '\n');
   const re =
-    /^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*=[ \t]*(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)'|([^\r\n]*))[ \t]*(?:#.*)?$/gm;
-  for (const m of text.replace(/\r\n?/g, '\n').matchAll(re)) {
+    /^[ \t]*(?:export[ \t]+)?([A-Za-z_][A-Za-z0-9_.-]*)[ \t]*=(?:[ \t]*(?:"((?:[^"\\]|\\[\s\S])*)"|'([^']*)')[ \t]*(?:#.*)?|([^\r\n]*))$/gm;
+  const read_ = new Set<number>();
+  // the line a match starts on, counted on from the match before it
+  let line = 1;
+  let counted = 0;
+  for (const m of text.matchAll(re)) {
+    for (; counted < m.index; counted++) if (text[counted] === '\n') line++;
+    // a name no secret can have is not read either: the rest of the file still is
+    if (m[1].length > 120) continue;
+    const lines = m[0].split('\n').length;
+    for (let i = 0; i < lines; i++) read_.add(line + i);
     if (m[2] !== undefined)
       out[m[1]] = m[2].replace(/\\([\s\S])/g, (_x, c: string) => (c === 'n' ? '\n' : c === 'r' ? '\r' : c === 't' ? '\t' : c));
     else if (m[3] !== undefined) out[m[1]] = m[3];
-    // unquoted: up to a comment that follows a space
+    // unquoted: up to a comment that follows a space (the whole of it may be one: `KEY= # set me` is empty)
     else out[m[1]] = (m[4] ?? '').replace(/\s+#.*$/, '').trim();
   }
-  return out;
+  const unread = text.split('\n').flatMap((l, i) => (/^\s*(#|$)/.test(l) || read_.has(i + 1) ? [] : [i + 1]));
+  return { values: out, unread };
 }
-function readIn(text: string, format: Format): Record<string, string> {
+function readIn(text: string, format: Format): ReadIn {
   if (typeof text !== 'string' || text.length > 2 * 1024 * 1024) throw new HttpError(400, { code: 'err.secrets.importTooLarge' });
   let o: unknown;
   if (format === 'dotenv') return readDotenv(text);
   try {
-    o = format === 'json' ? JSON.parse(text) : parseYaml(text);
+    // a value is kept as it is written: 0123, 1.10 and a number of twenty digits are not the numbers they read as
+    o =
+      format === 'json'
+        ? JSON.parse(text.replace(/^\ufeff/, ''), ((_k: string, x: unknown, at: { source?: string }) =>
+            typeof x === 'number' ? (at.source ?? String(x)) : x) as (k: string, x: unknown) => unknown)
+        : parseYaml(text, { schema: 'failsafe' });
   } catch (e) {
     throw new HttpError(400, { code: 'err.secrets.importUnreadable', params: { why: (e as Error).message.split('\n')[0] } });
   }
   if (!o || typeof o !== 'object' || Array.isArray(o)) throw new HttpError(400, { code: 'err.secrets.importShape' });
-  const out: Record<string, string> = {};
+  const out = noValues();
   for (const [k, v] of Object.entries(o)) {
     if (v === null || typeof v === 'object') throw new HttpError(400, { code: 'err.secrets.importShape' });
     out[k] = String(v);
   }
-  return out;
+  return { values: out, unread: [] };
 }
 
 /**
@@ -656,6 +682,7 @@ function passProtected(user: User, guarded: SecretEnv[], key: string, operation:
 
 // ------------------------------------------------------------------ the calls
 export function startSecretRotation() {
+  dropGoneRotationEnvs();
   setInterval(() => {
     try {
       runDueRotations();
@@ -1700,15 +1727,16 @@ function registerInOut() {
       const env = envOf(p.env);
       const path = pathOf(p.path);
       const target = targetOf(p.target);
-      const read_ = readIn(String(p.text ?? ''), formatOf(p.format));
-      const items: ChangeItem[] = Object.entries(read_).map(([name, value]) => ({
+      const { values, unread } = readIn(String(p.text ?? ''), formatOf(p.format));
+      const items: ChangeItem[] = Object.entries(values).map(([name, value]) => ({
         path,
         name: nameOf(name),
         value,
         is_secret: p.is_secret !== false,
         ...(target ? { target: { type: target.type, id: target.id } } : {}),
       }));
-      if (!items.length) throw new HttpError(400, { code: 'err.secrets.nothingToChange' });
+      // (a preview of a text with no line it can read says which those are)
+      if (!items.length && !(p.dry_run && unread.length)) throw new HttpError(400, { code: 'err.secrets.nothingToChange' });
       requireWriteAll(ctx.user, env, items);
       // what it would do, by name: new, changed (by digest) or the same
       const diff = items.map((i) => {
@@ -1727,15 +1755,19 @@ function registerInOut() {
             })
             .map((i) => i.name),
         );
-        return { status: 'preview' as const, changes: diff.map((d) => (same.has(d.name) ? { ...d, kind: 'same' as const } : d)) };
+        return {
+          status: 'preview' as const,
+          changes: diff.map((d) => (same.has(d.name) ? { ...d, kind: 'same' as const } : d)),
+          unread,
+        };
       }
       const r = submitChange({ env, items, user: ctx.user, source: 'import', comment: p.comment });
       const touched = new Set((r.change?.items ?? []).map((i) => i.name));
-      return { ...resultOut(r, ctx.user), changes: diff.map((d) => (touched.has(d.name) ? d : { ...d, kind: 'same' as const })) };
+      return { ...resultOut(r, ctx.user), changes: diff.map((d) => (touched.has(d.name) ? d : { ...d, kind: 'same' as const })), unread };
     },
     {
       summary:
-        'Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it.',
+        'Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported.',
       params: {
         env: 'string',
         path: 'string?',

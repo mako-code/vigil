@@ -242,6 +242,35 @@ test('syslog: a listener whose certificate the sink has no CA for gets nothing, 
   }
 });
 
+test('syslog: a receiver that wants a client certificate takes nothing, so nothing counts as sent; it catches up once it lets Vigil in', async () => {
+  // with TLS 1.3 the receiver refuses after this side is connected and has written: written is not taken
+  let got = '';
+  const serve = (requestCert: boolean, port = 0) =>
+    tls
+      .createServer({ key, cert, requestCert, rejectUnauthorized: requestCert }, (s) => {
+        s.on('data', (d: Buffer) => (got += d));
+        s.on('error', () => {});
+      })
+      .on('tlsClientError', () => {})
+      .listen(port, '127.0.0.1');
+  let server = serve(true);
+  try {
+    await once(server, 'listening');
+    const port = (server.address() as AddressInfo).port;
+    const sink = await v.write<any>('CreateAuditSink', { name: 'aud-mtls', kind: 'syslog', host: 'localhost', port, ca });
+    const s = await until(async () => ((await sinkNamed(v, 'aud-mtls')).last_error ? sinkNamed(v, 'aud-mtls') : null), 'the sink to fail');
+    assert.deepEqual([s.cursor, s.last_ok, got], [sink.cursor, null, '']);
+    assert.match(s.last_error, /client certificate/);
+    await new Promise((r) => server.close(r));
+    server = serve(false, port);
+    await until(async () => ((await sinkNamed(v, 'aud-mtls')).behind === 0 ? true : null), 'the sink to catch up');
+    assert.match(got, /audit\.sink\.created/);
+    await v.write('DeleteAuditSink', { id: sink.id });
+  } finally {
+    server.close();
+  }
+});
+
 test('webhook: batches signed with the sink\'s secret (t and HMAC over "t.body"), which is sealed and never returned', async () => {
   const l = await webhookListener();
   const SECRET = 'aud-webhook-signing-secret-1';

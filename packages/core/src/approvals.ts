@@ -1098,6 +1098,11 @@ export function withdrawRequestsOf(user_id: string, actor: AuditInput['actor']):
 /** Requests past their time expire; one whose secret change is no longer waiting, or whose app is gone, closes. */
 function sweepApprovals(now = Date.now()) {
   for (const r of core.db.all<RequestRow>("SELECT * FROM approval_requests WHERE status = 'pending'")) {
+    // (left by an account Vigil 1.1.3 or older deleted: nobody stands behind it any more)
+    if (r.requested_by !== 'System' && !getUser(r.requested_by)) {
+      close(r, 'withdrawn', 'requester_deactivated', undefined);
+      continue;
+    }
     if (r.expires_at <= now) close(r, 'expired', 'timeout', undefined);
     else if (r.kind === 'secret_change' && getChange(r.change_id ?? '')?.status !== 'pending')
       close(r, 'withdrawn', 'change_closed', undefined);

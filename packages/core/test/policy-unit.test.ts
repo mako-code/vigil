@@ -50,6 +50,7 @@ import {
   forgetPolicyCache,
   keyOverPolicy,
   policyOf,
+  refuseWhilePolicyNames,
   securityPolicy,
   selfLockout,
   storePolicy,
@@ -71,6 +72,8 @@ import {
   createApiKey,
   createUser,
   getUser,
+  noteTwoStepCover,
+  twoStepStatusOf,
   listApiKeys,
   listSessions,
   sessionToken,
@@ -712,6 +715,100 @@ test("an API key's networks: refused from outside them (said in the audit log, o
   assert.equal(userFromApiKey(d.key, d.secret, '192.168.3.3')?.id, ada.id);
 });
 
+test('required two-step: who joins a covered group, or becomes an admin, later has the full time from then; the others keep theirs', () => {
+  mock.timers.enable({ apis: ['Date'], now: T0 });
+  try {
+    const root = freshCore();
+    const ada = person('ada');
+    const ben = person('ben');
+    const ops = group('ops', [ada.id]);
+    const due = (u: User) => twoStepStatusOf(getUser(u.id)!).deadline;
+    setPolicy({ two_step: { required: 'groups', groups: [ops], grace_days: 7 } }, root);
+    assert.equal(due(ada), T0 + 7 * DAY);
+    assert.equal(due(ben), 0, 'nothing is asked of him');
+    mock.timers.setTime(T0 + 40 * DAY);
+    core.db.run('UPDATE user_groups SET data = ? WHERE id = ?', JSON.stringify({ everyone: false, users: [ada.id, ben.id], all: {} }), ops);
+    noteTwoStepCover();
+    mock.timers.setTime(T0 + 41 * DAY);
+    assert.equal(due(ben), T0 + 47 * DAY, 'counted from when he joined');
+    assert.equal(due(ada), T0 + 7 * DAY, 'hers is what it was');
+    // another part of the policy saved moves nobody's date
+    setPolicy({ lockout: { attempts: 6 } }, root);
+    assert.deepEqual([due(ben), due(ada)], [T0 + 47 * DAY, T0 + 7 * DAY]);
+    // out of it and in again: the requirement begins again
+    core.db.run('UPDATE user_groups SET data = ? WHERE id = ?', JSON.stringify({ everyone: false, users: [ada.id], all: {} }), ops);
+    noteTwoStepCover();
+    assert.equal(due(ben), 0);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('required two-step, an install from 1.1.3: everyone it asks already keeps the deadline they have', () => {
+  mock.timers.enable({ apis: ['Date'], now: T0 });
+  try {
+    const root = freshCore();
+    const ada = person('ada');
+    setPolicy({ two_step: { required: 'everyone', grace_days: 7 } }, root);
+    // as 1.1.3 left the store: nothing noted about anyone
+    core.db.run("DELETE FROM kv WHERE key LIKE 'two_step_from%'");
+    mock.timers.setTime(T0 + 3 * DAY);
+    noteTwoStepCover();
+    assert.equal(twoStepStatusOf(getUser(ada.id)!).deadline, T0 + 7 * DAY);
+  } finally {
+    mock.timers.reset();
+  }
+});
+
+test('a policy that names a deleted group: other parts are saved, the group leaves with the save, and the last one stays named', () => {
+  const root = freshCore();
+  const ops = group('ops', []);
+  const dev = group('dev', []);
+  const exists = (g: string) => core.db.get<{ id: string }>('SELECT id FROM user_groups WHERE id = ?', g)?.id;
+  const save = (part: object) => storePolicy(cleanPolicy(part, policyOf(securityPolicy()), { groupExists: exists }), root);
+  save({ two_step: { required: 'groups', groups: [ops, dev] } });
+  assert.equal(
+    code(() => refuseWhilePolicyNames({ id: ops, name: 'ops' })),
+    'err.policy.theGroupIsNamed',
+  );
+  core.db.run('DELETE FROM user_groups WHERE id = ?', ops);
+  save({ lockout: { attempts: 6 } });
+  assert.deepEqual(securityPolicy().two_step.groups, [dev]);
+  core.db.run('DELETE FROM user_groups WHERE id = ?', dev);
+  save({ lockout: { attempts: 7 } });
+  assert.deepEqual([securityPolicy().two_step.required, securityPolicy().two_step.groups], ['groups', [dev]], 'never nobody, unsaid');
+  assert.equal(
+    code(() => save({ two_step: { groups: ['nonesuch'] } })),
+    'err.policy.noSuchGroup',
+  );
+  save({ two_step: { required: 'off' } });
+  assert.deepEqual([securityPolicy().two_step.required, securityPolicy().lockout.attempts], ['off', 7]);
+});
+
+test('the shell clears the admin networks while Core runs: the policy in force is the stored one, whatever Core read before', () => {
+  const root = freshCore();
+  setPolicy({ networks: { admin_cidrs: ['10.0.0.0/8'] } }, root);
+  assert.deepEqual(securityPolicy().networks.admin_cidrs, ['10.0.0.0/8']);
+  // as another process leaves it
+  const stored = core.db.kvGet<any>('security_policy');
+  core.db.kvSet('security_policy', { ...stored, networks: { ...stored.networks, admin_cidrs: [] } });
+  assert.deepEqual(securityPolicy().networks.admin_cidrs, []);
+});
+
+test("VIGIL_SECURITY_POLICY names a group by its name: its members are asked, though the group's id is Core's own", () => {
+  try {
+    freshCore();
+    const ada = person('ada');
+    group('ops', [ada.id]);
+    process.env.VIGIL_SECURITY_POLICY = JSON.stringify({ two_step: { required: 'groups', groups: ['ops'] } });
+    forgetPolicyCache();
+    assert.equal(twoStepStatusOf(getUser(ada.id)!).required, true);
+  } finally {
+    delete process.env.VIGIL_SECURITY_POLICY;
+    forgetPolicyCache();
+  }
+});
+
 // ================================================================== API keys
 test("API keys: a lifetime over the policy's maximum is refused, an expiry may be required, and old keys are listed, never changed silently", () => {
   mock.timers.enable({ apis: ['Date'], now: T0 });
@@ -736,8 +833,13 @@ test("API keys: a lifetime over the policy's maximum is refused, an expiry may b
     );
     // the key made before still works, and is listed as over the policy
     assert.equal(userFromApiKey(forever.key, forever.secret, '127.0.0.1')?.id, ada.id);
-    assert.equal(keyOverPolicy({ created_at: T0, expires: 0 }), true);
-    assert.equal(keyOverPolicy({ created_at: T0, expires: T0 + 10 * DAY }), false);
+    assert.equal(keyOverPolicy({ expires: 0 }), true);
+    assert.equal(keyOverPolicy({ expires: T0 + 10 * DAY }), false);
+    // an old key given the policy's longest life today is over it no more, however long ago it was made
+    mock.timers.setTime(T0 + 20 * DAY);
+    assert.equal(keyOverPolicy({ expires: T0 + 50 * DAY }), false, 'capped: thirty days from now');
+    assert.equal(keyOverPolicy({ expires: T0 + 52 * DAY }), true);
+    mock.timers.setTime(T0);
     setPolicy({ api_keys: { max_days: 0, require_expiry: true } }, root);
     assert.equal(
       code(() => checkKeyExpiry(0)),

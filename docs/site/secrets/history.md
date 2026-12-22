@@ -67,7 +67,7 @@ The preview lists each name with what going back would do: set it again because 
 
 In the app, **Take a snapshot** on the environment's page asks for a label, such as "Before the payment provider switch". On the **Snapshots** tab, **Restore…** first shows the preview: each name, from which version to which, and the two digests, never a value. **Restore** then writes it as one change. In a protected environment the button says **Ask to restore**. The bin beside a snapshot removes only its label, after asking first: every version stays, and you can still restore to that time.
 
-A secret you deleted comes back with its history when you restore to a moment it existed.
+A secret you deleted comes back with its history when you restore to a moment it existed, with its description, generator and rotation; the rotation counts from the restore. Set again by hand under the same name, it keeps its history but starts with none of those settings. If another secret has been moved to its name since, the deleted one gave way: its history is gone and a restore does not bring it back.
 
 ## Related
 

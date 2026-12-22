@@ -229,7 +229,7 @@ export function authRoutes() {
           }
           if (e instanceof DirectoryRefused) {
             wrong();
-            throw new HttpError(e.status, e.message);
+            throw new HttpError(e.status, e.says);
           }
           throw e;
         }

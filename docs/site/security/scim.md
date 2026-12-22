@@ -57,7 +57,7 @@ In **Enterprise applications › your app › Provisioning**, set the mode to Au
 | The provider | In Vigil |
 |---|---|
 | creates a user | an account with that username, name and email. It is enabled and has no password |
-| changes a name or email | the account's name and email change |
+| changes a name or email | the account's name and email change. A change Vigil refuses changes nothing: a `userName` is 1 to 64 letters, digits and `. _ @ + -`, and a longer one is answered with `400`, never shortened |
 | sets `active` to false | the account is [deactivated](./users#deactivating-someone): sessions, API keys and grants end at once |
 | sets `active` to true | an account the provider turned off, or made inactive itself, can sign in. Its API keys stay off. An account an admin deactivated, and one that waits for an admin's approval (a sign-up), stays off: the provider is told so (409) |
 | deletes a user | the account is deactivated and hidden from the provider. Nothing is deleted, so an admin can still [hand on what it held](./users#when-someone-leaves) |

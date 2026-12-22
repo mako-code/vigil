@@ -36,7 +36,7 @@ import {
 } from '../secret-store.ts';
 import { neverReveals } from '../secrets-lock.ts';
 import { requireReveal } from './secrets-api.ts';
-import { audit as auditEvent, auditRequest } from '../audit.ts';
+import { audit as auditEvent, auditRequest, cutText } from '../audit.ts';
 import { onDeactivated } from '../lifecycle.ts';
 import { authenticate, clientIp, requestFacts } from '../server.ts';
 import { recordWrite } from '../updates.ts';
@@ -156,9 +156,12 @@ export function noteEndedShares(by: User | null | undefined) {
   }
 }
 
-/** Expired links go (asked before every read and list, and once a minute). */
+/**
+ * Expired links go (asked before every read and list, and once a minute), and so do links whose maker's account is gone:
+ * Vigil 1.1.3 and older left them when it deleted the account.
+ */
 function sweep() {
-  core.db.run('DELETE FROM secret_shares WHERE expires_at <= ?', Date.now());
+  core.db.run('DELETE FROM secret_shares WHERE expires_at <= ? OR created_by NOT IN (SELECT id FROM users)', Date.now());
 }
 
 /**
@@ -271,7 +274,7 @@ export function registerSecretShares() {
   onSecretValueEnded(endSharesOf);
   core.db.onRollback(() => void (justEnded.length = 0));
   onSecretChangeApplied((_change, by) => noteEndedShares(by));
-  onDeactivated((u, by) => {
+  onDeactivated((u, by, how) => {
     // (the rows of links that ended already hold nothing: they go without a word)
     core.db.run('DELETE FROM secret_shares WHERE created_by = ? AND ended_at IS NOT NULL', u.id);
     const taken = core.db.run('DELETE FROM secret_shares WHERE created_by = ?', u.id).changes as number;
@@ -281,9 +284,9 @@ export function registerSecretShares() {
       actor: by,
       target: { type: 'User', id: u.id, name: u.username },
       details: {
-        operation: 'DeactivateUser',
+        operation: how === 'deleted' ? 'DeleteUser' : 'DeactivateUser',
         count: taken,
-        summary: `${taken} share ${taken === 1 ? 'link' : 'links'} ${u.username} made ${taken === 1 ? 'was' : 'were'} taken back before anyone opened ${taken === 1 ? 'it' : 'them'}: the account was deactivated`,
+        summary: `${taken} share ${taken === 1 ? 'link' : 'links'} ${u.username} made ${taken === 1 ? 'was' : 'were'} taken back before anyone opened ${taken === 1 ? 'it' : 'them'}: the account was ${how}`,
       },
     });
   });
@@ -348,8 +351,8 @@ export function registerSecretShares() {
         ciphertext = checkedCiphertext(p.ciphertext, false);
         source = String(p.note ?? '')
           .replace(/[\u0000-\u001f\u007f]/g, ' ')
-          .trim()
-          .slice(0, 80);
+          .trim();
+        source = cutText(source, 80);
       }
       const now = Date.now();
       const expires_at = now + Math.round(hours * 3600_000);

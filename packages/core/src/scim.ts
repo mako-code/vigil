@@ -26,11 +26,11 @@ import { createHash, randomBytes } from 'node:crypto';
 import type { ResourceTarget, ScimConnection, User } from '@vigil/shared';
 import { isScimManaged, scimManaged } from '@vigil/shared';
 import { read, write } from './api.ts';
-import { audit, type AuditInput } from './audit.ts';
+import { audit, cutText, type AuditInput } from './audit.ts';
 import { core } from './core.ts';
 import { json, newId } from './db.ts';
 import { refuseLimitedKey } from './key-scope.ts';
-import { deactivateUser, reactivateUser } from './lifecycle.ts';
+import { deactivateUser, mustStay, reactivateUser } from './lifecycle.ts';
 import { failed, throttle } from './lockout.ts';
 import { requireAdmin } from './permissions.ts';
 import { clientIp } from './server.ts';
@@ -347,7 +347,20 @@ interface UserFields {
   email?: string;
   active?: boolean;
 }
-const text = (v: unknown, max = 256): string | undefined => (typeof v === 'string' ? v.trim().slice(0, max) : undefined);
+const text = (v: unknown, max = 256): string | undefined => (typeof v === 'string' ? cutText(v.trim(), max) : undefined);
+/**
+ * What the provider finds an account by, or writes to it: kept whole, and refused when it is too long (`checkFields`).
+ * Cut, it would name another account than the provider's, one it never finds again.
+ */
+const whole = (v: unknown): string | undefined => (typeof v === 'string' ? v.trim() : undefined);
+const USER_NAME = /^[\w.@+-]{1,64}$/;
+const EMAIL = /^[^\s@]+@[^\s@]+$/;
+function checkFields(f: UserFields) {
+  if (f.userName !== undefined && !USER_NAME.test(f.userName))
+    throw new ScimError(400, 'userName is 1 to 64 characters: letters, digits and . _ @ + -', 'invalidValue');
+  if (f.email && (f.email.length > 254 || !EMAIL.test(f.email))) throw new ScimError(400, 'That is no email address', 'invalidValue');
+  if ((f.externalId ?? '').length > 1024) throw new ScimError(400, 'externalId is at most 1024 characters', 'invalidValue');
+}
 /** `true`, `false`, and what Entra sends for them: "True" and "False". */
 function bool(v: unknown): boolean | undefined {
   if (typeof v === 'boolean') return v;
@@ -358,18 +371,22 @@ function primaryEmail(v: unknown): string | undefined {
   if (!Array.isArray(v)) return undefined;
   const list = v.filter((e): e is { value?: unknown; primary?: unknown; type?: unknown } => !!e && typeof e === 'object');
   const pick = list.find((e) => bool(e.primary) === true) ?? list.find((e) => e.type === 'work') ?? list[0];
-  return pick ? (text(pick.value, 254) ?? '') : '';
+  return pick ? (whole(pick.value) ?? '') : '';
 }
+/** `emails[type eq "work"].value` */
+const ONE_EMAIL = /^emails\[[^\]]*\]\.value$/i;
 function fieldsOf(body: Record<string, unknown>): UserFields {
   const f: UserFields = {};
   const name = (body.name ?? {}) as Record<string, unknown>;
-  if (body.userName !== undefined) f.userName = text(body.userName, 64);
-  if (body.externalId !== undefined) f.externalId = text(body.externalId) ?? '';
+  if (body.userName !== undefined) f.userName = whole(body.userName);
+  if (body.externalId !== undefined) f.externalId = whole(body.externalId) ?? '';
   if (body.displayName !== undefined) f.displayName = text(body.displayName) ?? '';
   else if (name.formatted !== undefined) f.displayName = text(name.formatted) ?? '';
   if (name.givenName !== undefined) f.given = text(name.givenName) ?? '';
   if (name.familyName !== undefined) f.family = text(name.familyName) ?? '';
   if (body.emails !== undefined) f.email = primaryEmail(body.emails);
+  // (one email addressed by a filter, as the key of a PATCH with no path)
+  for (const [k, v] of Object.entries(body)) if (ONE_EMAIL.test(k)) f.email = whole(v) ?? '';
   if (body.active !== undefined) f.active = bool(body.active);
   return f;
 }
@@ -401,14 +418,14 @@ function userPatch(ops: unknown): UserFields {
       const b = op === 'remove' ? false : bool(v);
       if (b === undefined) throw new ScimError(400, 'active is true or false', 'invalidValue');
       f.active = b;
-    } else if (p === 'username') f.userName = text(v, 64);
-    else if (p === 'externalid') f.externalId = text(v) ?? '';
+    } else if (p === 'username') f.userName = whole(v);
+    else if (p === 'externalid') f.externalId = whole(v) ?? '';
     else if (p === 'displayname' || p === 'name.formatted') f.displayName = text(v) ?? '';
     else if (p === 'name.givenname') f.given = text(v) ?? '';
     else if (p === 'name.familyname') f.family = text(v) ?? '';
     else if (p === 'name' && v && typeof v === 'object') Object.assign(f, fieldsOf({ name: v }));
     else if (p === 'emails') f.email = op === 'remove' ? '' : primaryEmail(v);
-    else if (/^emails\[[^\]]*\]\.value$/.test(p)) f.email = text(v, 254) ?? '';
+    else if (ONE_EMAIL.test(p)) f.email = whole(v) ?? '';
   }
   return f;
 }
@@ -421,19 +438,41 @@ function userPatch(ops: unknown): UserFields {
 function applyToUser(conn: Conn, u: User, f: UserFields, o: { explicit: boolean }): { user: User; changed: string[] } {
   const changed: string[] = [];
   const d0 = storedData(u.id);
-  if (f.userName !== undefined && f.userName !== u.username) {
-    if (!/^[\w.@+-]{1,64}$/.test(f.userName))
-      throw new ScimError(400, 'userName is 1 to 64 characters: letters, digits and . _ @ + -', 'invalidValue');
-    if (usernameTaken(f.userName, u.id)) throw new ScimError(409, `The userName ${f.userName} is taken`, 'uniqueness');
+  // everything that can refuse the request is asked before anything of it is written: a provider told no has changed
+  // nothing, and nothing changed is missing from the audit log
+  checkFields(f);
+  const renames = f.userName !== undefined && f.userName !== u.username;
+  if (renames) {
+    if (usernameTaken(f.userName!, u.id)) throw new ScimError(409, `The userName ${f.userName} is taken`, 'uniqueness');
     if (core.config.locked_logins.includes(u.username))
       throw new ScimError(409, `The credentials of ${u.username} are locked on this Core`, 'mutability');
     // the super admin's name is theirs to change: a provider (or whoever holds its token) does not rename the one
     // account every recovery leans on
     if (u.super_admin) throw new ScimError(409, 'The super admin is not renamed from the directory', 'mutability');
+  }
+  const offBy = d0.deactivated_by ?? '';
+  // an account that was never on is the provider's to turn on only when a connection made it (inactive);
+  // one that waits for an admin (a sign-up, an account an admin made disabled) is the admin's, also once a
+  // connection has taken it over
+  const theProviders = offBy.startsWith('scim:') || (!d0.deactivated_at && !!d0.scim_created && isScimManaged(d0.managed_by));
+  if (f.active === true && !u.enabled && !theProviders && o.explicit)
+    throw new ScimError(
+      409,
+      `${u.username} was deactivated in Vigil by an admin: it is enabled there, not from the directory`,
+      'mutability',
+    );
+  if (f.active === false && u.enabled) {
+    // lifecycle.ts refuses the super admin and the last enabled admin (409, with the reason), before anything else of
+    // the request is written
+    const stay = mustStay(u);
+    if (stay) throw stay;
+    deactivateUser(u, { actor: actorOf(conn), reason: `provisioning connection ${conn.name}` });
+    changed.push('active');
+  }
+  if (renames) {
     core.db.run('UPDATE users SET username = ?, updated_at = ? WHERE id = ?', f.userName, Date.now(), u.id);
     changed.push('userName');
   }
-  if (f.email && !/^[^\s@]+@[^\s@]+$/.test(f.email)) throw new ScimError(400, 'That is no email address', 'invalidValue');
   updateStored(u.id, (d) => {
     if (d.managed_by !== scimManaged(conn.id)) {
       d.managed_by = scimManaged(conn.id);
@@ -459,30 +498,11 @@ function applyToUser(conn: Conn, u: User, f: UserFields, o: { explicit: boolean 
       changed.push('emails');
     }
   });
-  let now = getUser(u.id)!;
-  if (f.active === false && now.enabled) {
-    // lifecycle.ts refuses the super admin and the last enabled admin (409, with the reason)
-    deactivateUser(now, { actor: actorOf(conn), reason: `provisioning connection ${conn.name}` });
+  if (f.active === true && !u.enabled && theProviders) {
+    reactivateUser(getUser(u.id)!, { actor: actorOf(conn) });
     changed.push('active');
-  } else if (f.active === true && !now.enabled) {
-    const offBy = d0.deactivated_by ?? '';
-    // an account that was never on is the provider's to turn on only when a connection made it (inactive);
-    // one that waits for an admin (a sign-up, an account an admin made disabled) is the admin's, also once a
-    // connection has taken it over
-    const theProviders = offBy.startsWith('scim:') || (!d0.deactivated_at && !!d0.scim_created && isScimManaged(d0.managed_by));
-    if (theProviders) {
-      reactivateUser(now, { actor: actorOf(conn) });
-      changed.push('active');
-    } else if (o.explicit) {
-      throw new ScimError(
-        409,
-        `${now.username} was deactivated in Vigil by an admin: it is enabled there, not from the directory`,
-        'mutability',
-      );
-    }
   }
-  now = getUser(u.id)!;
-  return { user: now, changed };
+  return { user: getUser(u.id)!, changed };
 }
 
 function httpToScim(e: unknown): ScimError {
@@ -650,8 +670,7 @@ export function scimRoutes() {
     const b = await body(c);
     const f = fieldsOf(b);
     if (!f.userName) throw new ScimError(400, 'userName is needed', 'invalidValue');
-    if (!/^[\w.@+-]{1,64}$/.test(f.userName))
-      throw new ScimError(400, 'userName is 1 to 64 characters: letters, digits and . _ @ + -', 'invalidValue');
+    checkFields(f);
     try {
       const existing = core.db.get<UserRow>('SELECT * FROM users WHERE username = ?', f.userName);
       if (existing) {
@@ -671,7 +690,6 @@ export function scimRoutes() {
         return scim(c, userResource(back.user), 201);
       }
       if (usernameTaken(f.userName)) throw new ScimError(409, `The userName ${f.userName} is taken`, 'uniqueness');
-      if (f.email && !/^[^\s@]+@[^\s@]+$/.test(f.email)) throw new ScimError(400, 'That is no email address', 'invalidValue');
       // made as the directory says: enabled unless it says inactive, with no password (single sign-on is how they come in)
       const u = createUser({
         username: f.userName,

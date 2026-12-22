@@ -24,6 +24,7 @@ import type { AuditEvent, AuditSink, AuditSinkKind, ResourceTarget } from '@vigi
 import { guardHost } from './probe.ts';
 import { audit, auditEventsAfter, auditHead, onAuditAppend } from './audit.ts';
 import { core } from './core.ts';
+import { json } from './db.ts';
 import { guardedRequest, GuardRefused, GuardUnresolved } from './guarded-request.ts';
 import { open, seal } from './vault.ts';
 import { raiseAlert, resolveAlert } from './modules/alerts.ts';
@@ -33,6 +34,8 @@ const SYS: ResourceTarget = { type: 'System', id: '' };
 const WEBHOOK_BATCH = 500;
 const SYSLOG_BATCH = 200;
 const SEND_TIMEOUT_MS = 15_000;
+/** How long a syslog receiver that keeps its side open has to refuse what was written. */
+const SYSLOG_OBJECTS_MS = 2_000;
 const RETRY_MAX_MS = 3_600_000;
 /** RFC 5424 structured data id. 32473 is the enterprise number reserved for examples (RFC 5612): Vigil has none of its own. */
 export const SD_ID = 'vigil@32473';
@@ -155,8 +158,14 @@ async function sendSyslog(cfg: SinkConfig, events: AuditEvent[]): Promise<void> 
     socket.on('error', (e) => finish(e));
     socket.on('secureConnect', () => {
       const payload = events.map((e) => syslogFrame(syslogMessage(e))).join('');
-      // written whole, then the connection is closed our side: the batch counts once all of it has gone to the peer
-      socket.end(payload, () => finish());
+      // written whole, then the connection is closed our side. That it was written is not that it was taken: with TLS 1.3
+      // a receiver that refuses the connection (it asks for a client certificate, say) says so only after this side
+      // thinks it is connected. So the batch counts once the receiver closes too, with no error before that; one that
+      // never closes its side is given a moment to object
+      socket.on('end', () => finish());
+      socket.on('close', () => finish());
+      socket.end(payload, () => setTimeout(() => finish(), SYSLOG_OBJECTS_MS));
+      socket.resume();
     });
   });
 }
@@ -186,6 +195,8 @@ export function sendErrorWords(e: unknown): string {
   const msg = (e as Error)?.message ?? String(e);
   if (code === 'ECONNREFUSED') return 'Connection refused';
   if (code === 'ENOTFOUND' || code === 'EAI_AGAIN') return 'The name is not in DNS';
+  if (code === 'ERR_SSL_TLSV13_ALERT_CERTIFICATE_REQUIRED')
+    return 'The receiver asks for a client certificate, and Vigil sends none: let it take connections without one';
   if (code === 'ECONNRESET' || code === 'EPIPE') return 'The connection was closed before the events were taken';
   // guardHost's own refusal (a link-local or metadata address) when it is called directly
   if ((e as Error)?.constructor?.name === 'Refused') return `Not sent: the address is ${msg}`;
@@ -235,8 +246,33 @@ const stateOf = (id: string) => {
   if (!s) state.set(id, (s = { busy: false, fails: 0, retry_at: 0, alerted: false }));
   return s;
 };
-/** A sink changed (its address, its secret, turned on): tried again at once. */
-export const resetSink = (id: string) => void state.delete(id);
+/**
+ * A sink changed (its address, its secret, turned on): tried again at once. A send under way keeps its mark: a second
+ * one beside it would hand the sink the same events twice and out of order.
+ */
+export function resetSink(id: string) {
+  const s = state.get(id);
+  if (!s) return;
+  s.fails = 0;
+  s.retry_at = 0;
+}
+/**
+ * A sink that sends no more (turned off, or removed) fails no more: its alert closes, since nothing else ever would
+ * close it. Turned on again it starts afresh.
+ */
+export function sinkStopped(id: string) {
+  const s = state.get(id);
+  if (s) s.alerted = false;
+  core.db.run("UPDATE audit_sinks SET failing_since = NULL, last_error = '' WHERE id = ?", id);
+  resolveAlert(SYS, 'AuditForwardingFailing', id);
+}
+/** Alerts of sinks that are off or gone (left open by Vigil 1.1.3 and older) close at start. */
+function closeStoppedAlerts() {
+  for (const a of core.db.all<{ data: string }>("SELECT data FROM alerts WHERE resolved = 0 AND type = 'AuditForwardingFailing'")) {
+    const id = json<{ sink_id?: string }>(a.data, {}).sink_id;
+    if (id && !core.db.get('SELECT 1 FROM audit_sinks WHERE id = ? AND enabled = 1', id)) sinkStopped(id);
+  }
+}
 
 async function pump(id: string) {
   const s = stateOf(id);
@@ -251,7 +287,8 @@ async function pump(id: string) {
       try {
         await send(r, batch);
       } catch (e) {
-        failed(r, s, sendErrorWords(e), batch[0].ts);
+        // turned off or removed while it was sending: it is nobody's failure any more
+        if (core.db.get('SELECT 1 FROM audit_sinks WHERE id = ? AND enabled = 1', id)) failed(r, s, sendErrorWords(e), batch[0].ts);
         return;
       }
       // taken: the cursor moves, only now (a Core that stops before this line sends the batch again)
@@ -330,5 +367,6 @@ export function startAuditForwarding() {
   onAuditAppend(() => kickForwarding());
   if (!timer) timer = setInterval(kickForwarding, 5000);
   timer.unref();
+  closeStoppedAlerts();
   kickForwarding();
 }

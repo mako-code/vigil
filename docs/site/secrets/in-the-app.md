@@ -41,11 +41,11 @@ Each cell says what that name gets in that environment:
 
 A row opens the secret's page. Check the boxes of some rows and the card's foot offers **Move…**, **Export…** and **Delete** (Esc or ✕ lets go of them): Move asks for the folder (and, for one name, a new name), Export for the environment and the format (`.env`, JSON or YAML), reads each secret like the eye does, then gives **Copy** and **Download**; Delete asks first and names them. Move and Delete show only when you may change every chosen name in every environment it has a value in.
 
-**New secret** asks for the name, the folder, **Secret** or **Plain**, a value per environment you may write (type it, or **Generate** one), and what it is for. Values left empty take the base value. A value for a protected environment waits until someone else approves it.
+**New secret** asks for the name, the folder, **Secret** or **Plain**, a value per environment you may write (type it, or **Generate** one), and what it is for. Values left empty take the base value. A pasted key or certificate keeps its lines and stays hidden, here and in **Set a value**; the eye shows it. A value for a protected environment waits until someone else approves it.
 
 If only some values are saved, the dialog stays open. Each environment shows **Saved**, **Waiting for approval**, or the reason its value failed. Correct the affected values and choose **Retry failed values**. Vigil skips saved values and existing approval requests. **Close** discards the unsaved values.
 
-**Import** takes a pasted `.env` file into an environment and folder. **Preview** says what it would do per name (**new**, **changed** or **the same**, compared by digest, without sending a value back), then **Import 3 values** does it as one change.
+**Import** takes a pasted `.env` file into an environment and folder. **Preview** says what it would do per name (**new**, **changed** or **the same**, compared by digest, without sending a value back) and lists the lines it cannot read, which are not imported, such as `2FA_KEY=…` (a name cannot start with a digit). Then **Import 3 values** does it as one change.
 
 With nothing in a folder, the page shows how to write a reference:
 

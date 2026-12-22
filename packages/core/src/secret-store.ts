@@ -377,6 +377,7 @@ export function deleteEnv(env: SecretEnv): { versions: number; secrets: number }
     );
     core.db.run('DELETE FROM secret_snapshots WHERE env_id = ?', env.id);
     core.db.run('DELETE FROM secret_uses WHERE env_id = ?', env.id);
+    dropGoneRotationEnvs();
     core.db.run(
       'INSERT INTO secret_changes (id, ts, user_id, env_id, summary, status, applied_at, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
       newId(),
@@ -394,6 +395,21 @@ export function deleteEnv(env: SecretEnv): { versions: number; secrets: number }
   deks.delete(env.id);
   core.db.checkpoint();
   return { versions: counts.v, secrets: counts.s };
+}
+
+/**
+ * A rotation names the environments it writes: one that is gone leaves it. A rotation that named only gone ones stops
+ * (naming none means every environment, which nobody asked for). Called as an environment is deleted, and at start for
+ * those Vigil 1.1.3 and older left.
+ */
+export function dropGoneRotationEnvs() {
+  const slugs = new Set(listEnvs().map((e) => e.slug));
+  for (const r of core.db.all<{ id: string; rotation: string }>("SELECT id, rotation FROM secrets WHERE rotation != '{}'")) {
+    const rotation = json<Partial<SecretRotation>>(r.rotation, {});
+    const envs = (rotation.envs ?? []).filter((e) => slugs.has(e || BASE_ENV));
+    if (envs.length === (rotation.envs ?? []).length) continue;
+    core.db.run('UPDATE secrets SET rotation = ? WHERE id = ?', JSON.stringify(envs.length ? { ...rotation, envs } : {}), r.id);
+  }
 }
 
 /**
@@ -802,10 +818,17 @@ function writeItem(env: SecretEnv, item: Normal, by: string, change_id: string, 
     s = secretById(id)!;
   } else if (s.deleted_at) {
     // a name that was deleted and is set again is the same secret: its history goes on, so one that was a secret
-    // stays one (made plain, its old values would be open to whoever may write; UpdateSecretSettings asks for Reveal)
+    // stays one (made plain, its old values would be open to whoever may write; UpdateSecretSettings asks for Reveal).
+    // Put back (a revert, a restore), it is as it was, its schedule counted from now. Made anew by someone who typed a
+    // value, it has none of the old one's settings: a schedule due since would replace that value within a minute
+    const back = PUTS_BACK.has(source);
     core.db.run(
-      'UPDATE secrets SET deleted_at = NULL, is_secret = ?, updated_at = ? WHERE id = ?',
+      'UPDATE secrets SET deleted_at = NULL, is_secret = ?, description = ?, generator = ?, rotation = ?, rotated_at = ?, updated_at = ? WHERE id = ?',
       s.is_secret || item.is_secret ? 1 : 0,
+      back ? s.description : String(item.description ?? '').slice(0, 2000),
+      JSON.stringify(back ? s.generator : {}),
+      JSON.stringify(back ? s.rotation : {}),
+      at,
       at,
       s.id,
     );
