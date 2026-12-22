@@ -1,4 +1,5 @@
 import { useEffect, useRef, useSyncExternalStore } from 'react';
+import { lacksOutput } from './activity';
 import { onReconnect } from './live';
 import { useRead } from './reads';
 import { store } from './store';
@@ -15,7 +16,7 @@ export function useRunDetail(id: string) {
   const complete = fetched?.status === 'Complete';
   useEffect(() => {
     if (complete || loading || fault) return;
-    if (live?.status === 'Complete') mutate(live);
+    if (live?.status === 'Complete' && !lacksOutput(live)) mutate(live);
     else if (ended && refreshed.current !== id) {
       refreshed.current = id;
       refetch();

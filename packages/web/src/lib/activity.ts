@@ -7,6 +7,12 @@ const RECENT = 200;
 const RESULT_MS = 6000;
 const QUIET_MS = 30_000;
 const AGAIN_MS = 500;
+/** how often a run's end is read before it is shown with the output that is here */
+const END_READS = 4;
+
+/** runs that ended and could not be read: their copy here may lack output */
+const partial = new WeakSet<Run>();
+export const lacksOutput = (run: Run) => partial.has(run);
 
 function unavailable(error: unknown) {
   return error && typeof error === 'object' && 'status' in error && (error.status === 403 || error.status === 404);
@@ -113,6 +119,19 @@ export function createActivity(getRun: (id: string) => Promise<Run>) {
   }
   const catchUp = (id: string) => void (wanted.has(id) && readWhole(id).catch(() => {}));
 
+  /** A run that ended, read whole. When Core does not answer, what is here has to do, and says so (`lacksOutput`). */
+  async function readEnd(here: Run) {
+    for (let n = 1; ; n++)
+      try {
+        return receive(await getRun(here.id));
+      } catch (error) {
+        if (n === END_READS || unavailable(error)) break;
+        await new Promise((r) => setTimeout(r, AGAIN_MS * n));
+      }
+    partial.add(here);
+    receive(here);
+  }
+
   /** A run's live event: its steps, with the output that is already here. */
   function follow(run: Omit<Run, 'logs'>, steps: RunEventStep[]) {
     const had = running()[run.id]?.logs ?? [];
@@ -126,7 +145,7 @@ export function createActivity(getRun: (id: string) => Promise<Run>) {
     });
     const next = { ...run, logs };
     // its end is what whoever waits for it reads: said once the output is here
-    if (!same && run.status === 'Complete' && wanted.has(run.id)) return void getRun(run.id).then(receive, () => receive(next));
+    if (!same && run.status === 'Complete' && wanted.has(run.id)) return void readEnd(next);
     receive(next);
     if (!same && run.status !== 'Complete') catchUp(run.id);
   }
@@ -143,6 +162,9 @@ export function createActivity(getRun: (id: string) => Promise<Run>) {
 
   async function detail(id: string) {
     wanted.add(id);
+    // a read under way may have begun before the connection was lost: once more after it
+    const going = reading.get(id);
+    if (going) going.moved = true;
     const run = await readWhole(id);
     if (run.status === 'Complete' && !running()[id]) wanted.delete(id);
     return run;
