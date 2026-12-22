@@ -180,7 +180,7 @@ image: ghcr.io/mako-code/vigil-core@sha256:4f1c…
 With the `compose.yaml` Vigil ships, you can set `VIGIL_IMAGE` instead of editing the file:
 
 ```sh
-VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.0 docker compose up -d
+VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.4 docker compose up -d
 ```
 
 The note goes once compose has made the container again from the file. If an older Core starts anyway, Core raises one **Core downgraded** alert (`CoreDowngraded`) at start, naming the line to fix. It stays open until Core runs the version it was upgraded to again.

@@ -165,7 +165,7 @@ Run `npm run release -- --check-files` to check the Git index before you prepare
 
 Run `npm run release -- 1.0.1 --dry-run` to preview a version change. An unknown option or a second version stops the command before it changes files.
 
-`npm run release -- 1.0.1` sets the version everywhere, commits and tags it; pushing the tag runs the Release workflow (`.github/workflows/release.yml`), which publishes the images to GHCR and makes the GitHub release. It signs the images, the CLI file and the agent's files with the project's key (`cosign.pub` is its public half).
+`npm run release -- 1.0.1` sets the version everywhere, also in the commands the docs, `README.md` and `compose.yaml` give to copy (a pre-release leaves those at the last release), commits and tags it; pushing the tag runs the Release workflow (`.github/workflows/release.yml`), which publishes the images to GHCR and makes the GitHub release. It signs the images, the CLI file and the agent's files with the project's key (`cosign.pub` is its public half).
 
 Before anything is published, separate Linux runners build Core from the tag on native AMD64 and ARM64 hardware. Each runner starts Core with the shipped `compose.yaml` and checks a clean install, then creates accounts on the latest stable GitHub release and upgrades that installation to the candidate. The runner verifies the previous image’s signature and runs it by digest. Both paths check sign-in, the embedded agent through terminal commands, the web app and the docs. The upgrade must preserve the rotated admin password and both account IDs.
 

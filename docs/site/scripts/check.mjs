@@ -4,7 +4,8 @@
 //   - a VIGIL_ variable the source reads is missing from the Configuration page's list (env.mjs);
 //   - a generated page is out of date (docs:gen was not run after a change);
 //   - a YAML or JSON example fails to parse, or a blueprint fails offline validation;
-//   - an internal link or #anchor in any page, or a sidebar entry, leads nowhere.
+//   - an internal link or #anchor in any page, or a sidebar entry, leads nowhere;
+//   - a command names another version of Vigil than package.json's (scripts/doc-versions.mts; a release moves them).
 import { parseFragment } from 'parse5';
 import { fileURLToPath } from 'node:url';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
@@ -14,6 +15,7 @@ import { GROUPS, INTERNAL } from './env.mjs';
 import { checkExamples } from './examples.mts';
 import { checkClientExamples } from './client-examples.mts';
 import { clientFile } from '../../../scripts/standalone-client.mts';
+import { docsVersion, staleVersions, versionedFiles } from '../../../scripts/doc-versions.mts';
 
 function headingText(node) {
   return node.nodeName === '#text' ? node.value : (node.childNodes ?? []).map(headingText).join('');
@@ -149,6 +151,13 @@ const linked = new Set([...config.matchAll(/link:\s*'([^']+)'/g)].map((m) => tar
 for (const p of pages.keys()) {
   if (p === 'index.md' || p.startsWith('reference/api/_') || linked.has(p)) continue;
   say(`${p} is in no sidebar or nav entry`);
+}
+
+// ------------------------------------------------------------------ the version in commands
+{
+  const version = docsVersion(root);
+  for (const { file, text } of versionedFiles(root))
+    for (const s of staleVersions(text, version)) say(`${file}:${s.line}: ${s.names} is not ${version}, the version these docs are for`);
 }
 
 // ------------------------------------------------------------------ the API reference
