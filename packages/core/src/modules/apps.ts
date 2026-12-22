@@ -1874,7 +1874,7 @@ function checkServices(services?: string[]) {
 
 /** compose's words for a file it cannot read */
 const COMPOSE_UNREADABLE =
-  /failed to parse|yaml: |validating .*:|services\.\S+ (?:additional properties|must be)|Additional property \S+ is not allowed|unmarshal|invalid compose project/i;
+  /failed to parse|yaml: |validating .*:|services\.\S+ (?:additional properties|must be)|Additional property \S+ is not allowed|unmarshal|invalid compose project|required variable \S+ is missing/i;
 
 async function lifecycle(
   s: App,
@@ -1913,33 +1913,26 @@ async function lifecycle(
   const mark = ctx.update.mark();
   let logs = await agent(server.id).call('compose.run', spec, { timeout: 0, signal: ctx.signal, onEvent: ctx.update.onStream });
   ctx.update.settle(mark, logs);
-  // a compose file that no longer reads (broken YAML, a service compose refuses) still lets the app be taken down:
-  // by its project name alone, with no file (compose finds the project's containers, networks and volumes by label)
-  if (
-    command === 'down' &&
-    !services?.length &&
-    !logs.every((l) => l.success) &&
-    COMPOSE_UNREADABLE.test(logs.map((l) => l.stderr + l.stdout).join('\n'))
-  ) {
+  // a compose file that no longer reads (broken YAML, a service compose refuses) still lets the app be stopped, started
+  // and taken down: by its project name alone, with no file (compose finds the project's containers, networks and volumes
+  // by label). The images to pull are named in the file only
+  if (command !== 'pull' && !logs.every((l) => l.success) && COMPOSE_UNREADABLE.test(logs.map((l) => l.stderr + l.stdout).join('\n'))) {
     const project = projectName(s);
     if (/^[a-z0-9][a-z0-9_-]*$/.test(project)) {
-      ctx.update.push({
-        stage: 'Take down by project',
-        command: '',
-        stdout: `The compose file could not be read: taking down the project ${project} without it.`,
-        stderr: '',
-        success: true,
-        start_ts: Date.now(),
-        end_ts: Date.now(),
-      });
+      ctx.update.push(
+        noteLog(
+          command === 'down' ? 'Take down by project' : BY_PROJECT[command],
+          `The compose file could not be read: ${command === 'down' ? 'taking down' : command} the project ${project} without it.`,
+        ),
+      );
       const m2 = ctx.update.mark();
-      const log = await byProject(server.id, project, 'down', args, undefined, {
+      const log = await byProject(server.id, project, command, args, services, {
         timeout: 0,
         signal: ctx.signal,
         onEvent: ctx.update.onStream,
       });
       ctx.update.settle(m2, [log]);
-      // what failed before is told, and the take-down by project answers for the run
+      // what failed before is told, and the project's own answers for the run
       if (log.success)
         for (const l of ctx.update.update.logs)
           if (!l.success && l !== log)

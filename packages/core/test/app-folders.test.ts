@@ -6,8 +6,11 @@
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { DIND } from './dind.ts';
+import { gitHost } from './git-http.ts';
 import { RUN, startCore, type Vigil } from './helpers.ts';
 
 const P = `afo-${RUN}-`;
@@ -80,4 +83,39 @@ test('a folder another app runs in as files on the host stays', { timeout: 120_0
   assert.ok(existsSync(folder('kept', 'compose.yaml')));
   await v.write('DeleteApp', { app: other });
   assert.ok(existsSync(folder('kept', 'compose.yaml')), 'files on the host are never removed');
+});
+
+test('a compose file that broke since still lets the app be stopped, started, restarted and deleted', { timeout: 240_000 }, async (t) => {
+  const host = await gitHost();
+  t.after(() => host.close());
+  host.repo('afo/shop', { main: { 'compose.yaml': COMPOSE } });
+  const id = await app('broken', {
+    source: 'git',
+    git_provider: `127.0.0.1:${host.port}`,
+    git_https: false,
+    repo: 'afo/shop',
+    branch: 'main',
+    compose: '',
+  });
+  ok(await v.run('DeployApp', { app: id }));
+  const state = () =>
+    execFileSync('docker', ['-H', DIND, 'ps', '-a', '--format', '{{.State}}', '--filter', `label=com.docker.compose.project=${P}broken`], {
+      encoding: 'utf8',
+    }).trim();
+  for (const [what, text] of [
+    ['not YAML', 'services:\n  web: [unclosed\n'],
+    ['a variable that must be set', COMPOSE.replace('busybox:1.37', '${AFO_TAG:?set it}')],
+  ]) {
+    host.commit('afo/shop', 'main', { 'compose.yaml': text! });
+    assert.equal((await v.run('DeployApp', { app: id })).success, false, what);
+    ok(await v.run('StopApp', { app: id, timeout_s: 0 }));
+    assert.equal(state(), 'exited', what);
+    ok(await v.run('StartApp', { app: id, services: ['web'] }));
+    const u = await v.run('RestartApp', { app: id });
+    ok(u);
+    assert.match(v.logsOf(u), /could not be read: restart the project/);
+    assert.equal(state(), 'running', what);
+  }
+  await v.write('DeleteApp', { app: id });
+  assert.equal(state(), '', 'nothing of it is left running');
 });

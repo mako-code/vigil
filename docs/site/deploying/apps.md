@@ -334,7 +334,7 @@ Only one deploy, pull, start, stop, restart or destroy runs on an app at a time;
 |---|---|---|
 | `DeployApp` | Deploy | the stages above |
 | `PullApp` | Pull images | pulls without restarting |
-| `StartApp`, `StopApp`, `RestartApp` | Start, Stop, Restart | `docker compose start`, `stop`, `restart` (all services, or the ones named) |
+| `StartApp`, `StopApp`, `RestartApp` | Start, Stop, Restart | `docker compose start`, `stop`, `restart` (all services, or the ones named); when the compose file does not read, by the project's name alone |
 | `DestroyApp` | Destroy | `docker compose down`; asks first. With `left_on`, only what the app still runs [where it was moved from](#moving-an-app) |
 | `RunAppService` | Run service | a one-off `docker compose run` of a service. A command of your own needs **Terminal** on the app too; without one the service's own command runs |
 | `CancelAppServiceRun` | Cancel service run | stops a one-off run that is still going: its run ends cancelled and its container is taken down |
