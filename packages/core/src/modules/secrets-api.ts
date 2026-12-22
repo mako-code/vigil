@@ -1493,9 +1493,11 @@ function registerHistory() {
       const env = p.env !== undefined && p.env !== null ? envOf(p.env) : undefined;
       const s = p.name ? findSecret(pathOf(p.path), nameOf(p.name)) : undefined;
       if (p.name && !s) return [];
-      const changes = listChanges({ env_id: env?.id, status: p.status, secret_id: s?.id, limit: p.limit, before: p.before });
-      // A change with no readable items is hidden unless the reader administers the environment.
-      return changesOut(changes, ctx.user, envs).filter((c) => c.items.length || isAdmin(ctx.user));
+      // a change with no line for the reader is an admin's only
+      const linesOf = linesFor(ctx.user, envs);
+      const only = isAdmin(ctx.user) ? undefined : (c: ChangeRow) => linesOf(c).length > 0;
+      const changes = listChanges({ env_id: env?.id, status: p.status, secret_id: s?.id, limit: p.limit, before: p.before, only });
+      return changesOut(changes, ctx.user, envs);
     },
     {
       summary: 'The changes of an environment (or all), newest first: who, when, which names, applied or waiting. No values.',

@@ -670,7 +670,15 @@ export function getChange(id: string): ChangeRow | undefined {
   return r ? toChange(r) : undefined;
 }
 export function listChanges(
-  o: { env_id?: string; status?: ChangeStatus; secret_id?: string; limit?: number; before?: number } = {},
+  o: {
+    env_id?: string;
+    status?: ChangeStatus;
+    secret_id?: string;
+    limit?: number;
+    before?: number;
+    /** only those it holds for: read on past the others until the limit is filled */
+    only?: (c: ChangeRow) => boolean;
+  } = {},
 ): ChangeRow[] {
   const where: string[] = [];
   const args: unknown[] = [];
@@ -687,13 +695,17 @@ export function listChanges(
     args.push(o.before);
   }
   const limit = Math.min(Math.max(Number(o.limit) || 100, 1), 500);
-  const rows = core.db
-    .all<ChangeDbRow>(
-      `SELECT ${CHANGE_COLS} FROM secret_changes ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ts DESC, id DESC LIMIT ${o.secret_id ? 5000 : limit}`,
-      ...args,
-    )
-    .map(toChange);
-  return o.secret_id ? rows.filter((c) => c.items.some((i) => i.secret_id === o.secret_id)).slice(0, limit) : rows;
+  const out: ChangeRow[] = [];
+  for (const r of core.db.iterate<ChangeDbRow>(
+    `SELECT ${CHANGE_COLS} FROM secret_changes ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ts DESC, id DESC`,
+    ...args,
+  )) {
+    const c = toChange(r);
+    if (o.secret_id && !c.items.some((i) => i.secret_id === o.secret_id)) continue;
+    if (o.only && !o.only(c)) continue;
+    if (out.push(c) >= limit) break;
+  }
+  return out;
 }
 
 /**
