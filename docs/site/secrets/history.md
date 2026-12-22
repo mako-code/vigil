@@ -52,7 +52,9 @@ In the API, such a change carries the `comment` you gave (empty when you gave no
 
 ### A plain value that becomes a secret {#plain-to-secret}
 
-A value sent as a secret (`is_secret: true`, an import, `vigil secrets set` without `--plain`) to a name that is plain makes the name a secret in the same change. The change says so: "set /shop/STRIPE_KEY in Production; /shop/STRIPE_KEY is a secret now". You need Manage on the name in every environment where it has a value.
+Whether a name is a secret changes only when someone says so. Another value for a plain name leaves it plain, and the answer of `SetSecrets` and `ImportSecrets` lists it under `plain`: everyone with View reads it.
+
+A value sent as a secret (`is_secret: true`, **Import as secrets** in the app, `vigil secrets set --secret`) to a name that is plain makes the name a secret in the same change, also when the value is the same. The change says so: "set /shop/STRIPE_KEY in Production; /shop/STRIPE_KEY is a secret now". You need Manage on the name in every environment where it has a value. An [uptime check](/observability/checks) whose address uses the name stops, as an address may hold no secret: give the check a plain value.
 
 Every earlier version of the name is sealed too, in every environment. That does not take anything back: **until then, everyone with View could read those values**, and a backup made before still holds them as typed. If one of them was a real credential, renew it.
 

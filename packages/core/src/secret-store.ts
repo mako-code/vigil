@@ -892,6 +892,8 @@ const PUTS_BACK: ReadonlySet<ChangeSource> = new Set(['rollback', 'revert', 'res
 interface Normal extends ChangeItem {
   target_type: StoredTarget;
   target_id: string;
+  /** in a waiting change: whether its name was a plain value when it was asked for (Vigil 1.1.4 and older did not say) */
+  was_plain?: boolean;
 }
 function normalise(env: SecretEnv, items: ChangeItem[]): Normal[] {
   if (!Array.isArray(items) || !items.length) throw new HttpError(400, { code: 'err.secrets.nothingToChange' });
@@ -899,8 +901,6 @@ function normalise(env: SecretEnv, items: ChangeItem[]): Normal[] {
   const seen = new Set<string>();
   return items.map((i) => {
     const path = pathOf(i?.path);
-  /** in a waiting change: whether its name was a plain value when it was asked for (Vigil 1.1.4 and older did not say) */
-  was_plain?: boolean;
     const name = nameOf(i?.name);
     const target_type = i.target?.type ?? '';
     const target_id = i.target?.id ?? '';
@@ -928,6 +928,12 @@ function normalise(env: SecretEnv, items: ChangeItem[]): Normal[] {
   });
 }
 
+const isPlain = (i: Pick<ChangeItem, 'path' | 'name'>) => findSecret(i.path, i.name)?.is_secret === false;
+
+/** The names of a change that hold a plain value and go on doing so, because nobody said otherwise: whoever has View reads them. */
+export const stayPlain = (items: ChangeItem[]): string[] =>
+  items.filter((i) => !i.remove && i.is_secret === undefined && isPlain(i)).map((i) => secretKey(i.path, i.name));
+
 /** Whether a value set as a secret goes to a name that is plain now: the name is made a secret with it. */
 export const makesSecret = (s: SecretRow | undefined, i: Pick<ChangeItem, 'is_secret' | 'remove'>) =>
   !!s && !s.is_secret && !i.remove && i.is_secret === true;
@@ -935,12 +941,6 @@ export const makesSecret = (s: SecretRow | undefined, i: Pick<ChangeItem, 'is_se
 /** What a change would do, by line, without doing it; lines that change nothing are left out. */
 function plan(env: SecretEnv, items: Normal[]): { item: Normal; meta: ChangeMeta }[] {
   const out: { item: Normal; meta: ChangeMeta }[] = [];
-const isPlain = (i: Pick<ChangeItem, 'path' | 'name'>) => findSecret(i.path, i.name)?.is_secret === false;
-
-/** The names of a change that hold a plain value and go on doing so, because nobody said otherwise: whoever has View reads them. */
-export const stayPlain = (items: ChangeItem[]): string[] =>
-  items.filter((i) => !i.remove && i.is_secret === undefined && isPlain(i)).map((i) => secretKey(i.path, i.name));
-
   for (const item of items) {
     const s = findSecret(item.path, item.name);
     const cur = s ? currentVersion(s.id, env.id, item.target_type, item.target_id) : undefined;
@@ -1193,13 +1193,6 @@ function movedSince(m: ChangeMeta, env_id: string): boolean {
   if (m.secret_id && s && s.id !== m.secret_id) return true;
   return ((s ? currentVersion(s.id, env_id, m.target_type, m.target_id) : undefined)?.version ?? 0) !== m.prev_version;
 }
-
-/**
- * A waiting change applied, as it was asked for. `expect_digest` is the draft digest whoever approved it saw: another
- * draft is refused. So is one whose ground moved: a value it would replace was changed since it was asked for.
- */
-export function applyPendingChange(id: string, by: User, o: { expect_digest?: string } = {}): ChangeRow {
-  const row = core.db.get<ChangeDbRow>('SELECT * FROM secret_changes WHERE id = ?', id);
 /**
  * Whether a waiting line would now do to its name what its change did not say: make a plain value a secret in every
  * environment, or show a value that was entered for a secret because the name was made plain since.
@@ -1224,6 +1217,13 @@ export function pendingChangeMoved(id: string): boolean {
   }
   return items.some((i) => kindMoved(i, metas));
 }
+
+/**
+ * A waiting change applied, as it was asked for. `expect_digest` is the draft digest whoever approved it saw: another
+ * draft is refused. So is one whose ground moved: a value it would replace was changed since it was asked for.
+ */
+export function applyPendingChange(id: string, by: User, o: { expect_digest?: string } = {}): ChangeRow {
+  const row = core.db.get<ChangeDbRow>('SELECT * FROM secret_changes WHERE id = ?', id);
   if (!row) throw new HttpError(404, { code: 'err.secrets.noChange' });
   if (row.status !== 'pending') throw new HttpError(409, { code: 'err.secrets.changeIsNotWaiting', params: { status: row.status } });
   if (o.expect_digest !== undefined && o.expect_digest !== row.draft_digest) throw new HttpError(409, { code: 'err.secrets.draftChanged' });
@@ -1233,6 +1233,8 @@ export function pendingChangeMoved(id: string): boolean {
   for (const m of metas) {
     if (movedSince(m, env.id)) throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(m.path, m.name) } });
   }
+  const other = items.find((i) => kindMoved(i, metas));
+  if (other) throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(other.path, other.name) } });
   const at = now();
   // the note it was asked with stays on the lines it writes
   const note = metas.find((m) => m.note)?.note;
@@ -1240,8 +1242,6 @@ export function pendingChangeMoved(id: string): boolean {
     const done = items.map((i) => writeItem(env, i, row.user_id, id, at, row.source)).map((m) => (note ? { ...m, note } : m));
     // the draft goes with its use: a sealed copy of the values is kept only in the versions
     core.db.run(
-  const other = items.find((i) => kindMoved(i, metas));
-  if (other) throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(other.path, other.name) } });
       "UPDATE secret_changes SET status = 'applied', applied_at = ?, applied_by = ?, items = ?, draft = '' WHERE id = ?",
       at,
       by.id,

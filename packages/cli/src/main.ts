@@ -74,12 +74,14 @@
  *                                           `--recursive`: its subfolders too)
  *   vigil secrets get NAME [--env E]        one value, and nothing else, on stdout (for `$(…)`); it is recorded
  *   vigil secrets set NAME [--env E]        set a value: read from stdin, or asked for without echo; never an
- *                                           argument (`--plain`: not a secret; `--path /folder`: where)
+ *                                           argument (`--path /folder`: where). A new name is a secret, or a plain
+ *                                           value with `--plain`; any other stays what it is (`--secret`: make it one)
  *   vigil secrets export --env E [-o file]  a folder's values as dotenv, json or yaml (`--format`); `-o` writes a
  *                                           file only you can read (mode 0600); recorded with every name (`--no-inherit`: this
  *                                           folder's names only, not the ones of the folders above)
  *   vigil secrets import FILE --env E       set many values from a .env, json or yaml file: one change, shown
- *                                           first (names only) and asked about (`--yes`: do not ask)
+ *                                           first (names only) and asked about (`--yes`: do not ask); `--plain` and
+ *                                           `--secret` as for set
  *   vigil secrets run --env E -- <command…> run a command with the folder's values in its environment only; what it
  *                                           prints is passed on with those values masked (`--no-inherit` as for export)
  *   vigil secrets share NAME --env E        a link that shows the value once (`--hours`, at most the policy's 24;
@@ -180,6 +182,8 @@ const KNOWN_FLAGS = new Set(
   project quiet recursive ref required resources revoke-keys rule run secret server sign-in skip source-key split status stdin tags
   target timeout to url values version wait wait-approval yes`.split(/\s+/),
 );
+/** `vigil secrets set NAME --secret`: with nothing after it, it says what the value is; with a word, it is the API key's secret */
+let asSecret = false;
 const unknownFlags: string[] = [];
 /** what follows a bare `--`: a command of the person's own (`vigil secrets run -- npm start`), never read as flags */
 let command: string[] = [];
@@ -205,6 +209,7 @@ for (let i = 0; i < argv.length; i++) {
     const v = at < 0 ? undefined : a.slice(at + 1);
     if (!KNOWN_FLAGS.has(k)) unknownFlags.push(k);
     if (v !== undefined) flags[k] = v;
+    else if (k === 'secret' && args[0] === 'secrets' && (argv[i + 1] === undefined || argv[i + 1]!.startsWith('-'))) asSecret = true;
     else if (
       [
         'wait',
@@ -1682,6 +1687,7 @@ async function main() {
         unlock: () => unlockSecrets({ required: true }),
         table,
         flags,
+        asSecret,
         json: asJson(),
         command,
         dim: c.dim,

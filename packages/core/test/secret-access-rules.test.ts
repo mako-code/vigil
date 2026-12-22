@@ -249,7 +249,24 @@ test('a value sent as a secret is sealed, also under a name that was plain, with
   // ImportSecrets, and its preview says which names become secrets
   await set('IMPORTED', 'sar-import-first', { is_secret: false });
   const text = 'IMPORTED=sar-import-live\nSTAYS=sar-stays-2\nBRANDNEW=sar-new\n';
-  const look = await v.write<any>('ImportSecrets', { text, dry_run: true });
+  // unless the import says so: a plain name stays plain, and the answers name it
+  const kept = await v.write<any>('ImportSecrets', { text, dry_run: true });
+  assert.deepEqual(
+    [kept.changes.map((c: any) => [c.name, c.kind, !!c.made_secret]), kept.plain],
+    [
+      [
+        ['IMPORTED', 'changed', false],
+        ['STAYS', 'same', false],
+        ['BRANDNEW', 'new', false],
+      ],
+      ['/IMPORTED', '/STAYS'],
+    ],
+  );
+  const same = await v.write<any>('ImportSecrets', { text: 'STAYS=sar-stays-2\n' });
+  assert.deepEqual([same.status, same.plain, await at('STAYS')], ['unchanged', ['/STAYS'], [false, 'sar-stays-2']]);
+  assert.deepEqual((await set('STAYS', 'sar-stays-2')).plain, ['/STAYS']);
+  assert.equal((await set('WASPLAIN', 'sk_live_sar_two')).plain, undefined);
+  const look = await v.write<any>('ImportSecrets', { text, is_secret: true, dry_run: true });
   assert.deepEqual(
     look.changes.map((c: any) => [c.name, c.kind, !!c.made_secret]),
     [
@@ -259,7 +276,7 @@ test('a value sent as a secret is sealed, also under a name that was plain, with
     ],
   );
   assert.deepEqual(await at('IMPORTED'), [false, 'sar-import-first'], 'a preview changes nothing');
-  await v.write('ImportSecrets', { text });
+  await v.write('ImportSecrets', { text, is_secret: true });
   assert.deepEqual(
     [await at('IMPORTED'), await at('STAYS')],
     [
@@ -390,23 +407,6 @@ test('a waiting change is not applied to another secret that took its name', asy
   assert.equal((await admin('RevealSecret', { ...at, env: 'prod' })).status, 404);
 });
 
-test('a secret made in a protected environment keeps the generator it was made with', async () => {
-  const at = { path: '/gen', name: 'SIGN' };
-  const made = await v.write<any>('CreateSecret', { ...at, env: 'prod', generate: true, generator: { kind: 'hex', length: 64 } });
-  assert.equal(made.status, 'pending');
-  const adm2 = await v.as('adm2', 'adm2-Passw0rd-xyz');
-  await adm2.write('ApproveRequest', { id: made.change.approval_id });
-  assert.deepEqual((await v.read<any>('GetSecret', at)).generator, { kind: 'hex', length: 64 });
-});
-
-test('the list of changes is filled past those the reader may not see', async () => {
-  const vic = await person('vic');
-  await v.write('SetSecretGrant', { subject: { type: 'User', id: ids.vic }, pattern: 'staging:/vic/**', level: 'Manage' });
-  assert.equal((await vic('SetSecrets', { env: 'staging', changes: [{ path: '/vic', name: 'MINE', value: '1' }] })).status, 200);
-  for (let i = 0; i < 101; i++) await v.write('SetSecrets', { env: 'staging', changes: [{ path: '/other', name: 'N', value: String(i) }] });
-  const l = await vic('ListSecretChanges', { env: 'staging' });
-  assert.deepEqual(
-    l.json.map((c: any) => c.summary),
 test('an approval does to a name what its request said: it never makes a plain value elsewhere a secret, nor shows one', async () => {
   const adm2 = await v.as('adm2', 'adm2-Passw0rd-xyz');
   const ask = async (name: string, o: object = {}) => (await set(name, 'sar-asked', o, 'prod')).change.approval_id as string;
@@ -490,6 +490,23 @@ test('whoever manages only the names at the root is told of no other by a restor
   assert.deepEqual(leaked(r.text, '', [NAME, FOLDER]), []);
 });
 
+test('a secret made in a protected environment keeps the generator it was made with', async () => {
+  const at = { path: '/gen', name: 'SIGN' };
+  const made = await v.write<any>('CreateSecret', { ...at, env: 'prod', generate: true, generator: { kind: 'hex', length: 64 } });
+  assert.equal(made.status, 'pending');
+  const adm2 = await v.as('adm2', 'adm2-Passw0rd-xyz');
+  await adm2.write('ApproveRequest', { id: made.change.approval_id });
+  assert.deepEqual((await v.read<any>('GetSecret', at)).generator, { kind: 'hex', length: 64 });
+});
+
+test('the list of changes is filled past those the reader may not see', async () => {
+  const vic = await person('vic');
+  await v.write('SetSecretGrant', { subject: { type: 'User', id: ids.vic }, pattern: 'staging:/vic/**', level: 'Manage' });
+  assert.equal((await vic('SetSecrets', { env: 'staging', changes: [{ path: '/vic', name: 'MINE', value: '1' }] })).status, 200);
+  for (let i = 0; i < 101; i++) await v.write('SetSecrets', { env: 'staging', changes: [{ path: '/other', name: 'N', value: String(i) }] });
+  const l = await vic('ListSecretChanges', { env: 'staging' });
+  assert.deepEqual(
+    l.json.map((c: any) => c.summary),
     ['set /vic/MINE in Staging'],
   );
   assert.equal((await admin('ListSecretChanges', { env: 'staging' })).json.length, 100);
