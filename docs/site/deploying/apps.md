@@ -64,7 +64,7 @@ vigil app deploy web
 
 An app's name is also its compose project's name (unless you set **Project name**), and its folder on the server: `apps/<name>` under the agent's root. Two servers can use the same project name. Vigil uses the server and project name together to link each container to its app.
 
-On Core's own host the folder is `/var/lib/vigil/agent/apps/<name>`.
+On Core's own host the folder is `/var/lib/vigil/agent/apps/<name>`. The folder and the project keep the name the app had at its first deploy: rename the app, and its files and containers stay where they are.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../public/shots/app-new-dark.jpg">
@@ -412,7 +412,7 @@ vigil app deploy api
 
 ## Removing an app
 
-**Destroy** takes its containers down (`docker compose down`; asks first). **Delete** removes the app from Vigil and its containers with it; named volumes stay.
+**Destroy** takes its containers down (`docker compose down`; asks first). **Delete** removes the app from Vigil, its containers, and the folder Vigil made for it on the server, with everything in it (a `./data` your compose file mounts from there too). Named volumes stay, and so do a **Host folder** and a **Checkout folder** you set yourself.
 
 ## Related
 

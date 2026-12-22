@@ -213,6 +213,19 @@ function imageFromCompose(text: string, service: string): string | undefined {
 type AppLocation = Pick<App, 'name' | 'config'> & { info?: AppInfo };
 /** The app's own folder on its server: the one set, else the one its first deploy used, else apps/<its name's slug>. */
 const appBase = (s: AppLocation) => s.config.checkout_dir || s.info?.deployed_dir || `apps/${slugify(s.name)}`;
+/**
+ * The folder stays the app's own from the first files written into it: a rename keeps using it (nothing left behind;
+ * relative bind mounts of running containers keep their files).
+ */
+function pinFolder(s: App) {
+  if (s.config.source !== 'host' && !s.config.checkout_dir && !s.info.deployed_dir) updateInfo('App', s.id, { deployed_dir: appBase(s) });
+}
+/** Whether an app works in this folder of its server (one under the agent's root), or in one inside it. */
+function worksIn(o: App, folder: string): boolean {
+  const dir = o.config.source === 'host' ? o.config.directory : appBase(o);
+  // a folder someone gave in full names the agent's root too
+  return `/${dir}/`.replace(/\/{2,}/g, '/').includes(`/${folder}/`);
+}
 
 /**
  * what an app holds on its server that no other app may: its compose project and its folder. Two names that
@@ -534,17 +547,10 @@ async function takeDown(s: App) {
     }
   }
   // only the folder Vigil chose (never files on the host, never a clone path someone set), and only when no other
-  // app on that server comes to the same folder
+  // app on that server works in it
   if (s.config.source === 'host' || s.config.checkout_dir) return;
-  const folder = `apps/${slugify(s.name)}`;
-  const shared = allResources('App').some(
-    (o) =>
-      o.id !== s.id &&
-      appServerId(o) === server &&
-      o.config.source !== 'host' &&
-      (o.config.checkout_dir || `apps/${slugify(o.name)}`) === folder,
-  );
-  if (shared) return;
+  const folder = appBase(s);
+  if (allResources('App').some((o) => o.id !== s.id && appServerId(o) === server && worksIn(o, folder))) return;
   await agent(server)
     .call('files.remove', { dir: folder }, { timeout: 60_000 })
     .catch((e) => log.error(`Removing ${s.name}'s folder failed`, e));
@@ -1237,14 +1243,12 @@ async function deploy(
   // an auto update or a CI's call is about a newer image under the same tag: pulled whatever the host's pull policy
   // (images a CI named by digest never move: the server's pull policy decides, as for any deploy)
   if ((ctx.parent === AUTO_UPDATE || ctx.parent === CI_HOOK) && !allByDigest(Object.values(extra.images ?? {}))) spec.force_pull = true;
-  // the folder stays the app's own from its first deploy: a rename keeps using it (nothing left behind; relative bind
-  // mounts of running containers keep their files)
-  const dirPin = s.config.source !== 'host' && !s.config.checkout_dir && !s.info.deployed_dir ? { deployed_dir: appBase(s) } : {};
+  pinFolder(s);
   // from the moment compose brings it up the project is the app's: a deploy that is cancelled or loses its server from
   // then on leaves containers its delete must find
   const owned = (e: Parameters<typeof ctx.update.onStream>[0]) => {
     if (e.kind === 'stage' && reachedProject([{ stage: e.stage ?? '' }]) && !getResource('App', s.id).info.deployed_project_name)
-      updateInfo('App', s.id, { deployed_project_name: spec.project, ...dirPin });
+      updateInfo('App', s.id, { deployed_project_name: spec.project });
     ctx.update.onStream(e);
   };
   const ask = (x: AppDeploySpec) => agent(server.id).call('compose.deploy', x, { timeout: 0, signal: ctx.signal, onEvent: owned });
@@ -1308,8 +1312,7 @@ async function deploy(
   // compose up (or the swarm's app deploy) ran on the project with this app's files: what it started is the
   // app's own from now on, whether or not the deploy then passed. A first deploy that fails Verify (a migration that
   // exits 1) leaves the services that run behind; they are the app's, never "Down" (and deleting it takes them down)
-  if (!ok && !s.info.deployed_project_name && reachedProject(r.logs))
-    updateInfo('App', s.id, { deployed_project_name: spec.project, ...dirPin });
+  if (!ok && !s.info.deployed_project_name && reachedProject(r.logs)) updateInfo('App', s.id, { deployed_project_name: spec.project });
   // what was deployed, as written (never the interpolated text: secrets stay out of app info)
   const isUi = writtenHere(s);
   let deployed: FileContents[] = [];
@@ -1355,7 +1358,6 @@ async function deploy(
     resolveAlert({ type: 'App', id: s.id }, 'SecretsChangedSinceDeploy');
     updateInfo('App', s.id, {
       ...info,
-      ...dirPin,
       ...updatesLeft(getResource('App', s.id).info, services),
       // what runs now is what someone asked for: an update may move it again
       ...(extra.rollback ? {} : { rolled_back_from: dropped(getResource('App', s.id).info.rolled_back_from, services) }),
@@ -1637,6 +1639,7 @@ async function lifecycle(
   const full = composeSpec(s, ip, services, held);
   if (command === 'pull') sayWithheld(ctx, held, s);
   const spec = { ...full, write: isUi ? full.write : undefined, command, args };
+  if (spec.write?.length) pinFolder(s);
   const mark = ctx.update.mark();
   let logs = await agent(server.id).call('compose.run', spec, { timeout: 0, signal: ctx.signal, onEvent: ctx.update.onStream });
   ctx.update.settle(mark, logs);
