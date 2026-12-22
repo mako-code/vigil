@@ -34,7 +34,7 @@ Each change is recorded in Activity that names the path, never the contents. Ope
 vigil run BackupVolume local volume=pgdata destination=s3 stop=true
 ```
 
-With `stop` (**Stop 1 running container while it is copied** in the dialog), the containers that use the volume are stopped while it is copied and started again after, so a database's files are consistent. Without it, the dialog says which running containers the copy is taken from live; a file that goes away during such a copy is left out, and the run says how many did. Backing up needs **Manage** on the server: a backup reads all of a volume.
+With `stop` (**Stop 1 running container while it is copied** in the dialog), the containers that use the volume are stopped while it is copied and started again after, so a database's files are consistent. Without it, the dialog says which running containers the copy is taken from live; a file that goes away during such a copy is left out, and the run says how many did. When a file is cut short during it (a log that is emptied), Vigil copies the volume once more from the start, and the run says so. Backing up needs **Manage** on the server: a backup reads all of a volume.
 
 What uses a volume is stopped like this:
 

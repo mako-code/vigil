@@ -2,8 +2,10 @@ package volumes
 
 import (
 	"context"
+	"io"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -35,5 +37,27 @@ esac`)
 	time.Sleep(600 * time.Millisecond)
 	if _, err := os.Stat(filepath.Join(dir, "box")); err == nil {
 		t.Error("the container is still there")
+	}
+}
+
+// A file that becomes shorter while a live volume is copied ends tar: the copy is made once more.
+func TestAFileCutShortWhileItIsCopied(t *testing.T) {
+	docker(t, `n=$(cat $D/n 2>/dev/null || echo 0); echo $((n+1)) > $D/n
+if [ $n -lt ${CUTS:-1} ]; then head -c 1000 /dev/zero; echo 'tar: short read' >&2; exit 1; fi
+head -c 1024 /dev/zero`)
+	v := on(t, &engine{})
+	part := filepath.Join(t.TempDir(), "x.part")
+	open := func() (io.WriteCloser, error) { return os.Create(part) }
+	L := NewSteps(func(any) {})
+	if _, err := v.copyOut(context.Background(), "data", true, nil, nil, open, L); err != errCut {
+		t.Fatalf("%v", err)
+	}
+	if c, err := v.copyOut(context.Background(), "data", true, nil, nil, open, L); err != nil || c.check.Entries != 0 {
+		t.Fatalf("%v", err)
+	}
+	t.Setenv("CUTS", "9")
+	// with nothing that writes to it, it is a fault of the disk, and said as it is
+	if _, err := v.copyOut(context.Background(), "data", false, nil, nil, open, L); err == nil || !strings.Contains(err.Error(), "tar stopped (1): tar: short read") {
+		t.Fatalf("%v", err)
 	}
 }

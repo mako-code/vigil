@@ -1554,6 +1554,12 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 	if err != nil {
 		return nil, err
 	}
+	var running []string
+	for _, c := range using {
+		if c.Running {
+			running = append(running, c.Name)
+		}
+	}
 	if p.Stop {
 		s, err := v.stopAll(ctx, L, using)
 		*stopped = s
@@ -1613,36 +1619,17 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 		enc = " | encrypt (backup key " + rcpt.ID + ")"
 	}
 	L.Stage("Back up", "tar -c "+name+" | gzip"+enc+" > "+where)
-	var running []string
-	for _, c := range using {
-		if c.Running {
-			running = append(running, c.Name)
-		}
-	}
-	if !p.Stop && len(running) > 0 {
+	live := !p.Stop && len(running) > 0
+	if live {
 		verb := "run"
 		if len(running) == 1 {
 			verb = "runs"
 		}
 		L.Out("Copied while " + strings.Join(running, ", ") + " " + verb + ": a database in it may be caught mid-write.")
 	}
-	args, err := HelperArgs(v.Helper, name, helperName(), false, false, nil, []string{"tar", "-c", "-f", "-", "-C", "/v", "."})
-	if err != nil {
-		return nil, err
+	open := func() (io.WriteCloser, error) {
+		return s3.NewUpload(ctx, p.S3, remote.archive, "application/gzip"), nil
 	}
-	var rows []FileRow
-	truncated := false
-	check := tarx.NewCheck(func(e tarx.PickEntry, why string) {
-		if e.Path == "" || why != "" {
-			return
-		}
-		if len(rows) < ManifestFilesMax {
-			rows = append(rows, FileRow{tarx.Shown(e.Path), kindChar[e.Type], e.Size})
-		} else {
-			truncated = true
-		}
-	})
-	var sink io.WriteCloser
 	if p.Destination == "local" {
 		if err := mkPrivateDir(v.Dir); err != nil {
 			return nil, err
@@ -1650,70 +1637,23 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 		if err := mkPrivateDir(local.folder); err != nil {
 			return nil, err
 		}
-		*partFile = local.archive + ".part"
-		f, err := os.OpenFile(*partFile, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-		if err != nil {
-			return nil, err
+		open = func() (io.WriteCloser, error) {
+			*partFile = local.archive + ".part"
+			return os.OpenFile(*partFile, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o600)
 		}
-		sink = f
-	} else {
-		sink = s3.NewUpload(ctx, p.S3, remote.archive, "application/gzip")
 	}
-	out := &hashing{w: sink, h: sha256.New()}
-	var sealer *crypt.Encrypter
-	var gzTarget io.Writer = out
-	if rcpt != nil {
-		if sealer, err = crypt.NewEncrypter(out, *rcpt, fileKey, "volume-archive"); err != nil {
-			sink.Close()
-			return nil, err
-		}
-		gzTarget = sealer
+	c, err := v.copyOut(ctx, name, live, rcpt, fileKey, open, L)
+	if errors.Is(err, errCut) {
+		L.Out("A file was cut short while it was copied: copied once more from the start")
+		c, err = v.copyOut(ctx, name, live, rcpt, fileKey, open, L)
 	}
-	gz, _ := gzip.NewWriterLevel(gzTarget, 6)
-	h, err := spawn(ctx, args, false)
+	if errors.Is(err, errCut) {
+		return nil, errors.New("A file was cut short while it was copied, twice (a log that is emptied, for example), and tar cannot go on from there. Stop the containers during the backup, or try again")
+	}
 	if err != nil {
-		sink.Close()
 		return nil, err
 	}
-	_, cerr := copyCtx(ctx, io.MultiWriter(check, gz), h.stdout)
-	if cerr != nil {
-		safe.Go(func() { _, _ = io.Copy(io.Discard, h.stdout) })
-		h.abort()
-	}
-	code := h.wait()
-	// a volume in use changes while it is read: a file that was gone when tar came to it is not in the backup, and no
-	// reason to have none
-	if cerr == nil && code == 1 && h.vanished > 0 && h.wrong == 0 && len(running) > 0 && !p.Stop {
-		L.Out(fmt.Sprintf("%s went away while the volume was copied (tar named %s)", plural(h.gone(), "file"), h.firstLine()))
-		code = 0
-	}
-	if cerr == nil && code != 0 {
-		e := h.errText()
-		if e == "" {
-			e = "no reason given"
-		}
-		cerr = fmt.Errorf("tar stopped (%d): %s", code, e)
-	}
-	if cerr == nil {
-		cerr = check.Close()
-	}
-	if cerr == nil {
-		cerr = gz.Close()
-	}
-	if cerr == nil && sealer != nil {
-		cerr = sealer.Close()
-	}
-	if cerr != nil {
-		if u, ok := sink.(*s3.Upload); ok {
-			u.Abort()
-		} else {
-			sink.Close()
-		}
-		return nil, cerr
-	}
-	if err := sink.Close(); err != nil {
-		return nil, err
-	}
+	out, check, rows, truncated, sealer := c.out, c.check, c.rows, c.truncated, c.sealer
 	if p.Destination == "local" {
 		if err := os.Rename(*partFile, local.archive); err != nil {
 			return nil, err
@@ -1818,6 +1758,96 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 		b.Encryption = &Encryption{KeyID: rcpt.ID, Header: sealer.HeaderB64()}
 	}
 	return b, nil
+}
+
+// errCut is a copy tar gave up because a file became shorter than it was when tar came to it.
+var errCut = errors.New("a file was cut short while it was copied")
+
+// copied is a volume's archive, written.
+type copied struct {
+	out       *hashing
+	check     *tarx.Check
+	rows      []FileRow
+	truncated bool
+	sealer    *crypt.Encrypter
+}
+
+// copyOut writes a volume's archive to what open gives. live: containers write to the volume meanwhile.
+func (v *Volumes) copyOut(ctx context.Context, name string, live bool, rcpt *crypt.Recipient, fileKey []byte, open func() (io.WriteCloser, error), L *Steps) (*copied, error) {
+	args, err := HelperArgs(v.Helper, name, helperName(), false, false, nil, []string{"tar", "-c", "-f", "-", "-C", "/v", "."})
+	if err != nil {
+		return nil, err
+	}
+	c := &copied{}
+	c.check = tarx.NewCheck(func(e tarx.PickEntry, why string) {
+		if e.Path == "" || why != "" {
+			return
+		}
+		if len(c.rows) < ManifestFilesMax {
+			c.rows = append(c.rows, FileRow{tarx.Shown(e.Path), kindChar[e.Type], e.Size})
+		} else {
+			c.truncated = true
+		}
+	})
+	sink, err := open()
+	if err != nil {
+		return nil, err
+	}
+	c.out = &hashing{w: sink, h: sha256.New()}
+	var gzTarget io.Writer = c.out
+	if rcpt != nil {
+		if c.sealer, err = crypt.NewEncrypter(c.out, *rcpt, fileKey, "volume-archive"); err != nil {
+			sink.Close()
+			return nil, err
+		}
+		gzTarget = c.sealer
+	}
+	gz, _ := gzip.NewWriterLevel(gzTarget, 6)
+	h, err := spawn(ctx, args, false)
+	if err != nil {
+		sink.Close()
+		return nil, err
+	}
+	_, cerr := copyCtx(ctx, io.MultiWriter(c.check, gz), h.stdout)
+	if cerr != nil {
+		safe.Go(func() { _, _ = io.Copy(io.Discard, h.stdout) })
+		h.abort()
+	}
+	code := h.wait()
+	// a volume in use changes while it is read: a file that was gone when tar came to it is not in the backup, and no
+	// reason to have none
+	if cerr == nil && code == 1 && h.vanished > 0 && h.wrong == 0 && live {
+		L.Out(fmt.Sprintf("%s went away while the volume was copied (tar named %s)", plural(h.gone(), "file"), h.firstLine()))
+		code = 0
+	}
+	if cerr == nil && code != 0 {
+		e := h.errText()
+		if e == "" {
+			e = "no reason given"
+		}
+		cerr = fmt.Errorf("tar stopped (%d): %s", code, e)
+		if live && strings.HasSuffix(e, "tar: short read") {
+			cerr = errCut
+		}
+	}
+	if cerr == nil {
+		cerr = c.check.Close()
+	}
+	if cerr == nil {
+		cerr = gz.Close()
+	}
+	if cerr == nil && c.sealer != nil {
+		cerr = c.sealer.Close()
+	}
+	if cerr != nil {
+		if u, ok := sink.(*s3.Upload); ok {
+			u.Abort()
+		} else {
+			sink.Close()
+		}
+		return nil, cerr
+	}
+	return c, sink.Close()
 }
 
 func obj(v any) map[string]any { m, _ := v.(map[string]any); return m }
