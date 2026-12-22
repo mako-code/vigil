@@ -75,7 +75,7 @@ A refused sign-in while a name or an address waits after too many wrong tries is
 
 The **Events** tab lists events, newest first, one line each: the time, who, what happened in words ("Signed in", "API key created"), the target, how it ended (**Succeeded**, **Failed** or **Refused**) and the address it came from. An event's name (`auth.sign_in.succeeded`) shows when you point at the words, and in its record.
 
-- **Filter** by kind (**All kinds**), outcome (**All outcomes**) and time (**Last 7 days** to start with; **Last 24 hours**, **Last 30 days** or **Everything kept**), or search by name, address or event name. The bar says how many events are shown, for example "48 events".
+- **Filter** by kind (**All kinds**), outcome (**All outcomes**) and time (**Last 7 days** to start with; **Last 24 hours**, **Last 30 days** or **Everything kept**), or search by name, address or event: the words you see (**Signed in**) or the event's own name (`auth.sign_in.succeeded`). The bar says how many events are shown, for example "48 events".
 - **Load older events**, under the last row, goes further back, 200 events at a time.
 - **New events** that match the filters are asked for every 10 seconds. While you read (the pointer or the focus on the rows, the rows scrolled, or an event open), they wait behind **3 new events** at the end of the bar, so nothing moves under you; press it to bring them in. With the rows at the top and left alone, they arrive by themselves.
 - **Press a row** to see the whole event beside the table: every field, its details, its number and hash in the chain, and for an admin **Open the run** (when it has one) and **Open the person** (when it is about a user).

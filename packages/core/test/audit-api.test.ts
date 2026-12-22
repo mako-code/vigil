@@ -573,3 +573,13 @@ test('writes through the API: a disabled user (user.disabled, their sessions rev
   assert.equal(verdict.checked >= all.length, true);
   await sleep(0);
 });
+
+test('the audit log is searched by the words a row shows, sent as the actions they stand for', async () => {
+  const find = async (p: object) => (await v.read<any>('ListAuditEvents', { limit: 200, ...p })).events;
+  assert.equal((await find({ q: 'signed in' })).length, 0, 'Core knows no translated words');
+  const hits = await find({ q: 'signed in', q_actions: ['auth.sign_in.succeeded', 'no.such.action'] });
+  assert.ok(hits.length > 0);
+  assert.deepEqual([...new Set(hits.map((e: any) => e.action))], ['auth.sign_in.succeeded']);
+  // the other filters still hold
+  assert.equal((await find({ q: 'signed in', q_actions: ['auth.sign_in.succeeded'], outcome: 'denied' })).length, 0);
+});

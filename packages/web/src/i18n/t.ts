@@ -220,14 +220,17 @@ export function tk(key: string, values?: Values, fallback?: string): string {
 
 export const has = (key: string): boolean => key in CATALOGS.en;
 
-/** Activity sends Core the API names that match the reader's translated operation labels. */
-export function matchingOperations(l: Locale, term: string): string[] {
+/** The names under a prefix whose words in the reader's language contain the term: Core searches by names, a person by what they read. */
+export function matchingWords(prefix: string, term: string, l: Locale = locale()): string[] {
   const matches: string[] = [];
+  const q = term.trim().toLowerCase();
   for (const key in CATALOGS.en) {
-    if (key.startsWith('op.') && word(l, key)?.toLowerCase().includes(term)) matches.push(key.slice(3));
+    if (key.startsWith(prefix) && word(l, key)?.toLowerCase().includes(q)) matches.push(key.slice(prefix.length));
   }
   return matches;
 }
+/** Activity sends Core the API names that match the reader's translated operation labels. */
+export const matchingOperations = (l: Locale, term: string): string[] => matchingWords('op.', term, l);
 
 /** numbers, sizes, durations, times and lists in the person's language */
 export const fmt = (): Formatters => formatters(locale());
