@@ -311,7 +311,7 @@ function publish(run: FlowRun) {
     ...od,
     workflow: { steps: run.steps, inputs: Object.keys(run.inputs), trigger: run.trigger.kind },
   });
-  bus.emit({ type: 'run', run: run.ctx.update.update });
+  run.ctx.update.changed();
 }
 
 const viewOf = (s: WorkflowStep, key: string): StepView => ({

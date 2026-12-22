@@ -63,7 +63,7 @@ interface FollowOptions extends Output {
 }
 type Result = { u: Run; timedOut: false } | { u?: undefined; timedOut: true };
 
-/** A complete run supersedes every outstanding read. On socket loss, keep following via HTTP. */
+/** Lines come over the socket as they are printed, the run whole once it ended. On socket loss, keep following via HTTP. */
 export function followRun(id: string, options: FollowOptions): Promise<Result> {
   const { socket, deadline } = options;
   const output = transcript(options);
@@ -144,9 +144,8 @@ export function followRun(id: string, options: FollowOptions): Promise<Result> {
       if (message.t !== 'event') return;
       const event = message.e;
       if (event?.type === 'update_log' && event.id === id) output.event(event);
-      if (event?.type !== 'run' || event.run.id !== id) return;
-      if (Array.isArray(event.run.logs)) receive(event.run);
-      else if (event.run.status === 'Complete') void check();
+      // the event says that it ended; the run whole is read
+      if (event?.type === 'run' && event.run.id === id && event.run.status === 'Complete') void check();
     });
   });
 }

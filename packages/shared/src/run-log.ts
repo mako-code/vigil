@@ -20,6 +20,12 @@ export interface RunLogEvent {
   offset?: number;
 }
 
+/** A step of a run as a `run` event says it: without its output, but how much each stream has printed so far (UTF-16 code units). */
+export type RunEventStep = Omit<Log, 'stdout' | 'stderr' | 'cut'> & { out: number; err: number };
+
+/** How much a step's stream has printed, what was left out of its start included. */
+export const printed = (log: Log, stream: 'out' | 'err') => (log.cut?.[stream] ?? 0) + log[stream === 'out' ? 'stdout' : 'stderr'].length;
+
 /** What a run keeps of each stream of a step: its end, as the agent keeps of a step it answers whole. */
 export const LOG_KEPT = 4 * 1024 * 1024;
 
@@ -46,8 +52,7 @@ export function applyLogEvent(logs: Log[], event: RunLogEvent): Log[] {
     ? { ...before }
     : { stage: event.stage, command: event.command ?? '', stdout: '', stderr: '', success: true, start_ts: Date.now(), end_ts: 0 };
   if (event.stream === 'out' || event.stream === 'err') {
-    const field = event.stream === 'out' ? 'stdout' : 'stderr';
-    const more = newLogText((log.cut?.[event.stream] ?? 0) + log[field].length, event.text ?? '', event.offset);
+    const more = newLogText(printed(log, event.stream), event.text ?? '', event.offset);
     if (!more) return logs;
     addLogText(log, event.stream, more);
   } else if (event.stream === 'end') {

@@ -3,7 +3,7 @@
  * every viewer as they happen (bus 'update_log'), and is written to the store as it changes (throttled).
  */
 import type { Log, ResourceTarget, StreamEvent, Run, User, Version } from '@vigil/shared';
-import { addLogText, ciNoteOf, EXECUTIONS, ResourceTargetSchema, UNSEEN_CAP } from '@vigil/shared';
+import { addLogText, ciNoteOf, EXECUTIONS, printed, ResourceTargetSchema, UNSEEN_CAP } from '@vigil/shared';
 import { coreText } from '@vigil/shared/i18n/core';
 import { bus } from './bus.ts';
 import { core } from './core.ts';
@@ -107,8 +107,7 @@ export class UpdateLog {
 
   private append(log: Log, stream: 'out' | 'err', text: string) {
     if (!text) return;
-    const field = stream === 'out' ? 'stdout' : 'stderr';
-    const offset = (log.cut?.[stream] ?? 0) + log[field].length;
+    const offset = printed(log, stream);
     addLogText(log, stream, text);
     bus.emit({
       type: 'update_log',
@@ -120,6 +119,23 @@ export class UpdateLog {
       offset,
       text,
     });
+  }
+
+  /**
+   * Sends what a finished log holds beyond what was streamed of it (`was`): a `run` event carries no output, so whoever
+   * follows the run has it from here. One that differs from what was streamed is read again instead (GetRun).
+   */
+  private tell(index: number, was: Log | undefined) {
+    const log = this.update.logs[index]!;
+    const at = { type: 'update_log' as const, id: this.id, target: this.update.target, stage: log.stage, log_index: index };
+    if (!was) bus.emit({ ...at, stream: 'stage', command: log.command });
+    for (const stream of ['out', 'err'] as const) {
+      const field = stream === 'out' ? 'stdout' : 'stderr';
+      const had = was?.[field] ?? '';
+      if (log[field].length > had.length && log[field].startsWith(had))
+        bus.emit({ ...at, stream, offset: (log.cut?.[stream] ?? 0) + had.length, text: log[field].slice(had.length) });
+    }
+    if (!was) bus.emit({ ...at, stream: 'end', success: log.success });
   }
 
   /** What is held goes into the current log, scrubbed whole. */
@@ -213,6 +229,12 @@ export class UpdateLog {
     }
   }
 
+  /** What it holds beside its logs changed (a workflow's steps): said, and written with the next save. */
+  changed() {
+    bus.emit({ type: 'run', run: this.update });
+    this.touch();
+  }
+
   /** A finished log (a step that did not stream, or one the agent returned whole). */
   push(log: Log) {
     log = scrubLog(log);
@@ -221,9 +243,11 @@ export class UpdateLog {
     // what is held belongs to the streamed copy: dropped with it when it is replaced, kept when it is not
     if (i >= 0) this.held = { out: '', err: '' };
     else this.release();
-    if (i >= 0) this.update.logs[i] = log;
-    else this.update.logs.push(log);
+    const was = this.update.logs[i];
+    const index = i >= 0 ? i : this.update.logs.length;
+    this.update.logs[index] = log;
     this.current = null;
+    this.tell(index, was);
     bus.emit({ type: 'run', run: this.update });
     this.touch();
   }
@@ -245,7 +269,8 @@ export class UpdateLog {
     // the streamed copy (and what it still held) gives way to the agent's complete logs
     this.held = { out: '', err: '' };
     this.current = null;
-    this.update.logs.splice(mark, this.update.logs.length - mark, ...logs.map(scrubLog));
+    const streamed = this.update.logs.splice(mark, this.update.logs.length - mark, ...logs.map(scrubLog));
+    for (const i of logs.keys()) if (!streamed[i] || streamed[i].stage === logs[i]!.stage) this.tell(mark + i, streamed[i]);
     bus.emit({ type: 'run', run: this.update });
     this.touch();
   }

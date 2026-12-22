@@ -22,6 +22,13 @@ const snapshot = (stdout: string, done = false) => ({
   end_ts: done ? 10 : undefined,
 });
 
+/** the run's end as Core says it on the socket: its steps, and none of their output */
+function ended(socket: WebSocket) {
+  const { logs, ...run } = snapshot('', true);
+  const steps = logs.map(({ stdout: _out, stderr: _err, ...step }) => ({ ...step, out: 0, err: 0 }));
+  socket.send(JSON.stringify({ t: 'event', e: { type: 'run', run, steps } }));
+}
+
 async function follow(t: TestContext, read: (n: number, res: ServerResponse, socket: WebSocket) => void, timeout = '4s') {
   const config = await mkdtemp(join(tmpdir(), 'vigil follow '));
   t.after(() => rm(config, { recursive: true, force: true }));
@@ -77,27 +84,28 @@ test('a normal socket close falls back to HTTP and reports the rest of the same 
   assert.equal(text.match(/completed while offline/g)?.length, 1);
 });
 
-test('a complete live run includes final output even when an older HTTP read is still pending', async (t) => {
+test('a run that ends while an older HTTP read is still pending is read once more, for its final output', async (t) => {
   const { calls, text, result } = await follow(t, (n, res, socket) => {
     if (n === 1) {
-      socket.send(JSON.stringify({ t: 'event', e: { type: 'run', run: snapshot('finished first\n', true) } }));
-      setTimeout(() => res.end(JSON.stringify(snapshot('old response\n'))), 100).unref();
-    } else res.end(JSON.stringify(snapshot('finished first\n', true)));
+      ended(socket);
+      setTimeout(() => res.end(JSON.stringify(snapshot('older\n'))), 100).unref();
+    } else res.end(JSON.stringify(snapshot('older\nfinished\n', true)));
   });
   assert.equal(result.status, 'success');
-  assert.equal(calls, 1);
-  assert.match(text, /finished first/);
-  assert.doesNotMatch(text, /old response/);
+  assert.equal(calls, 2);
+  assert.equal(text.match(/older/g)?.length, 1);
+  assert.equal(text.match(/finished/g)?.length, 1);
 });
 
 test('overlapping snapshots and live output use per-stage stdout and stderr offsets', async (t) => {
-  const { calls, text, result } = await follow(t, (_n, res, socket) => {
+  const { calls, text, result } = await follow(t, (n, res, socket) => {
     const line = '☕ ready ✅\n';
     const middle = 'same step\n';
     const final = [
       { ...log(line + middle), stderr: 'warning\n', end_ts: 3 },
       { ...log('last step\n'), end_ts: 8 },
     ];
+    if (n === 2) return void res.end(JSON.stringify({ ...snapshot('', true), logs: final }));
     const send = (stream: string, log_index: number, offset?: number, text?: string) =>
       socket.send(JSON.stringify({ t: 'event', e: { type: 'update_log', id: 'one', stage: 'Wait', stream, log_index, offset, text } }));
     send('stage', 0);
@@ -107,10 +115,10 @@ test('overlapping snapshots and live output use per-stage stdout and stderr offs
     send('out', 0, 0, line + middle);
     send('end', 0);
     send('stage', 1);
-    socket.send(JSON.stringify({ t: 'event', e: { type: 'run', run: { ...snapshot('', true), logs: final } } }));
+    ended(socket);
   });
   assert.equal(result.status, 'success');
-  assert.equal(calls, 1);
+  assert.equal(calls, 2);
   assert.equal(text.match(/Wait/g)?.length, 2);
   for (const phrase of ['☕ ready ✅', 'same step', 'warning', 'last step']) assert.equal(text.split(phrase).length, 2, phrase);
 });
