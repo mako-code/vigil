@@ -801,6 +801,15 @@ func (a *Agent) moreHandlers() rpc.Handlers {
 			}
 			return vols.Restore(call.Ctx, p, emitter(call))
 		},
+		"volume.outcome": func(call *rpc.Call) (any, error) {
+			p, err := params[struct {
+				Run string `json:"run"`
+			}](call)
+			if err != nil {
+				return nil, err
+			}
+			return vols.Outcome(call.Ctx, p.Run)
+		},
 		"volume.backup.files": func(call *rpc.Call) (any, error) {
 			p, err := params[struct {
 				volumes.Ref

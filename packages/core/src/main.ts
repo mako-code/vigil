@@ -14,6 +14,7 @@ import { bootstrap } from './bootstrap.ts';
 import { checkVaultKey, dropOldVaultKeyCopy } from './vault.ts';
 import { resumeWebhookQueue } from './webhooks.ts';
 import { checkCoreDowngrade, finishCoreUpgrade, pendingCoreUpgrade, startUpgradeChecks } from './modules/upgrades.ts';
+import { volumeWorkRuns } from './modules/volumes.ts';
 import { alertRestored } from './modules/core-backup.ts';
 import { log } from './log.ts';
 
@@ -53,7 +54,8 @@ try {
 }
 // an upgrade of Core is finished by the Core it started (modules/upgrades.ts), never closed as interrupted
 const upgrading = pendingCoreUpgrade();
-closeInterruptedUpdates(upgrading);
+// and what an agent goes on with is heard from the agent (modules/volumes.ts)
+closeInterruptedUpdates([...upgrading, ...volumeWorkRuns()]);
 registerAll();
 await seedWorkflows();
 startModuleJobs();

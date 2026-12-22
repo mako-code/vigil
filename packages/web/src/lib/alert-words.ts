@@ -71,6 +71,9 @@ export const ALERT_WORDS: Record<string, string> = {
   get VolumeBackupFailed() {
     return t('alerts.volumeBackupFailed');
   },
+  get VolumeRestoreIncomplete() {
+    return t('alerts.volumeRestoreIncomplete');
+  },
   get SecretsPasswordFailures() {
     return t('alerts.secretsPasswordGivenWrong');
   },
@@ -136,6 +139,7 @@ export const ALERT_GROUPS: { label: string; types: string[] }[] = [
       'WorkflowFailed',
       'ScheduleRun',
       'VolumeBackupFailed',
+      'VolumeRestoreIncomplete',
       'BlueprintChangesPending',
       'BuildMachineLeftRunning',
       'Custom',

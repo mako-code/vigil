@@ -874,6 +874,12 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
         : L('alert.volumeBackupFailedVOnName', { v: d.volume ?? L('alert.aVolume'), name: name });
       body = resolution ? '' : d.error ? said(d.error) : '';
       break;
+    case 'VolumeRestoreIncomplete':
+      title = resolution
+        ? L('alert.volumeVOnNameRestored', { v: d.volume ?? '', name: name })
+        : L('alert.volumeVOnNameHalfRestored', { v: d.volume ?? L('alert.aVolume'), name: name });
+      body = resolution ? '' : L('alert.volumeHoldsOnlyPart', { backup: String(d.backup ?? ''), stopped: d.left_stopped ? 'yes' : 'no' });
+      break;
     case 'SandboxStopped':
       title =
         d.to === 'Crashed'

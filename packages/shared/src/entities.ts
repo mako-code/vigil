@@ -557,6 +557,8 @@ export const ALERT_TYPES = [
   'ImageUpdateBlocked',
   // a volume backup failed (open until the next good backup of that volume)
   'VolumeBackupFailed',
+  // a restore cleared a volume and did not fill it (open until a restore of that volume is through)
+  'VolumeRestoreIncomplete',
   // the secrets password was given wrong several times (an unlock, a change, a recovery key)
   'SecretsPasswordFailures',
   // a first sign-in through a provider made an account that waits for an admin (open until approved or denied)

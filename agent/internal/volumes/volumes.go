@@ -208,7 +208,8 @@ var Scripts = map[string]string{
 	"delete": parent + `; if [ ! -e "$p" ] && [ ! -L "$p" ]; then exit 9; fi; rm -rf -- "$p"`,
 	"move":   `f="$1"; r1=$(readlink -f -- "/v/$(dirname -- "$f")") || exit 9; case "$r1" in /v|/v/*) ;; *) exit 3;; esac; s="$r1/$(basename -- "$f")"; if [ ! -e "$s" ] && [ ! -L "$s" ]; then exit 9; fi; g="$2"; r2=$(readlink -f -- "/v/$(dirname -- "$g")") || exit 4; case "$r2" in /v|/v/*) ;; *) exit 3;; esac; [ -d "$r2" ] || exit 4; t="$r2/$(basename -- "$g")"; if [ -e "$t" ] || [ -L "$t" ]; then exit 5; fi; mv -n -T -- "$s" "$t" && [ ! -e "$s" ] && [ ! -L "$s" ] || exit 5`,
 	// find empties it: with very many files at the top, their names are more than one command line holds
-	"restore": `set -e; find /v -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; exec tar -x -f - -C /v --numeric-owner`,
+	// it says a line first: from then on the volume is not what it was
+	"restore": `set -e; echo; find /v -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; exec tar -x -f - -C /v --numeric-owner`,
 	// the room for a restore, in KB: what is free and, when that is not enough, what the volume holds now. A file system
 	// that packs what it holds has more room than it says: it is not asked
 	"room": `set -- "$1" $(stat -f -c '%a %S %T' /v); case "$4" in zfs|btrfs) exit 0;; esac; f=$(($2*$3/1024)); [ "$f" -ge "$1" ] || echo "$f $(du -sk /v | cut -f1)"`,
@@ -580,17 +581,22 @@ type Volumes struct {
 
 	stopped journal[stoppedContainer]
 	scaled  journal[scaledService]
+	halves  journal[half]
+	answers journal[answer]
 	// startingLeft is closed when StartLeft is through (nil: it had nothing to do)
 	startingLeft chan struct{}
 
 	mu    sync.Mutex
 	busy  map[string]*turn
+	calls map[string]chan struct{}
 	lists []listEntry
 }
 
 // New is an agent's volume calls: backups are kept in dir, what must outlive the agent in data.
 func New(d *dockerx.Client, helper, dir, data string) *Volumes {
-	return &Volumes{D: d, Helper: helper, Dir: dir, stopped: journal[stoppedContainer]{path: filepath.Join(data, StoppedFile)}, scaled: journal[scaledService]{path: filepath.Join(data, ScaledFile)}}
+	return &Volumes{D: d, Helper: helper, Dir: dir,
+		stopped: journal[stoppedContainer]{path: filepath.Join(data, StoppedFile)}, scaled: journal[scaledService]{path: filepath.Join(data, ScaledFile)},
+		halves: journal[half]{path: filepath.Join(data, HalvesFile)}, answers: journal[answer]{path: filepath.Join(data, AnswersFile), most: answersKept}}
 }
 
 type listEntry struct {
@@ -619,6 +625,8 @@ type user struct {
 	// scaled is a service scaled to 0 (its replicas before), in place of a container
 	scaled *scaledService
 	self   bool
+	// startedAt is when a container this stopped had last started
+	startedAt string
 }
 
 // uses says whether a container in a state holds on to its volumes. One that is restarting is between two starts: it
@@ -1457,7 +1465,9 @@ type BackupSpec struct {
 	Stop        bool              `json:"stop,omitempty"`
 	Rule        string            `json:"rule,omitempty"`
 	By          string            `json:"by,omitempty"`
-	Encrypt     *struct {
+	// Run is what Core calls this backup: what it asks after when it could not hear the answer
+	Run     string `json:"run,omitempty"`
+	Encrypt *struct {
 		KeyID   string `json:"key_id"`
 		Public  string `json:"public"`
 		FileKey string `json:"file_key,omitempty"`
@@ -1510,6 +1520,10 @@ func (v *Volumes) BackupVolume(ctx context.Context, p BackupSpec, emit proc.Emit
 	if p.Destination == "s3" && p.S3 == nil {
 		return nil, errors.New("No S3 settings were sent")
 	}
+	return v.tracked(p.Run, func() (map[string]any, error) { return v.backUp(ctx, p, name, emit) })
+}
+
+func (v *Volumes) backUp(ctx context.Context, p BackupSpec, name string, emit proc.Emit) (map[string]any, error) {
 	L := NewSteps(emit, s3Secrets(p.S3)...)
 	unlock, err := v.lock(ctx, L, name, "backed up")
 	if err != nil {
@@ -1563,6 +1577,11 @@ func (v *Volumes) backup(ctx context.Context, p BackupSpec, name string, L *Step
 		if c.Running {
 			running = append(running, c.Name)
 		}
+	}
+	// half a volume in place of a good backup is worse than none: a rule would let the good ones go for it. One that runs
+	// again was taken into use as it is
+	if h := v.half(info); h != nil && len(running) == 0 {
+		return nil, errors.New(h.words() + " Nothing was backed up.")
 	}
 	if p.Stop {
 		s, err := v.stopAll(ctx, L, using)

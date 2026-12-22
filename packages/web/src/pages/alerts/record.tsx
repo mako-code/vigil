@@ -78,12 +78,18 @@ const RESOLVE: Record<string, () => string> = {
   WorkflowFailed: () => t('workflow.alertOpenLastRun'),
   BlueprintChangesPending: () => t('alerts.openTheSyncAndApply'),
   VolumeBackupFailed: () => t('alerts.openTheVolumeSBackups'),
+  VolumeRestoreIncomplete: () => t('alerts.restoreTheVolumeAgain'),
 };
 
-/** where an alert's fix is, when it has a page of its own: a volume's backups (a failed backup of one volume), the
+/** where an alert's fix is, when it has a page of its own: a volume's backups (a failed backup of one volume, or half a restore), the
  *  server's backup rules (a rule that could not run) */
 function fixLink(a: AlertItem): { href: string; label: string } | undefined {
-  if (a.type !== 'VolumeBackupFailed' || a.target?.type !== 'Server' || typeof a.data.volume !== 'string' || !a.data.volume)
+  if (
+    !['VolumeBackupFailed', 'VolumeRestoreIncomplete'].includes(a.type) ||
+    a.target?.type !== 'Server' ||
+    typeof a.data.volume !== 'string' ||
+    !a.data.volume
+  )
     return undefined;
   if (a.data.key === a.data.volume)
     return {

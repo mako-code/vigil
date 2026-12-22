@@ -139,5 +139,6 @@ var Methods = []string{
 	"volume.backup.files",
 	"volume.backup.plan",
 	"volume.backup.read",
+	"volume.outcome",
 	"volume.restore",
 }
