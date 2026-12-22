@@ -1573,7 +1573,8 @@ test('a secret compose would cut never goes into an env file; a whole single-quo
     // a whole single-quoted value is read as it is: only a single quote or a line break is refused there
     const lines = /['\n]/.test(value)
       ? ['K=${{ secrets.SX6_S }}', "K='${{ secrets.SX6_S }}'", 'K="${{ secrets.SX6_S }}"', "K='x\n${{ secrets.SX6_S }}'"]
-      : ['K=${{ secrets.SX6_S }}', 'K="${{ secrets.SX6_S }}"', "K='x\n${{ secrets.SX6_S }}'", "K='${{ secrets.SX6_S }}' # note"];
+      : // (alone on its line and unquoted it is put in single quotes: value-escaping.test.ts)
+        ['K=x${{ secrets.SX6_S }}', 'K="${{ secrets.SX6_S }}"', "K='x\n${{ secrets.SX6_S }}'", "K='${{ secrets.SX6_S }}' # note"];
     for (const line of lines) {
       assert.throws(
         () => interpolateForCompose(line, vars, 'env'),
@@ -1589,7 +1590,7 @@ test('a secret compose would cut never goes into an env file; a whole single-quo
   assert.throws(() => one('ends-with\\'), /\$\{\{ secrets\.SX7_S \}\}/);
   // the refusal says how to write it
   assert.throws(
-    () => interpolateForCompose('K=${{ secrets.SX7_S }}', new Map([['SX7_S', { value: 'a"b', is_secret: true }]]), 'env'),
+    () => interpolateForCompose('K=x${{ secrets.SX7_S }}', new Map([['SX7_S', { value: 'a"b', is_secret: true }]]), 'env'),
     /single quotes/,
   );
   // a plain value with a quote beside the secret ends the quoting early: then the line is not whole, and refused
@@ -1920,7 +1921,7 @@ test('a secret an env file cannot hold refuses the deploy only; a deployed app i
     const first = await v.run('DeployApp', { app: st.id });
     assert.ok(first.success, v.logsOf(first));
     assert.ok(running(), 'the app did not start');
-    await v.write('SetSecrets', { changes: [{ name: 'SX7_BS', value: 'pa\\ss-sx7-w0rd' }] });
+    await v.write('SetSecrets', { changes: [{ name: 'SX7_BS', value: "pa'ss\\-sx7-w0rd" }] });
     const dep = await v.run('DeployApp', { app: st.id });
     assert.ok(!dep.success && refusal.test(v.logsOf(dep) + JSON.stringify(dep)), v.logsOf(dep));
     const logs = await v.read('GetAppLog', { app: st.id, tail: 10 }).then(
@@ -2993,11 +2994,12 @@ test('a signed delivery is taken once, after 500 others too; a push from over a 
   now.repository.pushed_at = Math.floor(Date.now() / 1000);
   now.head_commit.timestamp = new Date(Date.now() - 7 * 86400_000).toISOString();
   assert.equal((await fake.deliver('push', now)).status, 202);
-  // with no pushed_at, the head commit's time decides
+  // with no pushed_at nothing says how old the push is: taken once, like any other
   const bare = fake.pushPayload(acme, 'acme/app', sha) as any;
   delete bare.repository.pushed_at;
   bare.head_commit.timestamp = new Date(Date.now() - 3 * 86400_000).toISOString();
-  assert.equal((await fake.deliver('push', bare)).status, 400);
+  assert.equal((await fake.deliver('push', bare)).status, 202);
+  assert.equal((await fake.deliver('push', bare)).status, 409);
 });
 
 test('installing the app arms nothing: an app and a sync made before it run on its pushes only once they opt in', async () => {

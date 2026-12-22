@@ -38,6 +38,21 @@ test('a value with a line break is refused where a compose file or an env file n
   assert.equal(interpolateForCompose(compose, vars({ OTHER: ['a\nb', true] }), 'compose').text, compose);
 });
 
+test('a secret alone on its env line arrives whole, whatever compose reads in it; where it cannot, it is refused by name', () => {
+  const fill = (text: string, value: string) => interpolateForCompose(text, vars({ S: [value, true] }), 'env').text;
+  const whole = (text: string) => shared.parseEnv(text)[0]!.value;
+  for (const value of ['pass #word', 'ends in a space ', ' starts with one', 'has "quotes"', 'back\\slash', '#first', 'a #b $c "d"'])
+    assert.equal(whole(fill('S=${{ secrets.S }}', value)).replace(/^'(.*)'$/, '$1'), value, value);
+  // nothing to protect: the line stays as it was written
+  assert.equal(fill('S=${{ secrets.S }}', 'plain$1'), 'S=plain$$1');
+  assert.equal(fill('S="${{ secrets.S }}"', 'pass #word'), 'S="pass #word"');
+  // beside other text the line is not Vigil's to change
+  assert.throws(() => fill('URL=postgres://u:${{ secrets.S }}@db', 'pass #word'), /secrets\.S.*# after a space/s);
+  assert.throws(() => fill('S=${{ secrets.S }}', "it's #1"), /secrets\.S/);
+  // a plain value is the text's own: it may carry a comment on purpose
+  assert.equal(interpolateForCompose('S=${{ secrets.S }}', vars({ S: ['a # b', false] }), 'env').text, 'S=a # b');
+});
+
 test('a value written into a script is the same text in every string and template, and no JavaScript outside one', async () => {
   const scriptEscape = (shared as unknown as { scriptEscape: (v: string) => string }).scriptEscape;
   assert.equal(typeof scriptEscape, 'function', 'a value is written into a script as it is');

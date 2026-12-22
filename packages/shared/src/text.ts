@@ -287,11 +287,39 @@ export function joinCommand(command: string, shellMode = false): string {
   return lines(command).join(' && ');
 }
 
-const patternParts = (pattern: string) =>
-  String(pattern ?? '')
-    .split(/[,\n]/)
-    .map((p) => p.trim())
+/** a comma that stands inside `{1,2}` or `[a,b]` of the regular expression written so far */
+const openAt = (re: string) => /(?<!\\)\{\d+$/.test(re) || /(?<!\\)\[(?:[^\]\\]|\\.)*$/.test(re.replace(/^\\+/, ''));
+/**
+ * The parts of a pattern: commas and new lines part them, but not a comma inside a regular expression between
+ * backslashes. A part that opens one takes in what follows its comma when that closes it; over several commas only while
+ * each stands inside braces or brackets, as a whole name between two others (`\\a, web-*, b\\`) is a name of its own.
+ */
+function patternParts(pattern: string): string[] {
+  return String(pattern ?? '')
+    .split('\n')
+    .flatMap((line) => {
+      const bits = line.split(',');
+      const out: string[] = [];
+      for (let i = 0; i < bits.length; i++) {
+        let part = bits[i]!;
+        if (part.trim().startsWith('\\') && regexBody(part.trim()) === undefined) {
+          let joined = part;
+          let inside = true;
+          for (let j = i + 1; j < bits.length && (j === i + 1 || inside); j++) {
+            inside &&= openAt(joined.trim());
+            joined += `,${bits[j]}`;
+            if (regexBody(joined.trim()) === undefined || (j > i + 1 && !inside)) continue;
+            part = joined;
+            i = j;
+            break;
+          }
+        }
+        out.push(part.trim());
+      }
+      return out;
+    })
     .filter(Boolean);
+}
 /** the regular expression between backslashes (single or double), or undefined for a wildcard part */
 const regexBody = (p: string) =>
   p.startsWith('\\\\') && p.endsWith('\\\\') && p.length > 4
@@ -440,6 +468,25 @@ function plainlyWhole(line: string): boolean {
   return i < v.length && /^[ \t]*(?:#.*)?$/.test(v.slice(i + 1));
 }
 
+/** An env file line whose value begins with a quote. */
+const QUOTED_VALUE = new RegExp(`${ASSIGNMENT.source}['"]`);
+/**
+ * `KEY=${{ secrets.S }}` and nothing else on the line, where compose would cut the secret or change it (a ` #` begins a
+ * comment, white space at its ends goes, quotes and backslashes are read): the same line with its value in single quotes,
+ * which gives it back whole. A line no quotes help stays as it is, and is refused by what looks at it next.
+ */
+function quotedForItsSecret(line: string, vars: Map<string, { value: string; is_secret: boolean }>): string {
+  const masked = maskRefs(line);
+  const at = ASSIGNMENT.exec(masked)?.[0].length;
+  if (at === undefined) return line;
+  const value = line.slice(at).replace(/[ \t\r]+$/, '');
+  const used = interpolate(value, vars).used;
+  const v = used.length === 1 ? vars.get(used[0]!) : undefined;
+  if (!v?.is_secret || interpolate(value, vars).text !== v.value) return line;
+  const changes = v.value.includes(' #') || v.value !== v.value.trim() || /["\\]/.test(v.value);
+  return changes && !/['\n\r]|\\$/.test(v.value) ? `${line.slice(0, at)}'${value}'` : line;
+}
+
 /**
  * A line that opens a single-quoted value is filled in parts. Only what lies inside the quotes is read
  * literally by compose; before them and after the closing quote compose reads the line as usual (`K='a' B=${{ secrets.S }}`
@@ -498,8 +545,9 @@ export function interpolateForCompose(
   let untrusted = false;
   const out = text
     .split('\n')
-    .map((line) => {
+    .map((written) => {
       const inside = untrusted;
+      const line = inside ? written : quotedForItsSecret(written, vars);
       const opensSingle = SINGLE_QUOTED.test(maskRefs(line));
       const quoted = !inside && opensSingle;
       const r = quoted ? fillSingleQuotedLine(line, vars, escaped) : interpolate(line, escaped);
@@ -530,9 +578,9 @@ export function interpolateForCompose(
             throw new Error(
               `The secret ${secretRef(name)} contains a single quote or a line break, or ends with a backslash, which a single-quoted env value cannot hold: set it in the compose file's environment instead`,
             );
-        } else if (/['"\\\n\r]/.test(v.value)) {
+        } else if (/['"\\\n\r]/.test(v.value) || (v.value.includes(' #') && !QUOTED_VALUE.test(maskRefs(line)))) {
           throw new Error(
-            `The secret ${secretRef(name)} contains a quote, a backslash or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${secretRef(name).replace(/'/g, '"')}', nothing after it), or set it in the compose file's environment`,
+            `The secret ${secretRef(name)} contains a quote, a backslash, a # after a space or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${secretRef(name).replace(/'/g, '"')}', nothing after it), or set it in the compose file's environment`,
           );
         }
       }

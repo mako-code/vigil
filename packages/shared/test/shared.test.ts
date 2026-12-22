@@ -148,6 +148,10 @@ test('env, patterns, commands', () => {
   assert.equal(matchesPattern('foo-api', 'foo-*'), true);
   assert.equal(matchesPattern('bar-1', 'foo-*, \\\\^bar-\\d$\\\\'), true);
   assert.equal(matchesPattern('baz', 'foo-*'), false);
+  // a comma inside a regular expression is part of it; one beside it parts two patterns, as before
+  for (const p of ['\\^web-[0-9]{1,2}$\\', '\\\\^web-[0-9]{1,2}$\\\\', 'x, \\^[a,w]eb-1{1,3}2$\\', '\\^x\\, web-*'])
+    assert.equal(matchesPattern('web-12', p), true, p);
+  assert.equal(matchesPattern('web-1', '\\a, web-*, b\\'), true);
   assert.equal(joinCommand('# setup\nnpm ci\n\nnpm run build'), 'npm ci && npm run build');
 });
 
