@@ -38,6 +38,7 @@ import {
   versionString,
   type Version,
   slugify,
+  splitImageRef,
   pickNewerTag,
   planAppImages,
   redact,
@@ -123,7 +124,7 @@ import {
   type TokenTo,
 } from '../secrets.ts';
 import { forgetUses, recordUses } from '../secret-store.ts';
-import { eachBounded, followTag, planAppTag, releaseNotesOf } from './image-follow.ts';
+import { eachBounded, followTag, namedTag, planAppTag, releaseNotesOf } from './image-follow.ts';
 import { recordWrite } from '../updates.ts';
 import { sanitize } from './resources-api.ts';
 import { redactDeep, registryForImage, searchRedacted } from '../secrets.ts';
@@ -1039,6 +1040,50 @@ function pinsOf(d: AppHistory): NonNullable<AppDeploySpec['images']> {
   );
 }
 
+/**
+ * What each service was rolled back from: an auto update brings none of it again, neither the image (its digest) nor the
+ * tag or the build's version. Kept until someone's own deploy of the service: what that brings was asked for.
+ */
+const rolledBack = (info: AppInfo, service: string): string[] =>
+  // (1.1.4 kept one, not a list)
+  [info.rolled_back_from?.[service] ?? []].flat();
+/** at most this many are kept of a service */
+const KEEP_ROLLED_BACK = 20;
+function noteRolledBack(id: string, from: Record<string, string[]>, back: Record<string, string[]> = {}) {
+  const info = getResource('App', id).info;
+  const next: Record<string, string[]> = {};
+  for (const name of new Set([...Object.keys(info.rolled_back_from ?? {}), ...Object.keys(from)])) {
+    const all = new Set([...rolledBack(info, name), ...(from[name] ?? [])]);
+    // what was chosen to run again is not held back
+    for (const x of back[name] ?? []) all.delete(x);
+    if (all.size) next[name] = [...all].slice(-KEEP_ROLLED_BACK);
+  }
+  updateInfo('App', id, { rolled_back_from: Object.keys(next).length ? next : undefined });
+}
+const tagIn = (image: string | undefined) => (image ? splitImageRef(image)?.tag : undefined);
+/** An image as it is known by: its digest and its tag. */
+const knownBy = (image: string | undefined, digest: string | undefined) => [digest, tagIn(image)].filter((x): x is string => !!x);
+
+/**
+ * The services a deploy of some others would bring back to the image they were rolled back from: they are not deployed,
+ * but the files name a tag that is that image on the server, and `up` makes a service again that one of these depends on.
+ * Each with the image it runs now, to stay on.
+ */
+async function pinsOfTheRest(s: App, services: string[] | undefined): Promise<NonNullable<AppDeploySpec['images']>> {
+  const rest = Object.keys(s.info.rolled_back_from ?? {}).filter((x) => services?.length && !services.includes(x));
+  const server = appServerId(s);
+  if (!rest.length || !server) return {};
+  await refreshContainers(server);
+  // the engine lists a container by its image's id, or its digest, once the tag it names is another image
+  const moved = new Set(
+    containersOf(s)
+      .filter((c) => /@|^(sha256:)?[0-9a-f]{12,64}$/.test(c.image))
+      .map((c) => c.service),
+  );
+  const pins = pinsOf({ files: [], environment: '', ran: await ranImages(s, s.info.deployed_services) });
+  return Object.fromEntries(Object.entries(pins).filter(([name]) => rest.includes(name) && moved.has(name)));
+}
+
 /** The digest an image ran as, from its repository's own entry in the server's image (undefined when none is there). */
 async function runDigest(server: string, image: string): Promise<string | undefined> {
   try {
@@ -1105,6 +1150,8 @@ async function deploy(
     ref?: DeployRef;
     noAutoRollback?: boolean;
     images?: Record<string, string>;
+    /** put back what this deploy wrote into the app first (a newer tag), when it ends in a roll back */
+    undo?: () => Promise<void>;
   } = {},
 ): Promise<{ commit_hash?: string; held?: boolean } | undefined> {
   const server = serverOf(s);
@@ -1127,6 +1174,7 @@ async function deploy(
   const [change, savedRuns] = [saved.info.changed_at ?? 0, runsOf(saved.config)];
   const ip = interpolator(s);
   const held: string[] = [];
+  const pins = extra.rollback?.pins ?? (await pinsOfTheRest(s, services));
   const spec: AppDeploySpec = {
     ...composeSpec(s, ip, services, held, { env: 'deploy' }),
     pull: s.config.pull,
@@ -1135,7 +1183,7 @@ async function deploy(
     swarm: !!s.config.swarm_id,
     // up exiting 0 is not yet a deploy that works: the agent watches the services and asks the health URL
     verify: verifySpec(s.config, ip, s.config.untracked_services),
-    ...(extra.rollback && Object.keys(extra.rollback.pins).length ? { images: extra.rollback.pins } : {}),
+    ...(Object.keys(pins).length ? { images: pins } : {}),
     ...(extra.gate ? { image_check: { scanned: { ...extra.gate.scanned }, running: extra.gate.running } } : {}),
   };
   // what it runs, worked out once: a build that ends while this deploys has a newer version than the one that starts here
@@ -1146,6 +1194,9 @@ async function deploy(
   if (extra.forceRecreate && !spec.swarm) spec.extra_args = [...(spec.extra_args ?? []), '--force-recreate'];
   const git = gitOf(s, held);
   sayWithheld(ctx, held, s);
+  if (!extra.rollback)
+    for (const name of Object.keys(pins))
+      ctx.update.push(noteLog('Images', `${name} stays on the image it runs: it was rolled back from the newer one.`));
   const dirs = appDirs(s);
   if (git) {
     // a roll back is to a commit, on the configured branch's checkout: the tag or branch it came from may be gone since.
@@ -1303,9 +1354,11 @@ async function deploy(
     ctx.update.push(
       noteLog(
         'Agent',
-        spec.images
+        extra.rollback && spec.images
           ? `The agent on ${server.name} is older than Core and cannot put back the exact images of that release: it ran what that release's files name. Upgrade the agent.`
-          : `The agent on ${server.name} is older than Core: an image it built, or one only its own files name, was not scanned. Upgrade the agent.`,
+          : spec.images
+            ? `The agent on ${server.name} is older than Core and cannot keep ${Object.keys(pins).join(', ')} on the image it runs: it ran what the files name. Upgrade the agent.`
+            : `The agent on ${server.name} is older than Core: an image it built, or one only its own files name, was not scanned. Upgrade the agent.`,
       ),
     );
   if (git) repoSecretsAlert(s, s.config.scan_repo_for_secrets ? r.repo_secrets : 'off', { run_id: ctx.update.id, commit: r.hash });
@@ -1328,6 +1381,10 @@ async function deploy(
   const redactedConfig = r.config ? redact(r.config, spec.redact ?? []) : r.config;
   // the tracked env and config files as this deploy left them (digests; compared by a deploy with only_if_changed)
   const digests = ok ? await trackedDigests(s, server.id, spec.dir) : undefined;
+  // a service kept on its image runs what it was deployed with, not what the files name now
+  const services_now = r.services.map((x) =>
+    !extra.rollback && pins[x.service_name]?.was ? { ...x, image: pins[x.service_name]!.was! } : x,
+  );
   if (ok) {
     const info: Partial<AppInfo> = {
       deployed_file_digests: digests,
@@ -1339,7 +1396,7 @@ async function deploy(
       deployed_commit: r.hash,
       deployed_commit_message: r.message,
       deployed_files: deployed,
-      deployed_services: r.services,
+      deployed_services: services_now,
       deployed_config: redactedConfig,
       latest_services: r.services,
       last_deployed_at: Date.now(),
@@ -1360,12 +1417,14 @@ async function deploy(
       ...info,
       ...updatesLeft(getResource('App', s.id).info, services),
       // what runs now is what someone asked for: an update may move it again
-      ...(extra.rollback ? {} : { rolled_back_from: dropped(getResource('App', s.id).info.rolled_back_from, services) }),
+      ...(extra.rollback || ctx.parent === AUTO_UPDATE
+        ? {}
+        : { rolled_back_from: dropped(getResource('App', s.id).info.rolled_back_from, services) }),
     });
     await refreshContainers(server.id);
     // a swarm app's services are read again at the next poll
     if (s.config.swarm_id) await refreshSwarmApp(getResource('App', s.id)).catch(() => {});
-    const images = await ranImages(getResource('App', s.id), r.services);
+    const images = await ranImages(getResource('App', s.id), services_now);
     // put back by its id, an image whose tag moved on may have lost its digest's name on the server: it is the same image
     for (const [name, pin] of Object.entries(extra.rollback?.pins ?? {})) {
       const x = images[name];
@@ -1398,7 +1457,7 @@ async function deploy(
         environment: s.config.environment,
         commit: r.hash,
         message: r.message,
-        services: r.services,
+        services: services_now,
         operator: ctx.user.username,
         ...(info.deployed_version ? { version: info.deployed_version } : {}),
         ...(image ? { image, ...(digest ? { digest } : {}) } : {}),
@@ -1412,7 +1471,7 @@ async function deploy(
   await refreshContainers(server.id);
   // a swarm app's services are read again at the next poll
   if (s.config.swarm_id) await refreshSwarmApp(getResource('App', s.id)).catch(() => {});
-  if (!ok && verifyFailed(r.logs)) await afterFailedVerify(s, ctx, r.logs, !!extra.noAutoRollback);
+  if (!ok && verifyFailed(r.logs)) await afterFailedVerify(s, ctx, r.logs, !!extra.noAutoRollback, extra.undo);
   return { commit_hash: r.hash, ...(held_up ? { held: true } : {}) };
 }
 const noteLog = (stage: string, text: string, success = true): Log => ({
@@ -1440,7 +1499,13 @@ function refuseHidden(files: FileContents[]) {
  * Verify failed. A swarm that rolled its services back itself is said to have; otherwise, with rollback on and an
  * earlier good deploy in the history, that release is deployed again in the same Update (which stays failed).
  */
-async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: string; command: string }[], nested: boolean) {
+async function afterFailedVerify(
+  s: App,
+  ctx: ExecuteContext,
+  logs: { stage: string; command: string }[],
+  nested: boolean,
+  undo?: () => Promise<void>,
+) {
   const say = (stdout: string, success = true) =>
     ctx.update.push({
       stage: 'Roll back',
@@ -1454,6 +1519,14 @@ async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: str
   if (s.config.swarm_id && logs.some((l) => l.stage === 'Verify' && /swarm rolled back/.test(l.command))) {
     noteOnUpdate(ctx.update, { rolled_back: { to: 'the previous version of each service', ok: true, by: 'swarm' } satisfies RolledBack });
     say('The swarm put the previous version of each service back.');
+    // (its services name what they went back to: what they were given is the update that was open)
+    const seen = Object.entries(getResource('App', s.id).info.update_seen ?? {});
+    // (a newer tag only when this run moved to it)
+    noteRolledBack(
+      s.id,
+      Object.fromEntries(seen.flatMap(([name, x]) => (x.what && (undo || x.what.startsWith('sha256:')) ? [[name, [x.what]]] : []))),
+    );
+    await undo?.();
     return;
   }
   if (!s.config.rollback_on_failure || nested) return;
@@ -1478,6 +1551,8 @@ async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: str
   say(`Verify failed, so ${to} is deployed again.`);
   const mark = ctx.update.mark();
   try {
+    // (before the roll back: what it runs is then what the app names)
+    await undo?.();
     await rollbackTo(getResource('App', s.id), d, ctx, { nested: true });
   } catch (e) {
     say(`The roll back did not run: ${(e as Error).message}`, false);
@@ -1500,16 +1575,23 @@ async function afterFailedVerify(s: App, ctx: ExecuteContext, logs: { stage: str
 /** Deploy the files, environment and commit (or tag) a history entry kept. */
 async function rollbackTo(s: App, d: AppHistory, ctx: ExecuteContext, o: { nested?: boolean; gate?: Gate } = {}) {
   const pins = pinsOf(d);
-  // what it leaves: an auto update must not bring the same image again a few minutes later
-  const left = { ...s.info.rolled_back_from };
+  // what it leaves: an auto update must not bring it again a few minutes later
+  const left: Record<string, string[]> = {};
   if (s.config.source === 'image' && s.config.service.build_id) {
     // after a failed Verify, the version that failed; by hand, the one that runs
     const from = o.nested ? versionString(imageOfApp(s)?.version ?? { major: 0, minor: 0, patch: 0 }) : s.info.deployed_version;
-    if (from && from !== d.version) left[s.config.service.name] = from;
+    if (from && from !== d.version) left[s.config.service.name] = [from];
   } else
-    for (const [name, x] of Object.entries(await ranImages(s)))
-      if (x.digest && !pins[name]?.image?.endsWith(x.digest)) left[name] = x.digest;
-  updateInfo('App', s.id, { rolled_back_from: Object.keys(left).length ? left : undefined });
+    // after a failed Verify the containers say what they were started from; later the name may be another image's
+    for (const [name, x] of Object.entries(await ranImages(s, o.nested ? [] : s.info.deployed_services))) {
+      const to = pins[name];
+      if (x.digest ? to?.image?.endsWith(x.digest) : !!x.id && x.id === to?.id) continue;
+      const tag = tagIn(x.image);
+      left[name] = [...(x.digest ? [x.digest] : []), ...(tag && to?.was && tag !== tagIn(to.was) ? [tag] : [])];
+    }
+  const back = Object.fromEntries(Object.entries(pins).map(([name, x]) => [name, knownBy(x.was, x.image?.split('@')[1])]));
+  if (d.version) back[s.config.service.name] = [d.version];
+  noteRolledBack(s.id, left, back);
   return deploy(asItWas(s, d), ctx, undefined, {
     rollback: {
       files: d.files,
@@ -1915,7 +1997,17 @@ export async function checkAppForUpdate(s: App, o: { fresh?: boolean } = {}): Pr
           from: f.from,
           to: f.to,
           rule,
-          ...planAppTag({ ui: isUi, files, environment: s.config.environment, service: svc.service_name, from: f.from, to: f.to }),
+          ...planAppTag({
+            ui: isUi,
+            files,
+            environment: s.config.environment,
+            service: svc.service_name,
+            image: svc.image,
+            from: f.from,
+            to: f.to,
+            rule,
+            prereleases: s.config.follow_prereleases,
+          }),
         });
       else if (f.error) {
         tagErrors[svc.service_name] = f.error;
@@ -1933,7 +2025,21 @@ export async function checkAppForUpdate(s: App, o: { fresh?: boolean } = {}): Pr
   // tags found under rules or files saved over since are not kept (the next check finds its own)
   const latest = getResource('App', s.id);
   if (tagRuleOf(latest) !== tagRuleOf(s)) return [];
-  for (const t of tagUpdates) brings[t.service] = t.to;
+  for (const t of tagUpdates) {
+    const from = rolledBack(latest.info, t.service);
+    let what = t.to;
+    if (t.apply && from.length) {
+      // the image it was rolled back from is still that image under another tag
+      const image = withTag(t.image, t.to)!;
+      const digest = await agent(server)
+        .call('docker.image.check_update', { image, registry: loginFor(image, login) }, { timeout: 60_000 })
+        .then((x) => x.remote)
+        .catch(() => undefined);
+      if (digest && from.includes(digest)) what = digest;
+    }
+    // a newer tag Vigil cannot set, or one it was rolled back from, does not stand before a newer image of its own tag
+    if (!brings[t.service] || (t.apply && !from.includes(what))) brings[t.service] = what;
+  }
   updateInfo('App', s.id, {
     update_held: undefined,
     update_available: out.length > 0,
@@ -1974,9 +2080,9 @@ function seenNow(info: AppInfo, open: Record<string, string | undefined>): Pick<
   for (const [name, brings] of Object.entries(open)) {
     const was = info.update_seen?.[name];
     const what = brings ?? was?.what;
-    const from = info.rolled_back_from?.[name];
+    const from = rolledBack(info, name);
     const old = !info.update_seen && info.services_with_update?.includes(name) ? info.first_seen_update : undefined;
-    const at = was && !(from && was.what === from && what !== from) ? was.at : (old ?? Date.now());
+    const at = was && !(was.what && from.includes(was.what) && !(what && from.includes(what))) ? was.at : (old ?? Date.now());
     seen[name] = { at, ...(what ? { what } : {}) };
   }
   const all = Object.values(seen).map((x) => x.at);
@@ -2064,7 +2170,8 @@ const withMove = (s: App, m: Move): App => ({ ...s, config: { ...s.config, ...m.
 
 /**
  * A move becomes the app's own, as Core's bookkeeping for whoever last saved it (they stay its saver). `undo` puts back
- * what it was, unless someone saved the app meanwhile: for a deploy the vulnerability policy held up after all.
+ * what it was, unless someone saved the app meanwhile: for a deploy the vulnerability policy held up after all, and a
+ * newer tag that failed.
  */
 async function applyMove(s: App, m: Move, ctx: ExecuteContext): Promise<{ app: App; undo: () => Promise<void> }> {
   let undo = async () => {};
@@ -2077,6 +2184,7 @@ async function applyMove(s: App, m: Move, ctx: ExecuteContext): Promise<{ app: A
       const was = Object.fromEntries(Object.keys(m.change).map((k) => [k, (before.config as Record<string, unknown>)[k]]));
       await updateConfig('App', s.id, was, ctx.user, { saver: false });
       updateInfo('App', s.id, { changed_at: before.info.changed_at });
+      ctx.update.push(noteLog(m.stage, `Taken back, so the app names what it runs:\n${m.said.join('\n')}\n`));
     };
   }
   ctx.update.push(noteLog(m.stage, `${m.said.join('\n')}\n`));
@@ -2410,7 +2518,17 @@ export function registerApps() {
         undo.unshift(done.undo);
       }
       if (moved) noteOnUpdate(ctx.update, { images: moved });
-      const r = await deploy(s, ctx, p.services, { ref, images: moved, gate });
+      // a newer tag that failed is not left for the next deploy to run (the newer tags are the last move)
+      const untag = follow.length ? undo[0] : undefined;
+      let r: Awaited<ReturnType<typeof deploy>>;
+      try {
+        r = await deploy(s, ctx, p.services, { ref, images: moved, gate, undo: untag });
+      } finally {
+        // (one that runs, though Verify or a command after it failed and nothing was rolled back, is what the app names)
+        const logs = ctx.update.update.logs;
+        const up = logs.some((l) => l.success && reachedProject([l]));
+        if (untag && !r?.held && !up && (!r || logs.some((l) => !l.success))) await untag();
+      }
       // held up after all, by an image only known once its files were there: it keeps what it named
       if (r?.held) for (const f of undo) await f();
       return r;
@@ -2946,7 +3064,17 @@ export async function pollAppsForUpdates() {
     const seen = now.update_seen ?? {};
     // each service waits from when its own newer image was first seen, and the one it was rolled back from is not
     // brought again: the next one after it is
-    const open = services.filter((x) => !skip.includes(x) && !(seen[x]?.what && seen[x].what === now.rolled_back_from?.[x]));
+    const files = writtenHere(s) ? [{ path: composeFiles(s)[0]!, contents: composeText(s) }] : (now.repo_files ?? []);
+    const newTag = (x: string) => !!now.tag_updates?.some((t) => t.service === x && t.apply && seen[x]?.what === t.to);
+    // the newer image is one it was rolled back from, or its files still name the tag it was rolled back from
+    const back = (x: string) => {
+      const from = rolledBack(now, x);
+      if (!from.length) return false;
+      if (seen[x]?.what && from.includes(seen[x].what)) return true;
+      const names = newTag(x) ? undefined : namedTag(files, s.config.environment, x);
+      return !!names && from.includes(names);
+    };
+    const open = services.filter((x) => !skip.includes(x) && !back(x));
     const due = open.filter((x) => Date.now() - (seen[x]?.at ?? Date.now()) >= wait);
     // redeploying every service would bring the ones that still wait too
     if (!due.length || (s.config.auto_update_scope === 'all' && due.length < open.length)) return;
@@ -2956,16 +3084,24 @@ export async function pollAppsForUpdates() {
     if (waits) return;
     // a newer tag Vigil cannot set (written in a git or on-host compose file) is reported and alerted, never applied:
     // redeploying the service would run the same tag
-    const follow = (now.tag_updates ?? []).filter((t) => t.apply && due.includes(t.service)).map((t) => t.service);
+    const follow = (now.tag_updates ?? []).filter((t) => due.includes(t.service) && newTag(t.service)).map((t) => t.service);
     // one the registry did not answer for just now is known from an earlier check: it waits until it answers again (a
     // newer tag and a newer image of the same tag are asked for one by one)
     const moving = due.filter((x) =>
       follow.includes(x) ? !now.tag_errors?.[x] : !now.check_errors?.[x] && (now.digest_services ?? services).includes(x),
     );
     if (!moving.length) return;
-    // every service, but never one an auto update leaves alone
-    const every = (now.deployed_services ?? []).map((x) => x.service_name).filter((x) => !skip.includes(x));
-    const targets = s.config.auto_update_scope !== 'all' ? moving : skip.length && every.length ? every : undefined;
+    // every service, but never one an auto update leaves alone, nor one whose newer image it was rolled back from (or
+    // may be: its registry did not answer)
+    const leave = (now.deployed_services ?? [])
+      .map((x) => x.service_name)
+      .filter(
+        (x) =>
+          skip.includes(x) ||
+          (!moving.includes(x) && (back(x) || (rolledBack(now, x).length && (now.check_errors?.[x] || now.tag_errors?.[x])))),
+      );
+    const every = (now.deployed_services ?? []).map((x) => x.service_name).filter((x) => !leave.includes(x));
+    const targets = s.config.auto_update_scope !== 'all' ? moving : leave.length && every.length ? every : undefined;
     // held up by a scan of the same new images under the same policy: not tried again within the day
     if (heldByScan(s, appUpdateKey(s, targets, follow))) return;
     // an auto update deploys as whoever last saved the app, with what they may do now

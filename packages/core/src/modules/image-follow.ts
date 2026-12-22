@@ -7,7 +7,7 @@
  * reported (and alerted), never rewritten.
  */
 import type { AppTagUpdate, FileContents, RegistryAuth } from '@vigil/shared';
-import { composeImageAt, pickNewerTag, releaseNotesUrl, rewriteComposeTag, rewriteEnvValue, splitImageRef } from '@vigil/shared';
+import { composeImageAt, envValue, pickNewerTag, releaseNotesUrl, rewriteComposeTag, rewriteEnvValue, splitImageRef } from '@vigil/shared';
 import { agent, isConnected } from '../agents.ts';
 import { core } from '../core.ts';
 import { listTags, registryTrust } from '../registry.ts';
@@ -91,37 +91,67 @@ export async function releaseNotesOf(server: string, image: string): Promise<str
   }
 }
 
+/** Where an app's compose files write a service's image: the last one that does wins, as compose merges them. */
+function imageLine(files: FileContents[], service: string) {
+  let at: ReturnType<typeof composeImageAt> = { kind: 'none', why: `${service}'s image is not written in its compose files` };
+  let file = '';
+  for (const f of files) {
+    const x = composeImageAt(f.contents, service);
+    if (x.kind !== 'none' || x.found) {
+      at = x;
+      file = f.path;
+    }
+  }
+  return { at, file };
+}
+
+/** The tag an app's files name for a service now (undefined when they do not say it plainly). */
+export function namedTag(files: FileContents[], environment: string, service: string): string | undefined {
+  const { at } = imageLine(files, service);
+  if (at.kind === 'variable') return envValue(environment, at.name);
+  return at.kind === 'literal' ? splitImageRef(at.text)?.tag : undefined;
+}
+
 /**
  * Where an app service's new tag can be written: its compose text when Vigil holds it, or the app's own variable
  * that carries the tag. `ui`: the compose text is the app's (file_contents); otherwise `files` are its compose
  * files as last read (git or on the host), never rewritten.
+ *
+ * `from` in the answer: the app names another tag of that image than the one it runs (`from`), one the rule moves on
+ * from too, after a roll back by hand or an edit not deployed yet. The change is then from that one.
  */
 export function planAppTag(o: {
   ui: boolean;
   files: FileContents[];
   environment: string;
   service: string;
+  /** the image it runs, at `from` */
+  image: string;
   from: string;
   to: string;
-}): Pick<AppTagUpdate, 'apply' | 'variable' | 'why'> {
-  // the last file that writes the service's image wins, as compose merges them
-  let at: ReturnType<typeof composeImageAt> = { kind: 'none', why: `${o.service}'s image is not written in its compose files` };
-  let file = '';
-  for (const f of o.files) {
-    const x = composeImageAt(f.contents, o.service);
-    if (x.kind !== 'none' || x.found) {
-      at = x;
-      file = f.path;
-    }
-  }
+  rule: string;
+  prereleases?: boolean;
+}): Pick<AppTagUpdate, 'apply' | 'variable' | 'why'> & { from?: string } {
+  const { at, file } = imageLine(o.files, o.service);
+  const runs = splitImageRef(o.image);
+  /** the tag the app names, when it is another of the same image that the rule moves on to `to` */
+  const named = (image: string): string | undefined => {
+    const x = splitImageRef(image);
+    if (!x?.tag || x.digest || x.tag === o.from || x.domain !== runs?.domain || x.repository !== runs.repository) return undefined;
+    return pickNewerTag(x.tag, [o.to], o.rule, { prereleases: o.prereleases }).tag === o.to ? x.tag : undefined;
+  };
   if (at.kind === 'variable') {
+    const other = named(`${at.repo}:${envValue(o.environment, at.name) ?? ''}`);
+    if (other) return { apply: 'env', variable: at.name, from: other };
     const r = rewriteEnvValue(o.environment, at.name, o.from, o.to);
     return r.text !== undefined ? { apply: 'env', variable: at.name } : { why: `${r.why}: Vigil changes the tag only where it holds it` };
   }
   if (at.kind === 'literal') {
     if (!o.ui) return { why: `The tag is written in ${file}, which Vigil does not rewrite: change it there` };
     const f = o.files.find((x) => x.path === file)!;
-    const r = rewriteComposeTag(f.contents, o.service, o.from, o.to);
+    const other = named(at.text);
+    const r = rewriteComposeTag(f.contents, o.service, other ?? o.from, o.to);
+    if (other && r.text !== undefined) return { apply: 'compose', from: other };
     return r.text !== undefined ? { apply: 'compose' } : { why: r.why };
   }
   return { why: at.why };
