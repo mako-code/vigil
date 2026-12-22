@@ -37,8 +37,8 @@ test('a long command in a container runs whole, in a new session and in one that
     const container = `${P}${shell}`;
     dind('run', '-d', '--init', '--name', container, image, 'sleep', '3600');
     for (const n of [10, 1_000, 3_000, 10_000, 3_000]) {
-      // quotes, a dollar, more than one line and letters of several bytes, wherever the line is parted
-      const word = `it's "é" $HOME \\ `;
+      // quotes, a dollar, tabs, more than one line and letters of several bytes, wherever the line is parted
+      const word = `it's "é"\t$HOME \\ \n\t\t`;
       const text = word.repeat(Math.ceil(n / word.length));
       const command = `cat <<'END' | md5sum; X=${n}; echo "kept $X"; (exit 7)\n${text}\nEND`;
       const want = (await import('node:crypto')).createHash('md5').update(`${text}\n`).digest('hex');

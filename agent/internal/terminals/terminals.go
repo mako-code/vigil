@@ -701,10 +701,14 @@ func typedCommand(command string) string {
 // (1024 on macOS, for all that waits to be read).
 const lineMax = 500
 
-// typedPieces are the assignments that put a command too long for one line into a variable of the shell, each short
-// enough for one. One that ends a line of the command is typed as two, the second its closing quote.
+// typedPieces are the assignments that put a command into a variable of the shell, each short enough for one line. One
+// that ends a line of the command is typed as two, the second its closing quote. A control character is never typed (a
+// line editor completes a word at a tab, and an escape begins a key): the shell makes it itself, a tab once for all.
 func typedPieces(command, variable string) []string {
 	var out []string
+	if strings.Contains(command, "\t") {
+		out = append(out, variable+`_t="$(printf '\011')"`)
+	}
 	piece := variable + "='"
 	next := func() {
 		out = append(out, piece+"'")
@@ -712,8 +716,13 @@ func typedPieces(command, variable string) []string {
 	}
 	for _, r := range command {
 		c := string(r)
-		if r == '\'' {
+		switch {
+		case r == '\'':
 			c = `'\''`
+		case r == '\t':
+			c = `'"$` + variable + `_t"'`
+		case typedNever(r):
+			c = fmt.Sprintf(`'"$(printf '\%03o')"'`, r)
 		}
 		if len(piece)+len(c) > lineMax {
 			next()
@@ -726,6 +735,9 @@ func typedPieces(command, variable string) []string {
 	next()
 	return out
 }
+
+// typedNever is a control character, which a shell's line editor takes for a key.
+func typedNever(r rune) bool { return r != '\n' && (r < ' ' || r == 0x7f) }
 
 // Execute types one command into a session and streams until it prints its sentinel with the exit code.
 func (t *Terminals) Execute(c *rpc.Call, name, command string, init *Spec) (map[string]int, error) {
@@ -826,7 +838,7 @@ func (t *Terminals) Execute(c *rpc.Call, name, command string, init *Spec) (map[
 	defer s.unview(vid)
 	noInput := fmt.Errorf("%s takes no input now: it ended, or its program is not reading what was sent before", name)
 	typed, forget := typedCommand(command), ""
-	if len(typed) > lineMax {
+	if len(typed) > lineMax || strings.ContainsFunc(command, typedNever) {
 		variable := "vigil_" + id
 		for _, piece := range typedPieces(command, variable) {
 			if !s.write(piece + "; printf '%s\\n' '" + next + "'\n") {
@@ -841,7 +853,7 @@ func (t *Terminals) Execute(c *rpc.Call, name, command string, init *Spec) (map[
 				return map[string]int{"exit_code": 130}, nil
 			}
 		}
-		typed, forget = typedEval+` "$`+variable+`"`, "; unset "+variable
+		typed, forget = typedEval+` "$`+variable+`"`, "; unset "+variable+" "+variable+"_t"
 	}
 	if !s.write("printf '%s\\n' '" + start + "'; " + typed + "; printf '%s:%s\\n' '" + end + "' \"$?\"" + forget + "\n") {
 		return nil, noInput
