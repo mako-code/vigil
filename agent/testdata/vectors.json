@@ -1244,6 +1244,66 @@
       "p@ss$word"
      ]
     }
+   },
+   {
+    "text": "A=${{ secrets.HASH }}\nexport B: ${{ secrets.ENDS }}  \r\nC=${{ secrets.MARKS }}\nD=${{ secrets.PLAIN_HASH }}\nE=${{ secrets.DB }}",
+    "kind": "env",
+    "out": {
+     "text": "A='pass #w$rd'\nexport B: ' both ends\t'\nC='a \"b\" \\c'\nD=plain #cut\nE=p@ss$$word",
+     "used": [
+      "HASH",
+      "ENDS",
+      "MARKS",
+      "PLAIN_HASH",
+      "DB"
+     ],
+     "missing": [],
+     "secrets": [
+      "pass #w$rd",
+      " both ends\t",
+      "a \"b\" \\c",
+      "p@ss$word"
+     ]
+    }
+   },
+   {
+    "text": "A=\"${{ secrets.HASH }}\"\nB='x ${{ secrets.HASH }}'",
+    "kind": "env",
+    "out": {
+     "text": "A=\"pass #w$$rd\"\nB='x pass #w$rd'",
+     "used": [
+      "HASH"
+     ],
+     "missing": [],
+     "secrets": [
+      "pass #w$rd"
+     ]
+    }
+   },
+   {
+    "text": "A=x${{ secrets.HASH }}",
+    "kind": "env",
+    "error": "The secret ${{ secrets.HASH }} contains a quote, a backslash, a # after a space or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${{ secrets.HASH }}', nothing after it), or set it in the compose file's environment"
+   },
+   {
+    "text": "A=${{ secrets.HASH }} # why",
+    "kind": "env",
+    "error": "The secret ${{ secrets.HASH }} contains a quote, a backslash, a # after a space or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${{ secrets.HASH }}', nothing after it), or set it in the compose file's environment"
+   },
+   {
+    "text": "A=${{ secrets.BACK }}",
+    "kind": "env",
+    "error": "The secret ${{ secrets.BACK }} contains a quote, a backslash, a # after a space or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${{ secrets.BACK }}', nothing after it), or set it in the compose file's environment"
+   },
+   {
+    "text": "X=\"open\nA=${{ secrets.MARKS }}",
+    "kind": "env",
+    "error": "The secret ${{ secrets.MARKS }} contains a quote, a backslash, a # after a space or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${{ secrets.MARKS }}', nothing after it), or set it in the compose file's environment"
+   },
+   {
+    "text": "A=${{ secrets.DB }}${{ secrets.HASH }}",
+    "kind": "env",
+    "error": "The secret ${{ secrets.HASH }} contains a quote, a backslash, a # after a space or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='${{ secrets.HASH }}', nothing after it), or set it in the compose file's environment"
    }
   ],
   "join_command": {
@@ -1267,6 +1327,26 @@
    "FOLDER": {
     "value": "in-a-folder",
     "is_secret": true
+   },
+   "HASH": {
+    "value": "pass #w$rd",
+    "is_secret": true
+   },
+   "ENDS": {
+    "value": " both ends\t",
+    "is_secret": true
+   },
+   "MARKS": {
+    "value": "a \"b\" \\c",
+    "is_secret": true
+   },
+   "BACK": {
+    "value": "ends #in\\",
+    "is_secret": true
+   },
+   "PLAIN_HASH": {
+    "value": "plain #cut",
+    "is_secret": false
    }
   }
  },
