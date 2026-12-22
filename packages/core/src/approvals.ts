@@ -85,7 +85,7 @@ import {
   closePendingChange,
   findEnv,
   getChange,
-  movedSince as lineMoved,
+  pendingChangeMoved,
   summaryOf,
   type ChangeRow,
   type SecretEnv,
@@ -522,16 +522,9 @@ function approvalsThatCount(r: RequestRow): ApprovalDecision[] {
   });
 }
 
-/** Whether the ground moved under a waiting secret change: it is no longer waiting, or a value it would replace changed since. */
-function secretChangeMoved(id: string): boolean {
-  const c = getChange(id);
-  if (!c || c.status !== 'pending') return true;
-  return c.items.some((m) => lineMoved(m, c.env_id));
-}
-
 /** The target is no longer what the request asked about. */
 function movedSince(r: RequestRow): boolean {
-  if (r.kind === 'secret_change') return !r.change_id || secretChangeMoved(r.change_id);
+  if (r.kind === 'secret_change') return !r.change_id || pendingChangeMoved(r.change_id);
   // the protection it asked to weaken is no longer the one in force (tightened, weakened by another request, gone)
   if (r.kind === PROTECTION) return !sameHex(standingDigest(r.salt, standingOf({ type: r.target_type, id: r.target_id })), r.digest);
   const res = findResource('App', r.target_id);

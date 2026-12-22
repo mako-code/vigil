@@ -68,7 +68,7 @@ vigil approvals approve 9d1e…
 What you see of a waiting change is its names and what each line does: a first value, a changed value, a value removed. You never see a value in a request. To see one, read it with Reveal, which is recorded.
 
 - It is applied exactly as it was asked for: the draft is checked against the digest the request was made on.
-- If a value the change would replace was changed after it was asked for, the request closes as changed since. Ask for it again.
+- If a value the change would replace was changed after it was asked for, the request closes as changed since. Ask for it again. The same goes for a name that was made plain meanwhile, or that got a plain value in another environment: approving never makes a name a secret, or shows a value, unless the request said so.
 - Rejecting or withdrawing destroys the draft.
 - The change keeps who asked for it; the request says who approved it.
 
