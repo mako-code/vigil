@@ -365,7 +365,8 @@ export class Db {
       this.sql.exec('COMMIT');
       return r;
     } catch (e) {
-      this.sql.exec('ROLLBACK');
+      // SQLite ends the transaction itself on some errors (a full disk)
+      if (this.sql.isTransaction) this.sql.exec('ROLLBACK');
       for (const f of this.rolledBack) f();
       throw e;
     }
@@ -416,6 +417,14 @@ function keepDbPrivate(dir: string, file: string) {
       log.warn(`Could not make ${p} private (mode 600): ${(e as Error).message}`);
     }
   }
+}
+
+/** SQLite's codes for a store that cannot be used now, and may be again: busy, locked, read-only, I/O, full, cannot open */
+const PASSING = new Set([5, 6, 8, 10, 13, 14]);
+/** Whether an error is the store's own for now (a full disk): what failed with it is worth trying again. */
+export function storeUnavailable(e: unknown): boolean {
+  const { code, errcode } = (e ?? {}) as { code?: string; errcode?: number };
+  return code === 'ERR_SQLITE_ERROR' && typeof errcode === 'number' && PASSING.has(errcode & 0xff);
 }
 
 export const newId = () => randomUUID().replace(/-/g, '').slice(0, 24);

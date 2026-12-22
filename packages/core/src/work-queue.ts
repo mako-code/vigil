@@ -7,6 +7,7 @@
 import type { ResourceType } from '@vigil/shared';
 import { ApprovalPending, runningFor, startExecution, type StartedExecution } from './api.ts';
 import { core } from './core.ts';
+import { storeUnavailable } from './db.ts';
 import { log } from './log.ts';
 import { findResource, runnerFor } from './resources.ts';
 import { HttpError } from './users.ts';
@@ -28,6 +29,8 @@ export const setQueueReporter = (f: typeof report) => void (report = f);
 const KEEP_REPORTS = 50;
 /** how long work waits for a resource that never gets free */
 const WAIT_MS = 60 * 60_000;
+/** how long until the store is tried again when it cannot be written (a full disk) */
+const STORE_WAIT_MS = 5000;
 const pending = new Set<string>();
 let ready = false;
 function ensureQueue() {
@@ -37,29 +40,49 @@ function ensureQueue() {
   );
   ready = true;
 }
-function jobOf(k: string): QueuedJob | undefined {
-  const row = core.db.get<{ job: string }>('SELECT job FROM webhook_queue WHERE key = ?', k);
+function jobOf(k: string): (QueuedJob & { ts: number }) | undefined {
+  const row = core.db.get<{ job: string; ts: number }>('SELECT job, ts FROM webhook_queue WHERE key = ?', k);
   if (!row) return undefined;
   try {
-    return JSON.parse(row.job) as QueuedJob;
+    return { ...(JSON.parse(row.job) as QueuedJob), ts: row.ts };
   } catch {
     // a queued job that no longer reads is not run
     return undefined;
+  }
+}
+/** Takes a job out of the queue. While the disk is full it is tried again, and never takes out one queued since. */
+function remove(k: string, ts?: number) {
+  try {
+    core.db.run('DELETE FROM webhook_queue WHERE key = ? AND ts = coalesce(?, ts)', k, ts ?? null);
+  } catch (e) {
+    log.error('Queued work that is over could not be removed; trying again', e);
+    setTimeout(() => remove(k, ts), STORE_WAIT_MS).unref();
   }
 }
 
 function schedule(k: string, target: Target, delay: number) {
   pending.add(k);
   const t0 = Date.now();
-  const again = () => void setTimeout(tick, 500).unref();
+  const again = (ms = 500) => void setTimeout(tick, ms).unref();
   const tick = () => {
+    try {
+      start();
+    } catch (e) {
+      // the disk is full, say: nothing started, and the work waits until it can. A timer's error would end Core
+      if (storeUnavailable(e)) return again(STORE_WAIT_MS);
+      pending.delete(k);
+      remove(k);
+      log.error(`queued work on ${target.id} failed to start`, e);
+    }
+  };
+  const start = () => {
     const waited = Date.now() - t0 > WAIT_MS;
     if (runningFor(target).length && !waited) return again();
     // the job as it is now: a newer one may have taken the place of the one first queued
     const job = jobOf(k);
     const drop = (why: string, e?: unknown) => {
       pending.delete(k);
-      core.db.run('DELETE FROM webhook_queue WHERE key = ?', k);
+      remove(k, job?.ts);
       log.error(`queued ${job?.name ?? 'work'} on ${findResource(target.type, target.id)?.name ?? target.id} ${why}`, e);
       if (job?.reports?.length) report(target, job.reports, undefined);
     };
@@ -68,16 +91,18 @@ function schedule(k: string, target: Target, delay: number) {
     const r = findResource(target.type, target.id);
     const runner = r ? runnerFor(r) : null;
     if (!runner) return drop('was not started: whoever last saved it can no longer run it');
+    let run: StartedExecution;
     try {
-      const run = startExecution(job.name, job.params, { user: runner, parent: job.parent });
-      pending.delete(k);
-      core.db.run('DELETE FROM webhook_queue WHERE key = ?', k);
-      if (job.reports?.length) report(target, job.reports, run);
+      run = startExecution(job.name, job.params, { user: runner, parent: job.parent });
     } catch (e) {
+      if (storeUnavailable(e)) throw e;
       // busy with something that is no run (a delete, a scan), or taken by other work a moment ago
       if (e instanceof HttpError && e.status === 409 && !(e instanceof ApprovalPending) && !waited) return again();
-      drop('failed to start', e);
+      return drop('failed to start', e);
     }
+    pending.delete(k);
+    remove(k, job.ts);
+    if (job.reports?.length) report(target, job.reports, run);
   };
   setTimeout(tick, delay).unref();
 }
