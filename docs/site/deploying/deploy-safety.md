@@ -56,6 +56,14 @@ The run stays failed (what you asked for did not happen) and says it rolled back
 
 It is on by default.
 
+### If Core restarts during a deploy
+
+Vigil watches a deploy from Core. If Core stops or restarts before the deploy has ended, nobody watched the new release settle, so the run is closed as failed with **Interrupted** as its last step, and nothing is rolled back: the new release may be up and fine, or not. The AppDeployFailed alert says so. Look at the app, then deploy it again or roll back by hand.
+
+Every other run that was going on ends the same way, with its own alert: a build, a workflow or a volume backup.
+
+### Rolled back auto updates
+
 An auto update does not bring the image it was rolled back from again. The next newer image is a new update, with its own [wait](./auto-updates#auto-update).
 
 ## Rolling back by hand

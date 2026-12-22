@@ -3,7 +3,10 @@ export const MAX_SHARE_BYTES = 64 * 1024;
 function encode(bytes: Uint8Array) {
   let binary = '';
   for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+  return btoa(binary)
+    .replaceAll('+', '-')
+    .replaceAll('/', '_')
+    .replace(/(?<!=)=+$/, '');
 }
 
 /** The recipient reads 12 bytes of nonce, then the ciphertext and GCM tag. Only the URL fragment carries the key. */

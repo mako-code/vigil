@@ -10,7 +10,7 @@ import { adoptUser } from '../i18n';
 import { signal, useValue } from './signal';
 import type { Reads } from '@vigil/shared/api-calls';
 import type { ResourceListItem, ResourceType } from '@vigil/shared';
-import { applyLogEvent, RESOURCE_PLURALS, RESOURCE_TYPES } from '@vigil/shared';
+import { RESOURCE_PLURALS, RESOURCE_TYPES } from '@vigil/shared';
 import { read, write, type CurrentUser } from './api';
 import { keepLists, keepRows, rowsById } from './list-index';
 import { createActivity } from './activity';
@@ -154,7 +154,7 @@ export const store = (() => {
         return;
       case 'run': {
         const u = e.run;
-        activity.receive(u);
+        activity.follow(u, e.steps);
         // a saved config is the resource's last change (Core's resource event for it says only the state): lists
         // sorted by last change move it up as it lands
         const rt = u.target.type as ResourceType;
@@ -173,14 +173,9 @@ export const store = (() => {
         badge.receive(u);
         return;
       }
-      case 'update_log': {
-        const run = running()[e.id];
-        if (!run || run.status === 'Complete') return;
-        const logs = applyLogEvent(run.logs, e);
-        if (logs === run.logs) return;
-        running.set((r) => ({ ...r, [e.id]: { ...run, logs } }));
+      case 'update_log':
+        activity.print(e);
         return;
-      }
       case 'server_stats': {
         const st = e.stats;
         stats.set((all) => {

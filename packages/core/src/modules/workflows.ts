@@ -12,7 +12,7 @@
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { Cron } from 'croner';
@@ -47,7 +47,7 @@ import { checkParams } from '../params.ts';
 import { agent } from '../agents.ts';
 import { bus } from '../bus.ts';
 import { core } from '../core.ts';
-import { json, newId } from '../db.ts';
+import { json, newId, writeOnStart } from '../db.ts';
 import {
   allResources,
   attachStillHolds,
@@ -67,6 +67,7 @@ import { workflowsUser } from '../workflows-user.ts';
 import { triggerOf, workflowRunParams, type WorkflowTrigger } from '../workflow-trigger.ts';
 import { listFor } from './resources-api.ts';
 import { log } from '../log.ts';
+import { getUpdate, interruptedLog } from '../updates.ts';
 
 type Wf = Resource<'Workflow'>;
 const META = EXECUTIONS as Record<string, ExecutionMeta>;
@@ -123,7 +124,21 @@ function signalGroup(pid: number | undefined, signal: NodeJS.Signals) {
     // it is over already
   }
 }
-process.on('exit', () => scriptGroups.forEach((pid) => signalGroup(pid, 'SIGKILL')));
+/** the files of those steps, their secrets filled in as plain text: never left behind */
+const scriptFiles = new Set<string>();
+function removeScript(file: string) {
+  try {
+    rmSync(file, { force: true });
+    scriptFiles.delete(file);
+  } catch (e) {
+    log.error(`The script file ${file} could not be removed`, e);
+  }
+}
+process.on('exit', () => {
+  scriptGroups.forEach((pid) => signalGroup(pid, 'SIGKILL'));
+  scriptFiles.forEach(removeScript);
+});
+const scriptDir = () => join(core.config.data_dir, 'workflows');
 
 const now = () => Date.now();
 /** the longest a timer waits (2^31 - 1 ms, about 24.8 days): asked for more, it fires at once */
@@ -296,7 +311,7 @@ function publish(run: FlowRun) {
     ...od,
     workflow: { steps: run.steps, inputs: Object.keys(run.inputs), trigger: run.trigger.kind },
   });
-  bus.emit({ type: 'run', run: run.ctx.update.update });
+  run.ctx.update.changed();
 }
 
 const viewOf = (s: WorkflowStep, key: string): StepView => ({
@@ -506,13 +521,14 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
     ...new Set([...interp.redactList([key, secret]), ...[...interp.secrets].filter((x) => x.length >= 3).map(scriptEscape)]),
   ].sort((a, b) => b.length - a.length);
   const redact = (t: string) => hidden.reduce((acc, x) => acc.split(x).join(x === key || x === secret ? '<run key>' : '********'), t);
-  const dir = join(core.config.data_dir, 'workflows');
+  const dir = scriptDir();
   const file = join(dir, `${ctx.update.id}-${view.key.replace(/[^A-Za-z0-9.-]/g, '_')}.mts`);
   const sink = sinkFor(run, view.key, view.label, 'script', quiet);
   let size = 0;
   let cut = false;
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
+    scriptFiles.add(file);
     writeFileSync(file, source, { mode: 0o600 });
     const env: Record<string, string> = { NODE_NO_WARNINGS: '1' };
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && ENV_KEEP.test(k)) env[k] = v;
@@ -626,12 +642,8 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
     view.error_said = said;
     return false;
   } finally {
+    removeScript(file);
     core.db.run('DELETE FROM api_keys WHERE key = ?', key);
-    try {
-      rmSync(file, { force: true });
-    } catch {
-      // the run is over either way; a temporary file left is removed with its folder
-    }
   }
 }
 
@@ -795,7 +807,7 @@ async function runWorkflow(
         ? new HttpError(500, { code: 'err.workflow.cancelledAt', params: { n: i + 1, step: view.label } })
         : new HttpError(500, {
             code: 'err.workflow.stepFailed',
-            params: { n: i + 1, step: view.label, error: (view.error ?? 'it failed').replace(/[.\s]+$/, '') },
+            params: { n: i + 1, step: view.label, error: (view.error ?? 'it failed').replace(/(?<![.\s])[.\s]+$/, '') },
           });
     }
     const went = run.steps.filter((v) => v.continued).length;
@@ -1045,7 +1057,20 @@ function workflowsAbove(parent: string | undefined): Set<string> {
 
 const isDeploy = (op: string, type: string) => /^Deploy/.test(op) && META[op]?.target === type;
 
+/** the workflows that react to what a stop of Core cut off, one after another */
+let reactions: Promise<unknown> = Promise.resolve();
+/** how long the next one waits for the one before it */
+const REACTION_MS = 60_000;
+
+/** Many runs cut off at once are one event, not many failures: what they start never starts all at once. */
 function startOnEvent(w: Wf, trigger: WorkflowTrigger, target: ResourceTarget | undefined, parent: string) {
+  const cause = getUpdate(parent);
+  if (!cause || !interruptedLog(cause)) return void startReaction(w, trigger, target, parent);
+  reactions = reactions.then(() =>
+    Promise.race([startReaction(w, trigger, target, parent), sleep(REACTION_MS, undefined, { ref: false })]),
+  );
+}
+function startReaction(w: Wf, trigger: WorkflowTrigger, target: ResourceTarget | undefined, parent: string) {
   const runner = runnerFor(w);
   if (!runner) return;
   // what its saver may not see does not start it (its run would say it)
@@ -1053,7 +1078,7 @@ function startOnEvent(w: Wf, trigger: WorkflowTrigger, target: ResourceTarget | 
   if (target?.type === 'System' && runner.id !== 'System' && !runner.admin) return;
   try {
     // the run records how it ended
-    startExecution('RunWorkflow', workflowRunParams(w.id, trigger), { user: runner, parent }).done.catch(() => {});
+    return startExecution('RunWorkflow', workflowRunParams(w.id, trigger), { user: runner, parent }).done.catch(() => {});
   } catch (e) {
     log.error(`${w.name} did not start on ${trigger.kind === 'event' ? trigger.on : trigger.kind}`, (e as Error).message);
   }
@@ -1177,9 +1202,23 @@ const lastRunState = (id: string): 'Ok' | 'Failed' | 'Cancelled' | 'Unknown' => 
   return !r ? 'Unknown' : r.success ? 'Ok' : r.cancelled ? 'Cancelled' : 'Failed';
 };
 
+function sweepScripts() {
+  let names: string[];
+  try {
+    names = readdirSync(scriptDir());
+  } catch {
+    return; // no script has run here
+  }
+  for (const f of names) if (/^[0-9a-f]{24}-.*\.mts$/.test(f)) removeScript(join(scriptDir(), f));
+}
+
 export function registerWorkflows() {
-  // a Core that stopped mid-run left keys behind: they die with it
-  core.db.run('DELETE FROM api_keys WHERE name LIKE ?', `${KEY_PREFIX}%`);
+  // a Core that stopped mid-run left keys and script files behind: they die with it
+  const started = now();
+  writeOnStart('The keys of workflow runs that were cut off', () =>
+    core.db.run('DELETE FROM api_keys WHERE name LIKE ? AND created_at <= ?', `${KEY_PREFIX}%`, started),
+  );
+  sweepScripts();
 
   // checked before anything is stored (nothing to undo)
   onSave('Workflow', (next, prev, user) => {

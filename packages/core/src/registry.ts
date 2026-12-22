@@ -166,7 +166,7 @@ export function parseChallenge(h: string | string[] | undefined): { scheme: stri
   const m = /^\s*(\w+)\s*(.*)$/.exec(v);
   if (!m) return null;
   const params: Record<string, string> = {};
-  for (const p of m[2]!.matchAll(/(\w+)\s*=\s*(?:"([^"]*)"|([^,\s]*))/g)) params[p[1]!.toLowerCase()] = p[2] ?? p[3] ?? '';
+  for (const p of m[2]!.matchAll(/(?<!\w)(\w+)\s*=\s*(?:"([^"]*)"|([^,\s]*))/g)) params[p[1]!.toLowerCase()] = p[2] ?? p[3] ?? '';
   return { scheme: m[1]!.toLowerCase(), params };
 }
 
@@ -190,7 +190,7 @@ export function realmMayHaveLogin(registryHost: string, realmHost: string): bool
 export function nextPage(link: string | string[] | undefined, at: URL): URL | undefined {
   const v = Array.isArray(link) ? link.join(',') : link;
   if (!v) return undefined;
-  const m = /<([^>]{1,2000})>\s*;\s*rel="?next"?/i.exec(v);
+  const m = /<([^<>]{1,2000})>\s*;\s*rel="?next"?/i.exec(v);
   if (!m) return undefined;
   let u: URL;
   try {

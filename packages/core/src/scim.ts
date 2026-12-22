@@ -267,7 +267,7 @@ interface Filter {
 function parseScimFilter(raw: string | undefined): Filter | undefined {
   const s = (raw ?? '').trim();
   if (!s) return undefined;
-  const m = /^(.+?)\s+eq\s+("(?:[^"\\]|\\.)*"|true|false)$/i.exec(s);
+  const m = /^(\S(?:.*?\S)?)\s+eq\s+("(?:[^"\\]|\\.)*"|true|false)$/i.exec(s);
   if (!m) throw new ScimError(400, 'This filter is not supported: use <attribute> eq "<value>"', 'invalidFilter');
   let attr = m[1]!.trim().replace(/^urn:ietf:params:scim:schemas:core:2\.0:(User|Group):/i, '');
   attr = attr.replace(/^emails\[[^\]]*\]\.value$/i, 'emails.value').toLowerCase();

@@ -106,7 +106,7 @@ export function cleanRole(
     let id = ref;
     if (isPattern(ref)) {
       try {
-        new RegExp(ref.replace(/^\\+|\\+$/g, ''));
+        new RegExp(ref.replace(/^\\+|(?<!\\)\\+$/g, ''));
       } catch {
         throw new HttpError(400, { code: 'err.usersAdmin.idIsNotAValidPattern', params: { id: ref } });
       }

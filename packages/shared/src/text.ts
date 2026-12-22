@@ -233,7 +233,7 @@ function b64(bytes: Uint8Array): string {
  */
 function base64Pieces(bytes: Uint8Array): string[] {
   const whole = b64(bytes);
-  const out = [whole, whole.replace(/=+$/, '')];
+  const out = [whole, whole.replace(/(?<!=)=+$/, '')];
   for (let shift = 0; shift < 3; shift++) {
     const padded = new Uint8Array(shift + bytes.length);
     padded.set(bytes, shift);
@@ -808,6 +808,6 @@ export function clipWords(text: string | undefined, max: number): string {
   const t = String(text ?? '').trim();
   if (t.length <= max) return t;
   const cut = t.slice(0, max);
-  const at = cut.search(/\s+\S*$/);
-  return `${(at > max * 0.5 ? cut.slice(0, at) : cut).replace(/[\s,;:.(–-]+$/, '')}…`;
+  const at = cut.search(/(?<!\s)\s+\S*$/);
+  return `${(at > max * 0.5 ? cut.slice(0, at) : cut).replace(/(?<![\s,;:.(–-])[\s,;:.(–-]+$/, '')}…`;
 }

@@ -84,7 +84,7 @@ import {
   updateInfo,
 } from '../resources.ts';
 import { Interpolator } from '../secrets.ts';
-import { recordWrite } from '../updates.ts';
+import { interruptedLog, recordWrite } from '../updates.ts';
 import { HttpError } from '../users.ts';
 import { registerWebhookReads } from '../webhooks.ts';
 import { projectName, appServerId } from './apps.ts';
@@ -845,8 +845,10 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
       break;
     }
     case 'BuildMachineLeftRunning':
-      title = L('alert.buildMachineLeftRunning', { v: d.instance_id ?? '' }).trim();
-      body = told('message') ?? String(d.message ?? '');
+      title = resolution
+        ? L('alert.buildMachineEnded', { v: d.instance_id ?? '' })
+        : L('alert.buildMachineLeftRunning', { v: d.instance_id ?? '' }).trim();
+      body = resolution ? '' : (told('message') ?? String(d.message ?? ''));
       break;
     case 'BlueprintChangesPending':
       title = resolution ? L('alert.syncNameHasNothingWaiting', { name: name }) : L('alert.syncNameHasChangesWaiting', { name: name });
@@ -1333,7 +1335,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
   Telegram: async ({ w, p, secrets, levelSaid, openIn, json }) => {
     if (!p.token) throw new DeliveryError('Telegram needs a bot token');
     if (!p.chat_id) throw new DeliveryError('Telegram needs a chat id');
-    const base = (p.url || 'https://api.telegram.org').replace(/\/+$/, '');
+    const base = (p.url || 'https://api.telegram.org').replace(/(?<!\/)\/+$/, '');
     return http(
       `${base}/bot${p.token}/sendMessage`,
       json({
@@ -1347,7 +1349,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
   },
   Gotify: async ({ w, p, secrets, level, head, open }) => {
     if (!p.token) throw new DeliveryError('Gotify needs an app token');
-    const url = /\/message\/?$/.test(p.url) ? p.url : `${p.url.replace(/\/+$/, '')}/message`;
+    const url = /\/message\/?$/.test(p.url) ? p.url : `${p.url.replace(/(?<!\/)\/+$/, '')}/message`;
     return http(
       url,
       {
@@ -1408,7 +1410,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
   Matrix: async ({ alert, w, p, secrets, levelSaid, openIn, head }) => {
     if (!p.token) throw new DeliveryError('Matrix needs an access token');
     if (!p.chat_id) throw new DeliveryError('Matrix needs a room id');
-    const base = (p.url || 'https://matrix.org').replace(/\/+$/, '');
+    const base = (p.url || 'https://matrix.org').replace(/(?<!\/)\/+$/, '');
     const txn = `vigil-${alert.id}-${Date.now()}`;
     return http(
       `${base}/_matrix/client/v3/rooms/${encodeURIComponent(p.chat_id)}/send/m.room.message/${encodeURIComponent(txn)}`,
@@ -1747,6 +1749,8 @@ function remember(set: Set<string>, id: string) {
 
 const parentOf = (u: Run) => json<{ parent?: string }>(u.other_data ?? '', {}).parent;
 const failedStep = (u: Run) => {
+  const cut = interruptedLog(u);
+  if (cut) return cut.stderr;
   const l = u.logs.find((x) => !x.success);
   if (!l) return undefined;
   // its last line whole (up to 1000, at a word): the alert says it in plain words and keeps this as its detail
@@ -1784,7 +1788,12 @@ function onUpdate(u: Run) {
   if (!u.success) {
     const error = failedStep(u);
     if (u.operation === 'RunBuild' && t.type === 'Build')
-      raiseAlert(t, 'BuildFailed', 'Warning', { version: u.version, run_id: u.id, error });
+      raiseAlert(t, 'BuildFailed', 'Warning', {
+        version: u.version,
+        run_id: u.id,
+        error,
+        ...(interruptedLog(u) ? { error_said: { code: interruptedLog(u)!.code } } : {}),
+      });
     else if (u.operation === 'RunWorkflow' && t.type === 'Workflow') {
       // the run's last word in Core's own code, so the alert says it in the reader's language
       const coded = [...u.logs].reverse().find((l) => !l.success && l.code);

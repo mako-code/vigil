@@ -74,7 +74,7 @@ A script is TypeScript, run top to bottom in its own Node process on Core's host
 | `YAML` | `parse`, `stringify`, `parseAll` |
 | `log` | `log(…)`, `log.warn(…)`, `log.error(…)` print into the step's log |
 
-A secret goes **inside a string**: `'${{ secrets.NAME }}'`, `"…"` or a template. The script gets the value exactly as it is set, whatever it holds (quotes, backslashes, several lines), and the value is never read as code:
+A secret goes **inside a string**: `'${{ secrets.NAME }}'`, `"…"` or a template. While the step runs, the script is a file only Core's user can read in Core's data directory (`workflows/`); it is deleted when the step ends or Core stops, and at the latest when Core starts again. The script gets the value exactly as it is set, whatever it holds (quotes, backslashes, several lines), and the value is never read as code:
 
 ```ts
 const token = '${{ secrets.DEPLOY_TOKEN }}';
@@ -189,6 +189,8 @@ events:
 ```
 
 A deploy is any deploy of an app or a sandbox, whoever started it (each app of a `DeployApp` on several is a deploy of its own). An alert is any alert as it opens. The workflow only hears of what whoever last saved it may read. It never starts itself again through what its own run did, a script's calls included (a workflow that deploys on a deploy runs once), and its own alerts never start it.
+
+If Core restarts while a workflow runs, that run ends as failed: the step under way failed, the ones after it did not run. A deploy that was going on failed too, and starts the workflows that listen for one a few seconds after Core is up. When several were cut off at once, the workflows they start run one after another.
 
 ## Schedules {#schedules}
 

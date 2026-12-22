@@ -7,6 +7,7 @@ import { chmodSync, closeSync, existsSync, mkdirSync, openSync, readFileSync, re
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { Worker } from 'node:worker_threads';
 import { log } from './log.ts';
 
 export type Row = Record<string, unknown>;
@@ -365,7 +366,8 @@ export class Db {
       this.sql.exec('COMMIT');
       return r;
     } catch (e) {
-      this.sql.exec('ROLLBACK');
+      // SQLite ends the transaction itself on some errors (a full disk)
+      if (this.sql.isTransaction) this.sql.exec('ROLLBACK');
       for (const f of this.rolledBack) f();
       throw e;
     }
@@ -385,9 +387,22 @@ export class Db {
     this.run('INSERT INTO kv (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(value));
   }
 
-  /** Back the database up to a file (VACUUM INTO: a consistent copy while Core runs). */
-  backup(path: string) {
-    this.sql.exec(`VACUUM INTO '${path.replace(/'/g, "''")}'`);
+  /**
+   * Back the database up to a file (VACUUM INTO: a consistent copy while Core runs), on a thread and a connection of its
+   * own: a large one takes seconds, which Core does not stop for. The copy is Core's user's alone from its first byte.
+   */
+  async backup(path: string) {
+    closeSync(openSync(path, 'wx', 0o600));
+    const from = this.sql.location();
+    await new Promise<void>((resolve, reject) => {
+      const w = new Worker(BACKUP_THREAD, { eval: true, workerData: { from, into: `VACUUM INTO '${path.replace(/'/g, "''")}'` } });
+      w.once('error', reject);
+      w.once('exit', (code) => (code ? reject(new Error(`The copy ended with code ${code}`)) : resolve()));
+    }).catch((e) => {
+      // one cut short is no copy
+      rmSync(path, { force: true });
+      throw e;
+    });
   }
 
   /** Write the WAL into the database and empty it: what was deleted or replaced is then gone from both files. */
@@ -405,6 +420,15 @@ export class Db {
   }
 }
 
+const BACKUP_THREAD = `
+  const { workerData } = require('node:worker_threads');
+  const { DatabaseSync } = require('node:sqlite');
+  const db = new DatabaseSync(workerData.from, { readOnly: true });
+  db.exec('PRAGMA busy_timeout = 5000');
+  db.exec(workerData.into);
+  db.close();
+`;
+
 /** The database and its WAL and shared-memory files, Core's user's alone (SQLite gives the WAL the database's mode). */
 function keepDbPrivate(dir: string, file: string) {
   for (const f of [file, `${file}-wal`, `${file}-shm`]) {
@@ -415,6 +439,25 @@ function keepDbPrivate(dir: string, file: string) {
     } catch (e) {
       log.warn(`Could not make ${p} private (mode 600): ${(e as Error).message}`);
     }
+  }
+}
+
+/** SQLite's codes for a store that cannot be used now, and may be again: busy, locked, read-only, I/O, full, cannot open */
+const PASSING = new Set([5, 6, 8, 10, 13, 14]);
+/** Whether an error is the store's own for now (a full disk): what failed with it is worth trying again. */
+export function storeUnavailable(e: unknown): boolean {
+  const { code, errcode } = (e ?? {}) as { code?: string; errcode?: number };
+  return code === 'ERR_SQLITE_ERROR' && typeof errcode === 'number' && PASSING.has(errcode & 0xff);
+}
+
+/** A write Core makes as it starts. While the store cannot be written it is tried again, and Core starts without it. */
+export function writeOnStart(what: string, write: () => void) {
+  try {
+    write();
+  } catch (e) {
+    if (!storeUnavailable(e)) throw e;
+    log.error(`${what}: the database cannot be written now; trying again`, e);
+    setTimeout(() => writeOnStart(what, write), 5000).unref();
   }
 }
 

@@ -127,7 +127,7 @@ function matchesTarget(pattern: string, id: string, name: string): boolean {
   if (pattern === id || pattern === name) return true;
   if (pattern.length > 2 && pattern.startsWith('\\') && pattern.endsWith('\\')) {
     try {
-      return new RegExp(pattern.replace(/^\\+|\\+$/g, '')).test(name);
+      return new RegExp(pattern.replace(/^\\+|(?<!\\)\\+$/g, '')).test(name);
     } catch {
       return false;
     }

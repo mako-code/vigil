@@ -103,7 +103,7 @@ async function serverDiagnostics(s: Resource<'Server'>): Promise<ServerDiagnosti
 }
 
 /** A URL's `user:password@` taken out, wherever one appears in a text. */
-const withoutUserinfo = (t: string) => t.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, '$1');
+const withoutUserinfo = (t: string) => t.replace(/:\/\/[^\s/@]*@/g, '://');
 
 /** DOCKER_HOST as a Read user may see it: the scheme and host (a unix socket's path), no user, password, query. */
 function socketShown(h: string): string {
@@ -120,7 +120,7 @@ function socketShown(h: string): string {
 let reachCache: { at: number; list: Reach[] } | null = null;
 
 /** VIGIL_REACH_PROBE_URL (tests): every probe goes there instead, its path naming what it stands for (/git/github.com/) */
-const probeBase = () => (process.env.VIGIL_REACH_PROBE_URL ?? '').replace(/\/+$/, '');
+const probeBase = () => (process.env.VIGIL_REACH_PROBE_URL ?? '').replace(/(?<!\/)\/+$/, '');
 
 async function probe(kind: Reach['kind'], domain: string, accounts: string[], https: boolean): Promise<Reach> {
   const host = domain === 'docker.io' || domain === 'index.docker.io' ? 'registry-1.docker.io' : domain;

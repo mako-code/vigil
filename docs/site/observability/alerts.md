@@ -67,12 +67,12 @@ A resolved alert keeps the level it reached, and notification channels are told 
 | `CheckFailing` | Check failing | an [uptime check](./checks) failed more often than its retries allow |
 | `CertificateExpiring` | Certificate ending | an https check's certificate ends within its warning days |
 | **Runs** | | |
-| `BuildFailed` | Build failed | a build failed |
+| `BuildFailed` | Build failed | a build failed, or Core restarted during it |
 | `WorkflowFailed` | Workflow failed | a workflow's run failed (when its failure alert is on) |
 | `ScheduleRun` | Scheduled run | a schedule started a workflow (when its schedule alert is on) |
 | `VolumeBackupFailed` | Volume backup failed | a volume backup failed (until the next good one) |
 | `BlueprintChangesPending` | Blueprint pending | a blueprint has changes waiting to be applied |
-| `BuildMachineLeftRunning` | Build machine left running | EC2 refused to terminate the instance an [AWS build machine](/deploying/builds#build-machines) started for a build; open on the build until you close it |
+| `BuildMachineLeftRunning` | Build machine left running | EC2 refused to terminate the instance an [AWS build machine](/deploying/builds#build-machines) started for a build; open on the build until the instance is gone or you dismiss it |
 | `Custom` | Custom | `SendAlert`, from a workflow, a script or the API |
 | **Security** | | |
 | `AccountWaitingForApproval` | Account waiting for approval | a first sign-in through a [sign-in provider](/security/sso#first-sign-in) made an account that waits; open until you approve or deny it |

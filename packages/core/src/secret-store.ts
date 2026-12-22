@@ -306,7 +306,7 @@ const slugOf = (name: string) =>
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-+|(?<!-)-+$/g, '')
     .slice(0, 40);
 
 export function createEnv(o: { name?: string; slug?: string; protected?: boolean; position?: number }): SecretEnv {

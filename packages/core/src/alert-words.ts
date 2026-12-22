@@ -20,7 +20,7 @@ export interface Where {
   project?: string;
 }
 
-const quoteless = (s: string) => s.replace(/^["'/]+|["',.:]+$/g, '');
+const quoteless = (s: string) => s.replace(/^["'/]+|(?<!["',.:])["',.:]+$/g, '');
 
 /** a compose container's service: "shop-front-1" in project "shop" is "front" */
 function serviceOf(container: string, project?: string): string {
@@ -31,7 +31,8 @@ function serviceOf(container: string, project?: string): string {
 }
 
 /** a path on the agent (its apps' folders, its caches) said by the file's own name: "…/agent/apps/web/compose.yaml" → "compose.yaml" */
-const withoutAgentPaths = (t: string) => t.replace(/(?:\/[^\s:'"/]+)+\/(?:apps|\.cache|builds|repos)\/[^\s:'"/]+\/([^\s:'"]+)/g, '$1');
+const withoutAgentPaths = (t: string) =>
+  t.replace(/\/[^\s:'"]+/g, (p) => p.replace(/^\/.+\/(?:apps|\.cache|builds|repos)\/[^/]+\/(.+)$/, '$1'));
 
 /** Docker's and compose's common failures in plain words (in `lang`), or undefined for one Vigil has no words for. */
 export function dockerWords(text: string, w: Where = {}, lang: Locale = 'en'): string | undefined {
@@ -52,7 +53,7 @@ export function dockerWords(text: string, w: Where = {}, lang: Locale = 'en'): s
     const why = rest
       .replace(/^.*?(?:at L\d+\.C\d+(?:-L\d+\.C\d+)?|line \d+):\s*/, '')
       .replace(/^(?:go-yaml|yaml)[^:]*:\s*/, '')
-      .replace(/[.\s]+$/, '');
+      .replace(/(?<![.\s])[.\s]+$/, '');
     return line
       ? L('alert.docker.yamlLine', { file, line, why: why || L('alert.docker.notYaml') })
       : `${file}: ${why || L('alert.docker.notYaml')}`;
@@ -65,9 +66,7 @@ export function dockerWords(text: string, w: Where = {}, lang: Locale = 'en'): s
   }
   // a published port someone else holds: "Bind for 0.0.0.0:23866 failed: port is already allocated", or
   // "listen tcp4 0.0.0.0:80: bind: address already in use"
-  const bind =
-    /Bind for (?:\[[^\]]*\]|[\d.]*):(\d+)/.exec(t) ??
-    (/address already in use/.test(t) ? /(?:listen \w+ )?(?:\[[^\]]*\]|[\d.]*):(\d+): bind/.exec(t) : null);
+  const bind = /Bind for (?:\[[^\]]*\]|[\d.]*):(\d+)/.exec(t) ?? (/address already in use/.test(t) ? /:(\d+): bind/.exec(t) : null);
   if (bind || /port is already allocated/.test(t)) {
     const port = bind?.[1];
     const endpoint = /on endpoint ([\w.-]+)/.exec(t)?.[1];
@@ -78,7 +77,7 @@ export function dockerWords(text: string, w: Where = {}, lang: Locale = 'en'): s
   const denied = /pull access denied for ([^\s,]+)/.exec(t);
   if (denied) return L('alert.docker.pullDenied', { image: quoteless(denied[1]!), on });
   const manifest =
-    /manifest for (\S+) not found/.exec(t) ?? /(\S+): manifest unknown/.exec(t.replace(/^.*Error response from daemon:\s*/, ''));
+    /manifest for (\S+) not found/.exec(t) ?? /(?<!\S)(\S+): manifest unknown/.exec(t.replace(/^.*Error response from daemon:\s*/, ''));
   // Docker 29 / containerd: 'failed to resolve reference "docker.io/library/busybox:9.99": docker.io/library/busybox:9.99: not found'
   const unresolved = /failed to resolve reference "([^"]+)": \S+: not found/.exec(t);
   if (unresolved) return L('alert.docker.noSuchTag', { image: quoteless(unresolved[1]!).replace(/^docker\.io\/(?:library\/)?/, '') });

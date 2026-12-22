@@ -8,6 +8,7 @@ import { coalesce } from '@vigil/shared';
 import type { ServerHistoryPoint } from './openapi-results.ts';
 import { busyFor } from './api.ts';
 import { bus } from './bus.ts';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { core } from './core.ts';
 import { agent, dockerOff, isConnected, isDockerOff, noteDocker } from './agents.ts';
 import { allResources, findResource, resourcesWhere } from './resources.ts';
@@ -356,19 +357,41 @@ export function startMonitor() {
   };
   void tick();
   setInterval(tick, Math.max(1, core.config.monitoring_interval_s) * 1000);
-  // prune old stats hourly
-  setInterval(() => {
-    const cutoff = Date.now() - core.config.keep_stats_for_days * 86_400_000;
-    try {
-      core.db.run('DELETE FROM stats WHERE ts < ?', cutoff);
-      if (core.config.keep_runs_for_days > 0)
-        core.db.run(
-          "DELETE FROM runs WHERE start_ts < ? AND status = 'Complete'",
-          Date.now() - core.config.keep_runs_for_days * 86_400_000,
-        );
-    } catch (e) {
-      // tried again in an hour; a database that cannot be written (a full disk) does not end Core here
-      log.error('Old stats and runs were not removed', e);
-    }
-  }, 3_600_000).unref();
+  // prune old stats and runs hourly
+  setInterval(() => void prune(), 3_600_000).unref();
+}
+
+/**
+ * Deletes what is past its time, a few rows and a pause at a time: the first time after a retention was set that may be
+ * years of runs, and each deleted byte is zeroed (secure_delete). Core answers in between.
+ */
+async function deleteOld(from: string, before: number) {
+  for (let batch = 50; ;) {
+    const t = performance.now();
+    const { changes } = core.db.run(
+      `DELETE FROM ${from.split(' ')[0]} WHERE rowid IN (SELECT rowid FROM ${from} < ? LIMIT ?)`,
+      before,
+      batch,
+    );
+    if (Number(changes) < batch) return;
+    const ms = performance.now() - t;
+    batch = ms > 30 ? Math.max(1, batch >> 1) : ms < 10 ? Math.min(1000, batch * 2) : batch;
+    await sleep(Math.max(10, ms));
+  }
+}
+let pruning = false;
+export async function prune() {
+  if (pruning) return;
+  pruning = true;
+  const daysAgo = (n: number) => Date.now() - n * 86_400_000;
+  try {
+    await deleteOld('stats WHERE ts', daysAgo(core.config.keep_stats_for_days));
+    if (core.config.keep_runs_for_days > 0)
+      await deleteOld("runs WHERE status = 'Complete' AND start_ts", daysAgo(core.config.keep_runs_for_days));
+  } catch (e) {
+    // tried again in an hour; a database that cannot be written (a full disk) does not end Core here
+    log.error('Old stats and runs were not removed', e);
+  } finally {
+    pruning = false;
+  }
 }

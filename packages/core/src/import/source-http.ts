@@ -79,7 +79,7 @@ function normFingerprint(s: string): string {
 /** The address as Vigil shows it: scheme, host, port and path (never anything else). */
 export const shownAddress = (a: SourceAddress) => `${a.url.protocol}//${a.url.host}${basePath(a)}`;
 /** the address's path without its last slash ('' for none): requests go under it */
-const basePath = (a: SourceAddress) => a.url.pathname.replace(/\/+$/, '');
+const basePath = (a: SourceAddress) => a.url.pathname.replace(/(?<!\/)\/+$/, '');
 
 /** plain http to a host that is not this machine: the key travels unencrypted */
 export function plainHttpAway(a: SourceAddress): boolean {

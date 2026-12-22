@@ -270,3 +270,27 @@ test('a share link made from a saved secret ends when that value changes, is rol
   await v.write('DeleteSecret', { path: '/sp3', name: 'OTHER' }).catch(() => {});
   await v.write('DeleteSecretEnvironment', { env: 'sp3-live', confirm: 'sp3-live' });
 });
+
+test('a push’s deploy cut off by a stop of Core does not leave its commit pending on GitHub', { timeout: 90_000 }, async () => {
+  const compose = COMPOSE + '    healthcheck: { test: ["CMD", "false"], interval: 1s, retries: 1000 }\n';
+  fake.addRepo('acme/sp3-cut', { 'compose.yaml': compose });
+  const made = await repoApp(v, 'cut', 'acme/sp3-cut', { push: ['*'], github_app: true });
+  await v.write('UpdateApp', { app: made.id, config: { verify_s: 300 } });
+  try {
+    const sha = fake.commit('acme/sp3-cut', { 'compose.yaml': `${compose}    stop_grace_period: 0s\n` });
+    await fake.deliver('push', fake.pushPayload(fake.installations[0]!, 'acme/sp3-cut', sha), { url: `${v.url}/listener/github-app` });
+    const states = () => fake.statuses.filter((x) => x.sha === sha).map((x) => x.state);
+    for (let i = 0; i < 100 && !states().length; i++) await sleep(200);
+    assert.deepEqual(states(), ['pending']);
+    await sleep(1500);
+    const gone = new Promise((r) => v.proc.once('exit', r));
+    v.proc.kill('SIGKILL');
+    await gone;
+    v = await startCore({ dataDir: v.dataDir, env: { VIGIL_GITHUB_URL: fake.base, VIGIL_GITHUB_API_URL: fake.api } });
+    for (let i = 0; i < 100 && states().length < 2; i++) await sleep(200);
+    await sleep(1000);
+    assert.deepEqual(states(), ['pending', 'failure']);
+  } finally {
+    await v.run('DestroyApp', { app: made.id });
+  }
+});

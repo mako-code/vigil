@@ -39,7 +39,7 @@ An app you already have goes in by hand: choose **Enter an existing app** and gi
 |---|---|
 | Contents: read | clone repositories, read compose files and branches |
 | Metadata: read | list an installation's repositories |
-| Commit statuses: write | mark each pushed commit with how its deploy went |
+| Commit statuses: write | mark each pushed commit with how its deploy went (failed, when Core restarted during it) |
 
 It listens for the **push** and **release** events.
 

@@ -42,7 +42,7 @@ import { trimTrailing } from '@vigil/shared/trim';
 import { createHash, createHmac, createPrivateKey, randomBytes, sign } from 'node:crypto';
 import { Hono, type Context } from 'hono';
 import { getCookie } from 'hono/cookie';
-import type { User } from '@vigil/shared';
+import type { Run, User } from '@vigil/shared';
 import { RpcPeer, redactionForms } from '@vigil/shared';
 import { read, write, type ApiContext } from '../api.ts';
 import { core } from '../core.ts';
@@ -52,7 +52,7 @@ import { open, seal } from '../vault.ts';
 import { isAdmin, requireAdmin } from '../permissions.ts';
 import { allResources, findResource, savedLastByAdmin } from '../resources.ts';
 import { APP_MARK, peerMayHoldCoreTokens, setGithubAppCover, type AppCover, type MarkedGitSource } from '../secrets.ts';
-import { addLogScrubber, recordWrite } from '../updates.ts';
+import { addLogScrubber, onInterrupted, recordWrite } from '../updates.ts';
 import { HttpError, userFromSession } from '../users.ts';
 import { clientIp, SESSION_COOKIE } from '../server.ts';
 import {
@@ -579,7 +579,7 @@ function repoOnHost(a: StoredApp, provider: string, repo: string): string | unde
   } else if (/[\\?#@\s:]/.test(path)) {
     return undefined;
   }
-  path = path.replace(/\.git$/, '').replace(/^\/+|\/+$/g, '');
+  path = path.replace(/\.git$/, '').replace(/^\/+|(?<!\/)\/+$/g, '');
   return OWNER_NAME.test(path) ? path : undefined;
 }
 
@@ -1222,6 +1222,9 @@ export function reportRun(c: CommitReport, r: Hookable, slug: Slug, out: { start
   if (out.waits) return void reportStatus(installation, repo, sha, r, slug, 'pending', '', `${r.name} is busy: this runs next`);
   const run = out.started;
   if (!run) return;
+  // written down until its end is reported: a stop of Core in between ends the run without this one's `done`
+  const key = `${OPEN_STATUS}${run.update.id}:${sha}`;
+  kept(() => core.db.kvSet(key, { report: c, id: r.id, type: r.type, slug } satisfies OpenStatus));
   // one after the other: GitHub keeps the status it got last
   const first = reportStatus(installation, repo, sha, r, slug, 'pending', run.update.id, `${working} ${r.name}`);
   void run.done.then(async (u) => {
@@ -1236,7 +1239,40 @@ export function reportRun(c: CommitReport, r: Hookable, slug: Slug, out: { start
       u.id,
       u.success ? `${done} ${r.name}` : `${failed}: ${r.name}`,
     );
+    kept(() => core.db.run('DELETE FROM kv WHERE key = ?', key));
   });
+}
+/** A store that cannot be written now (a full disk) stops no report, and never Core. */
+function kept(write: () => void) {
+  try {
+    write();
+  } catch (e) {
+    log.error('GitHub App: a commit status under way was not written down', e);
+  }
+}
+/** A commit marked as pending on GitHub, while its run goes (kv, by run and commit). */
+const OPEN_STATUS = 'commit_status:';
+interface OpenStatus {
+  report: CommitReport;
+  type: Hookable['type'];
+  id: string;
+  slug: Slug;
+}
+/** A run a stop of Core cut off: its commits, still pending on GitHub, are marked as failed. */
+function reportInterrupted(u: Run) {
+  const from = `${OPEN_STATUS}${u.id}:`;
+  for (const { key, value } of core.db.all<{ key: string; value: string }>(
+    'SELECT key, value FROM kv WHERE key >= ? AND key < ?',
+    from,
+    `${from}~`,
+  )) {
+    core.db.run('DELETE FROM kv WHERE key = ?', key);
+    const o = json<OpenStatus | undefined>(value, undefined);
+    const r = o && (findResource(o.type, o.id) as Hookable | undefined);
+    if (!o || !r) continue;
+    const { installation, repo, sha } = o.report;
+    void reportStatus(installation, repo, sha, r, o.slug, 'failure', u.id, `${VERB[o.slug]![2]}: ${r.name}`);
+  }
 }
 /** Work that waited: its commits marked with its run, or with an error when it never started. */
 function reportQueued(target: { type: string; id: string }, reports: CommitReport[], run: StartedExecution | undefined) {
@@ -1618,6 +1654,7 @@ function adminCtx(ctx: ApiContext) {
 }
 
 export function registerGithubApp() {
+  onInterrupted(reportInterrupted);
   core.db.sql.exec(`
     CREATE TABLE IF NOT EXISTS github_app_installations (
       id INTEGER PRIMARY KEY, account TEXT NOT NULL, account_type TEXT NOT NULL DEFAULT 'User', account_id INTEGER NOT NULL DEFAULT 0,

@@ -422,7 +422,7 @@ function open(o: Pick<Session, 'source' | 'address' | 'where' | 'snapshot' | 'ke
 async function connectFolder(source: ImportSource, p: { server?: unknown; folder?: unknown }, ctx: ApiContext): Promise<ImportPreview> {
   const server = typeof p.server === 'string' && p.server ? findResource('Server', p.server) : undefined;
   if (!server) throw new HttpError(400, { code: 'err.import.noServer' });
-  const folder = typeof p.folder === 'string' ? p.folder.trim().replace(/\/+$/, '') || '/' : '';
+  const folder = typeof p.folder === 'string' ? p.folder.trim().replace(/(?<!\/)\/+$/, '') || '/' : '';
   if (!folder.startsWith('/') || folder.length > 1024 || /[\r\n\0]/.test(folder) || folder.split('/').includes('..'))
     throw new HttpError(400, { code: 'err.import.folderShape' });
   if (!isConnected(server.id)) throw new HttpError(409, { code: 'err.import.serverOffline', params: { server: server.name } });

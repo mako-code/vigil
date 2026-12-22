@@ -12,7 +12,7 @@ import { Label } from '@/etro/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/etro/ui/select';
 import { Switch } from '@/etro/ui/switch';
 import { StatusMark } from '@/etro/ui/status-mark';
-import { execute, read, ApiError } from '../lib/api';
+import { execute, ApiError } from '../lib/api';
 import { store } from '../lib/store';
 import { useRead } from '../lib/reads';
 import { useValue } from '../lib/signal';
@@ -47,8 +47,8 @@ export function RunServiceDialog(p: {
     // the services are read as the dialog opens, not followed while it is open
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [p.open]);
-  // the run: live from the socket while it runs, then read once for the whole output
-  const done = useRead(() => read('GetRun', { id: run! }), run ? [run] : null);
+  // the run: read as it is, then live from the socket while it runs
+  const done = useRead(() => store.runDetail(run!), run ? [run] : null);
   const running = useValue(store.running);
   const update = run ? (running[run] ?? done.value) : undefined;
   const last = update?.logs.at(-1);

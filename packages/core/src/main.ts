@@ -9,12 +9,13 @@ import { startMonitor } from './monitor.ts';
 import { startServer } from './server.ts';
 import { auditCheckpoint } from './audit.ts';
 import { startAudit } from './audit-jobs.ts';
-import { closeInterruptedUpdates } from './updates.ts';
+import { announceInterrupted, closeInterruptedUpdates } from './updates.ts';
 import { bootstrap } from './bootstrap.ts';
 import { checkVaultKey, dropOldVaultKeyCopy } from './vault.ts';
 import { resumeWebhookQueue } from './webhooks.ts';
 import { checkCoreDowngrade, finishCoreUpgrade, pendingCoreUpgrade, startUpgradeChecks } from './modules/upgrades.ts';
 import { alertRestored } from './modules/core-backup.ts';
+import { endInstancesOnStop } from './modules/build-machines.ts';
 import { log } from './log.ts';
 
 // `main.ts reset-password <username>`: a command on Core's host against its data dir, then out (reset-password.ts)
@@ -76,6 +77,8 @@ dropOldVaultKeyCopy();
 resumeWebhookQueue();
 // Vigil's own release channel (once a day), and the run of an upgrade of Core that started this Core
 startUpgradeChecks();
+// the runs a stop cut off end as any failed run does: their alerts, their workflows, their commits' status
+announceInterrupted();
 // an older Core started again after an upgrade from the app (docker compose up with the old image line): one alert
 checkCoreDowngrade();
 if (upgrading.length) void finishCoreUpgrade().catch((e) => log.error('The Core upgrade run was not finished', e));
@@ -84,8 +87,13 @@ const stop = () => {
   log.info('Stopping');
   // the audit chain's head is signed before Core goes
   auditCheckpoint();
-  stopLocalAgent();
-  process.exit(0);
+  // an EC2 instance a build holds is not left to cost money while Core is down
+  void endInstancesOnStop()
+    .catch((e) => log.error('Build machines were not terminated', e))
+    .finally(() => {
+      stopLocalAgent();
+      process.exit(0);
+    });
 };
-process.on('SIGTERM', stop);
-process.on('SIGINT', stop);
+process.once('SIGTERM', stop);
+process.once('SIGINT', stop);

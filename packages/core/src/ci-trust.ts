@@ -172,7 +172,7 @@ export const ciRulesFor = (app_name: string) => listCiRules().filter((r) => ciGr
 
 /** An issuer address a rule may name: https, no login, no query; http only on loopback (a test's issuer). */
 export function checkIssuerUrl(issuer_url: string): string {
-  const raw = issuer_url.trim().replace(/\/+$/, '');
+  const raw = issuer_url.trim().replace(/(?<!\/)\/+$/, '');
   if (!raw) return '';
   let u: URL;
   try {
@@ -519,7 +519,7 @@ export async function verifyCiToken(token: unknown): Promise<CiVerdict> {
   const no = (why: CiRefusal): CiVerdict => ({ ok: false, why, identity, considered, jti, exp });
   // the audience is Core's public URL and nothing beside it: a token made for another service is not one for Vigil
   const aud = Array.isArray(payload.aud) ? (payload.aud.length === 1 ? payload.aud[0] : undefined) : payload.aud;
-  if (typeof aud !== 'string' || aud.replace(/\/+$/, '') !== ciAudience()) return no('audience');
+  if (typeof aud !== 'string' || aud.replace(/(?<!\/)\/+$/, '') !== ciAudience()) return no('audience');
   if (typeof payload.iat !== 'number' || payload.iat > now + CLOCK_S) return no('not_yet');
   if (!exp || !jti || jti.length > 200) return no('claims');
   const matching = considered.filter((p) => !p.problem).map((p) => p.rule);
@@ -796,7 +796,7 @@ function openCiValues(values: unknown, ci: NonNullable<KeyScope['ci']>): RunValu
       typeof inner !== 'object' ||
       typeof inner.v !== 'string' ||
       String(inner.run_id ?? '') !== ci.run_id ||
-      String(inner.aud ?? '').replace(/\/+$/, '') !== audience
+      String(inner.aud ?? '').replace(/(?<!\/)\/+$/, '') !== audience
     )
       throw new HttpError(403, { code: 'err.ciTrust.valueOtherRun', params: { name } });
     if (inner.v.length > SECRET_VALUE_MAX)

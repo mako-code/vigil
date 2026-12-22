@@ -589,7 +589,7 @@ function readDotenv(given: string): ReadIn {
       out[m[1]] = m[2].replace(/\\([\s\S])/g, (_x, c: string) => (c === 'n' ? '\n' : c === 'r' ? '\r' : c === 't' ? '\t' : c));
     else if (m[3] !== undefined) out[m[1]] = m[3];
     // unquoted: up to a comment that follows a space (the whole of it may be one: `KEY= # set me` is empty)
-    else out[m[1]] = (m[4] ?? '').replace(/\s+#.*$/, '').trim();
+    else out[m[1]] = (m[4] ?? '').replace(/(?<!\s)\s+#[^]*$/, '').trim();
   }
   const unread = text.split('\n').flatMap((l, i) => (/^\s*(#|$)/.test(l) || read_.has(i + 1) ? [] : [i + 1]));
   return { values: out, unread };

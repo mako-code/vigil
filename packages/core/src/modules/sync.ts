@@ -430,7 +430,7 @@ function syncTextFor(text: string, user: User): string {
   } catch {
     // not YAML: hide the values of keys that are secrets anywhere
     return text.replace(
-      /^(\s*-?\s*"?(?:webhook_secret|token|smtp_password|secret|password|api_key|value|url)"?\s*:\s*).+$/gm,
+      /^([^\S\r\n]*(?:-[^\S\r\n]*)?"?(?:webhook_secret|token|smtp_password|secret|password|api_key|value|url)"?\s*:\s*).+$/gm,
       `$1"${MASK}"`,
     );
   }
@@ -1942,7 +1942,7 @@ function commitPlan(o: {
       continue;
     }
     const single = /\.(ya?ml|json)$/i.test(o.target);
-    const path = single ? o.target : [o.target.replace(/\/+$/, ''), fileFor(d.kind, d.name)].filter((x) => x && x !== '.').join('/');
+    const path = single ? o.target : [o.target.replace(/(?<!\/)\/+$/, ''), fileFor(d.kind, d.name)].filter((x) => x && x !== '.').join('/');
     (appends.get(path) ?? appends.set(path, []).get(path)!).push(yamlDocument(d.doc));
   }
   for (const [file, xs] of edits) {

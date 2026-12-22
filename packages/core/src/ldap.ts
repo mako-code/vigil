@@ -179,7 +179,7 @@ const dnId = (dn: string) =>
   dn
     .trim()
     .toLowerCase()
-    .replace(/\s*([,=+])\s*/g, '$1');
+    .replace(/(?<!\s)\s+(?=[,=+])|(?<=[,=+])\s+/g, '');
 
 /** The escapes of a DN's text (RFC 4514): `\2C` or `\C3\A9` (bytes, in hex) and `\,` (the character itself). */
 const DN_ESCAPES = /(?:\\[0-9a-f]{2})+|\\(.)/gis;

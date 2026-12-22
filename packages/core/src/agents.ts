@@ -427,7 +427,7 @@ export async function agentSocket(url: string, o: { insecure_tls?: boolean }): P
 
 function startDialer(server: Resource<'Server'>) {
   stopDialer(server.id);
-  const address = server.config.address.replace(/\/+$/, '');
+  const address = server.config.address.replace(/(?<!\/)\/+$/, '');
   let stopped = false;
   let delay = 1000;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -527,7 +527,7 @@ export function reconcileServer(id: string) {
   if (s.id === localServerId() || conns.get(id)?.kind === 'local') return;
   if (s.config.address) {
     const d = dialers.get(id);
-    if (!d || d.address !== s.config.address.replace(/\/+$/, '') || d.insecure_tls !== !!s.config.insecure_tls) startDialer(s);
+    if (!d || d.address !== s.config.address.replace(/(?<!\/)\/+$/, '') || d.insecure_tls !== !!s.config.insecure_tls) startDialer(s);
   } else stopDialer(id);
 }
 

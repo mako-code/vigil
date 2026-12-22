@@ -1,11 +1,12 @@
 import type { ResourceType } from './common.ts';
 import type { Alert, AlertResult, Run } from './entities.ts';
 import type { SystemStats } from './docker.ts';
-import type { RunLogEvent } from './run-log.ts';
+import type { RunLogEvent, RunEventStep } from './run-log.ts';
 
 /** Public events shared by Core, the browser and the TypeScript client. */
 export type VigilEvent =
-  | { type: 'run'; run: Run }
+  /** a run began, moved on or ended: its steps without what they printed (`update_log` carries that, `GetRun` has it whole) */
+  | { type: 'run'; run: Omit<Run, 'logs'>; steps: RunEventStep[] }
   | RunLogEvent
   | {
       type: 'resource';

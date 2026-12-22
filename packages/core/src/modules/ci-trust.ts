@@ -74,7 +74,7 @@ async function resolveCiRepository(
 ): Promise<{ repository: string; repository_id: string; owner_id: string; via: 'github_app' | 'api' }> {
   const repo = String(repository ?? '')
     .trim()
-    .replace(/^\/+|\/+$/g, '')
+    .replace(/^\/+|(?<!\/)\/+$/g, '')
     .replace(/\.git$/, '');
   const own = checkIssuerUrl(issuer_url ?? '');
   const cannot = (why: string) => new HttpError(400, { code: 'err.ciTrust.cannotResolve', params: { repository: repo || 'none', why } });

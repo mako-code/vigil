@@ -228,7 +228,7 @@ function resolveResourceTarget(t: unknown): { type: ResourceType; id: string } {
   const id = String(o.id ?? '');
   if (isPattern(id)) {
     try {
-      new RegExp(id.replace(/^\\+|\\+$/g, ''));
+      new RegExp(id.replace(/^\\+|(?<!\\)\\+$/g, ''));
     } catch {
       throw new HttpError(400, { code: 'err.usersAdmin.idIsNotAValidPattern', params: { id } });
     }

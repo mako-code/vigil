@@ -131,7 +131,7 @@ export function passwordMinLength(raw: string | undefined): number {
  */
 export function pushContact(v: string | undefined, publicUrl: string): string {
   const s = (v ?? '').trim();
-  if (!s) return /^https:\/\//i.test(publicUrl) ? publicUrl.replace(/\/+$/, '') : 'mailto:admin@localhost';
+  if (!s) return /^https:\/\//i.test(publicUrl) ? publicUrl.replace(/(?<!\/)\/+$/, '') : 'mailto:admin@localhost';
   if (/^mailto:[^\s@]+@[^\s@]+$/i.test(s) || /^https:\/\/[^\s/]+/i.test(s)) return s;
   if (/^[^\s@:]+@[^\s@]+$/.test(s)) return `mailto:${s}`;
   throw new Error(`VIGIL_PUSH_CONTACT: ${JSON.stringify(s.slice(0, 200))} is not an email address or an https: address`);
@@ -239,7 +239,7 @@ export function readCoreConfig(over: Partial<CoreConfig> = {}): CoreConfig {
     data_dir: resolve(env('DATA_DIR') ?? './data'),
     // an empty VIGIL_PUBLIC_URL (a compose file's `${VIGIL_PUBLIC_URL:-}`) is one that was not set
     public_url: env('PUBLIC_URL')?.trim() || `http://localhost:${port}`,
-    ci_audience: (env('CI_AUDIENCE')?.trim() || env('PUBLIC_URL')?.trim() || '').replace(/\/+$/, ''),
+    ci_audience: (env('CI_AUDIENCE')?.trim() || env('PUBLIC_URL')?.trim() || '').replace(/(?<!\/)\/+$/, ''),
     web_dir: resolve(env('WEB_DIR') ?? fileURLToPath(new URL('../../web/dist', import.meta.url))),
     docs_dir: resolve(env('DOCS_DIR') ?? fileURLToPath(new URL('../../../docs/site/.vitepress/dist', import.meta.url))),
     local_agent: bool(env('LOCAL_AGENT'), true),
@@ -274,7 +274,7 @@ export function readCoreConfig(over: Partial<CoreConfig> = {}): CoreConfig {
     image_registries: providers('IMAGE_REGISTRIES', 'docker.io'),
     logo_url: logoUrl(env('LOGO_URL') ?? ''),
     backup_s3: {
-      endpoint: (env('BACKUP_S3_ENDPOINT') ?? '').replace(/\/+$/, ''),
+      endpoint: (env('BACKUP_S3_ENDPOINT') ?? '').replace(/(?<!\/)\/+$/, ''),
       bucket: env('BACKUP_S3_BUCKET') ?? '',
       region: env('BACKUP_S3_REGION') || 'us-east-1',
       prefix: env('BACKUP_S3_PREFIX') ?? 'vigil/',
