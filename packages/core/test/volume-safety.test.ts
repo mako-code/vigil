@@ -194,6 +194,53 @@ test('a file that goes away while a live volume is copied is no failure', { time
   dind('rm', '-f', `${P}churn`);
 });
 
+test(
+  'single files: a hard link gets its contents, folders their owner, a large owner stays, and no file goes for want of room',
+  {
+    timeout: 180_000,
+  },
+  async () => {
+    const restore = (backup: string, paths: string[], o: object = {}) => v.run('RestoreVolumeFiles', { ...S, backup, paths, ...o });
+    const vol = make(
+      'some',
+      `mkdir -p data app/up; echo precious > data/a.conf; ln data/a.conf data/b.conf; echo f > app/up/f; chown 200000000:4000000000 app/up/f
+     chown 999:999 app app/up; chmod 700 app; chmod 750 app/up`,
+    );
+    const b = await backup(vol);
+    sh(vol, 'echo edited > data/a.conf');
+    const link = await restore(b.id, ['data/b.conf'], { overwrite: true });
+    assert.ok(link.success, v.logsOf(link));
+    assert.equal(sh(vol, 'cat data/a.conf data/b.conf').trim(), 'edited\nprecious');
+
+    sh(vol, 'rm -rf app');
+    const one = await restore(b.id, ['app/up/f']);
+    assert.ok(one.success, v.logsOf(one));
+    assert.equal(
+      sh(vol, "stat -c '%n %a %u:%g' app app/up app/up/f").trim(),
+      'app 700 999:999\napp/up 750 999:999\napp/up/f 644 200000000:4000000000',
+    );
+
+    // a full volume: replacing a small file makes room for nothing but itself
+    const small = `${P}small`;
+    dind('volume', 'create', '--opt', 'type=tmpfs', '--opt', 'device=tmpfs', '--opt', 'o=size=40m', small);
+    dind('run', '-d', '--name', `${P}small`, '-v', `${small}:/v`, BOX, 'sleep', '3600');
+    const inIt = (script: string) => dind('exec', `${P}small`, 'sh', '-c', `cd /v; ${script}`).trim();
+    inIt('mkdir d; echo v1 > d/app.conf; dd if=/dev/urandom of=d/big bs=1M count=15 2>/dev/null');
+    const s = await backup(small);
+    inIt('rm d/big; echo v2 > d/app.conf; dd if=/dev/zero of=other bs=1M count=31 2>/dev/null');
+    const no = await restore(s.id, ['d'], { overwrite: true });
+    assert.equal(no.success, false);
+    assert.match(v.logsOf(no), /There is no room for it.*Nothing was changed/);
+    assert.equal(inIt('cat d/app.conf; ls d'), 'v2\napp.conf');
+    // one that takes the place of itself has room
+    inIt('rm other; dd if=/dev/zero of=d/big bs=1M count=15 2>/dev/null; dd if=/dev/zero of=other bs=1M count=20 2>/dev/null');
+    const yes = await restore(s.id, ['d'], { overwrite: true });
+    assert.ok(yes.success, v.logsOf(yes));
+    assert.equal(inIt('cat d/app.conf'), 'v1');
+    dind('rm', '-f', `${P}small`);
+  },
+);
+
 test('two backups of one volume at once are two backups: the second waits', { timeout: 120_000 }, async () => {
   const vol = make('two', 'dd if=/dev/urandom of=f bs=1M count=200 2>/dev/null');
   const [a, b] = await Promise.all([1, 2].map(() => v.run('BackupVolume', { ...S, volume: vol })));

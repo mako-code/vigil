@@ -89,8 +89,9 @@ func (v *Volumes) pipeToHelper(ctx context.Context, file string, p Ref, target s
 	return w, nil
 }
 
-// room refuses a restore the volume has no room for, before anything in it is touched. replaces: what is in it now goes.
-func (v *Volumes) room(ctx context.Context, volume string, bytes int64, replaces bool) error {
+// room refuses a restore the volume has no room for, before anything in it is touched. What goes to make room is
+// everything in it (all), or these files.
+func (v *Volumes) room(ctx context.Context, volume string, bytes int64, all bool, files []string) error {
 	need := bytes/1024 + 1
 	got, err := v.lines(ctx, volume, Scripts["room"], nil, false, strconv.FormatInt(need, 10))
 	if err != nil || len(got) == 0 {
@@ -101,8 +102,17 @@ func (v *Volumes) room(ctx context.Context, volume string, bytes int64, replaces
 	if n, _ := fmt.Sscan(got[0], &free, &used); n != 2 {
 		return nil
 	}
-	if replaces {
+	if all {
 		free += used
+	} else if len(files) > 0 {
+		var goes int64
+		if got, err = v.lines(ctx, volume, Scripts["held"], files, false); err != nil {
+			return err
+		}
+		if len(got) > 0 {
+			_, _ = fmt.Sscan(got[0], &goes)
+		}
+		free += goes
 	}
 	if free >= need {
 		return nil
@@ -227,7 +237,7 @@ func (v *Volumes) Restore(ctx context.Context, p RestoreSpec, emit proc.Emit) (m
 			made = true
 			L.Out("Created " + target)
 		}
-		if err := v.room(ctx, target, check.Bytes, true); err != nil {
+		if err := v.room(ctx, target, check.Bytes, true, nil); err != nil {
 			return err
 		}
 		if p.Stop {
@@ -432,24 +442,8 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 			return err
 		}
 		L.Stage("Check the backup", "sha256 "+p.ID+"; tar -t")
-		var rows []write
-		var bytes int64
-		left := ""
-		chosen := tarx.NewPick(io.Discard, picks, into)
-		check := tarx.NewCheck(func(e tarx.PickEntry, why string) {
-			if !chosen.Wants(e) {
-				return
-			}
-			if why == "" {
-				why = chosen.Refuses(e)
-			}
-			if why != "" {
-				left = why
-				return
-			}
-			bytes += e.Size
-			rows = append(rows, write{e.Path, e.Type == "dir"})
-		})
+		found := tarx.NewLook(picks, into)
+		check := tarx.NewCheck(found.Entry)
 		sum := &hashing{w: io.Discard, h: sha256.New()}
 		if err := func() error {
 			f, err := os.Open(file)
@@ -477,8 +471,9 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 			return checksumWords(sha, p.SHA256)
 		}
 		L.Out(fmt.Sprintf("sha256 %s matches; %d entries read", sha, check.Entries))
-		if len(rows) == 0 && left != "" {
-			return fmt.Errorf("Nothing that was chosen can be restored: %s. Nothing was restored.", tarx.Shown(left))
+		rows := found.Entries
+		if len(rows) == 0 && found.Left != "" {
+			return fmt.Errorf("Nothing that was chosen can be restored: %s. Nothing was restored.", tarx.Shown(found.Left))
 		}
 		if len(rows) == 0 {
 			return errors.New("None of the chosen paths is in this backup. Nothing was restored.")
@@ -504,7 +499,7 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 			ws = append(ws, write{into, true})
 		}
 		for _, r := range rows {
-			ws = append(ws, write{at(r.path), r.dir})
+			ws = append(ws, write{at(r.Path), r.Type == "dir"})
 		}
 		lk, err := v.lookIn(ctx, target, ws)
 		if err != nil {
@@ -545,7 +540,7 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 			L.Out("Nothing is in the way")
 		}
 		L.End(true)
-		if err := v.room(ctx, target, bytes, len(lk.existing) > 0); err != nil {
+		if err := v.room(ctx, target, found.Bytes, false, lk.existing); err != nil {
 			return err
 		}
 		if n := len(lk.existing); n > 0 {
@@ -570,7 +565,7 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 			dec = "decrypt | "
 		}
 		L.Stage("Restore files", fmt.Sprintf("%sgunzip | pick %d | tar -x into %s%s", dec, len(picks), target, intoWords))
-		pick, err := v.pipeToHelper(ctx, file, p.Ref, target, Scripts["extract"], func(w io.Writer) *tarx.Pick { return tarx.NewPick(w, picks, into) })
+		pick, err := v.pipeToHelper(ctx, file, p.Ref, target, Scripts["extract"], func(w io.Writer) *tarx.Pick { return found.Pick(w, lk.missing) })
 		if err != nil {
 			return err
 		}

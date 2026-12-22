@@ -84,7 +84,10 @@ A backup's row opens the backup's own page (Restore…, Download and Delete, and
 A restore puts each one back at **Where they were**, or under **A folder in the volume** that you name (`restored-20261123T030000Z-ab12` by default), keeping its path below it, so nothing else in the volume is touched. Before anything is written, Vigil checks what is in the way (`PlanVolumeBackupFiles`):
 
 - A file already there is replaced only when you say so: a dialog names it, **Replace them**. Without that, the restore stops and writes nothing.
+- The files must fit in what is free on the volume and what the files they replace give back. Otherwise the restore stops and writes nothing.
 - A link where a folder is gone through, or a file where a folder goes, is refused whatever you choose. Restore into a new folder instead.
+- A folder above a chosen file that is gone from the volume comes back with the owner and mode the backup has for it.
+- A chosen hard link comes back with its contents, also when you did not choose the file it was linked to. It is then a file of its own.
 - A chosen link that points outside the volume is left out, and the restore's log names it. Everything else you chose is restored.
 - Paths with `..`, and folders outside the volume, are refused.
 - A file or folder whose name holds a line break is left out, and the restore's log names it.

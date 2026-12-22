@@ -405,6 +405,59 @@ func isRefused(err error) bool {
 	return errors.As(err, &r)
 }
 
+// A chosen hard link comes back with its contents, wherever the archive has them, and the folders above what was chosen
+// as the archive has them where the volume lacks them.
+func TestPickLooksFirst(t *testing.T) {
+	src := archive([]e{{name: "./", typ: '5', mode: 0o755}, {name: "a", data: "contents"}, {name: "app/", typ: '5', mode: 0o700}, {name: "app/b", typ: '1', link: "a"}, {name: "app/up/", typ: '5', mode: 0o750}, {name: "app/up/c", typ: '1', link: "a"}, {name: "app/up/f", data: "f"}, {name: "d", typ: '1', link: "app/b"}}, true)
+	run := func(picks []string, into string, missing ...string) string {
+		t.Helper()
+		l := NewLook(picks, into)
+		c := NewCheck(l.Entry)
+		if _, err := c.Write(src); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		p := l.Pick(&out, missing)
+		if _, err := p.Write(src); err != nil {
+			t.Fatal(err)
+		}
+		if err := p.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if len(p.LeftOut) > 0 || p.Bytes != l.Bytes || p.Files+p.Links+p.Dirs < len(l.Entries) {
+			t.Errorf("%v: %v, %d of %d bytes", picks, p.LeftOut, p.Bytes, l.Bytes)
+		}
+		var said []string
+		for _, x := range readAll(t, out.Bytes()) {
+			s := fmt.Sprintf("%s %s %o", x.path, x.typ, x.mode)
+			if x.typ == "hardlink" {
+				s += " " + x.link
+			}
+			said = append(said, s+" "+x.data)
+		}
+		return strings.Join(said, "|")
+	}
+	for _, c := range []struct {
+		picks   []string
+		into    string
+		missing []string
+		want    string
+	}{
+		{[]string{"app/b"}, "", nil, "app/b file 644 contents"},
+		{[]string{"app/b", "app/up/c"}, "", nil, "app/b file 644 contents|app/up/c hardlink 644 app/b "},
+		{[]string{"a", "d"}, "", nil, "a file 644 contents|d hardlink 644 a "},
+		{[]string{"app/up/f"}, "", []string{"app", "app/up"}, "app dir 700 |app/up dir 750 |app/up/f file 644 f"},
+		{[]string{"app/up/f"}, "", []string{"app/up"}, "app/up dir 750 |app/up/f file 644 f"},
+		{[]string{"app/up/f"}, "new", []string{"new", "new/app", "new/app/up"}, "new/app dir 700 |new/app/up dir 750 |new/app/up/f file 644 f"},
+		{[]string{"app/up/c"}, "", []string{"app", "app/up"}, "app dir 700 |app/up dir 750 |app/up/c file 644 contents"},
+		{[]string{"app"}, "", []string{"app", "app/up"}, "app/b file 644 contents|app dir 700 |app/up dir 750 |app/up/c hardlink 644 app/b |app/up/f file 644 f"},
+	} {
+		if got := run(c.picks, c.into, c.missing...); got != c.want {
+			t.Errorf("%v into %q:\n%s\nnot\n%s", c.picks, c.into, got, c.want)
+		}
+	}
+}
+
 // busybox's tar cuts a large owner to eight octal digits and leaves the whole number where a name would be.
 func TestLargeOwners(t *testing.T) {
 	for _, c := range []struct {

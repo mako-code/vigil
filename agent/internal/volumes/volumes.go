@@ -211,8 +211,10 @@ var Scripts = map[string]string{
 	"restore": `set -e; find /v -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +; exec tar -x -f - -C /v --numeric-owner`,
 	// the room for a restore, in KB: what is free and, when that is not enough, what the volume holds now. A file system
 	// that packs what it holds has more room than it says: it is not asked
-	"room":    `set -- "$1" $(stat -f -c '%a %S %T' /v); case "$4" in zfs|btrfs) exit 0;; esac; f=$(($2*$3/1024)); [ "$f" -ge "$1" ] || echo "$f $(du -sk /v | cut -f1)"`,
-	"look":    `cd /v || exit 4; while IFS= read -r line; do k=${line%% *}; p=${line#* }; case "$k" in a|d) if [ -L "$p" ]; then echo "L $p"; elif [ -e "$p" ] && [ ! -d "$p" ]; then if [ "$k" = a ]; then echo "N $p"; else echo "E $p"; fi; fi;; f) if [ -L "$p" ] || [ -e "$p" ]; then if [ -d "$p" ] && [ ! -L "$p" ]; then echo "D $p"; else echo "E $p"; fi; fi;; esac; done`,
+	"room": `set -- "$1" $(stat -f -c '%a %S %T' /v); case "$4" in zfs|btrfs) exit 0;; esac; f=$(($2*$3/1024)); [ "$f" -ge "$1" ] || echo "$f $(du -sk /v | cut -f1)"`,
+	// what goes when these files do, in KB: one with another name stays
+	"held":    `cd /v || exit 4; n=0; while IFS= read -r p; do set -- $(stat -c '%h %b %B' "./$p" 2>/dev/null); [ "$1" = 1 ] && n=$((n+$2*$3)); done; echo $((n/1024))`,
+	"look":    `cd /v || exit 4; while IFS= read -r line; do k=${line%% *}; p=${line#* }; case "$k" in a|d) if [ -L "$p" ]; then echo "L $p"; elif [ -e "$p" ] && [ ! -d "$p" ]; then if [ "$k" = a ]; then echo "N $p"; else echo "E $p"; fi; elif [ "$k" = a ] && [ ! -e "$p" ]; then echo "M $p"; fi;; f) if [ -L "$p" ] || [ -e "$p" ]; then if [ -d "$p" ] && [ ! -L "$p" ]; then echo "D $p"; else echo "E $p"; fi; fi;; esac; done`,
 	"clear":   `cd /v || exit 4; while IFS= read -r p; do if [ -d "$p" ] && [ ! -L "$p" ]; then continue; fi; rm -f -- "$p" || exit 5; done`,
 	"extract": `cd /v || exit 4; exec tar -x -k -f - -C /v --numeric-owner`,
 }
@@ -983,7 +985,9 @@ func (v *Volumes) lines(ctx context.Context, volume, script string, input []stri
 	return res, nil
 }
 
-type looked struct{ links, notDirs, existing []string }
+// looked is what is in the way: links, what is no folder where one goes (or the reverse), files; and missing, the folders
+// above that are not there.
+type looked struct{ links, notDirs, existing, missing []string }
 
 func (v *Volumes) lookIn(ctx context.Context, volume string, writes []struct {
 	path string
@@ -1032,7 +1036,7 @@ func (v *Volumes) lookIn(ctx context.Context, volume string, writes []struct {
 		}
 		return out
 	}
-	return looked{links: of("L"), notDirs: append(of("N"), of("D")...), existing: of("E")}, nil
+	return looked{links: of("L"), notDirs: append(of("N"), of("D")...), existing: of("E"), missing: of("M")}, nil
 }
 
 // turn is who works on a volume now.
