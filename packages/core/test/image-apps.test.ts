@@ -360,7 +360,7 @@ test('a secret reaches the container exactly from every field, whatever characte
   });
   // busybox's sleep takes no such word: the container ends, and holds what it was given
   const u = await v.run('DeployApp', { app: image.id });
-  assert.match(v.logsOf(u), /Container \S+ Started/);
+  assert.match(v.logsOf(u), /Container \S+\s+Started/);
   const a = seen(`${P}exact-web-1`);
   assert.deepEqual([a.env.A, a.env.B, a.env.C], [value, `x ${value}`, '0123']);
   assert.deepEqual(a.cmd, ['sleep', '3600', value]);
