@@ -10,8 +10,10 @@
  * what `vigil plan` and the blueprint-plan GitHub Action ask).
  */
 import { trimTrailing } from '@vigil/shared/trim';
+import { createHash } from 'node:crypto';
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
-import { dirname, isAbsolute, join, relative, resolve as resolvePath } from 'node:path';
+import { readdir, readFile, stat } from 'node:fs/promises';
+import { basename, dirname, isAbsolute, join, normalize, relative, resolve as resolvePath } from 'node:path';
 import { isMap, isScalar, isSeq, type Document, type Pair } from 'yaml';
 import type { FileContents, Log, Resource, BlueprintInfo, ResourceTarget, ResourceType, SyncDiff, User } from '@vigil/shared';
 import {
@@ -34,9 +36,15 @@ import {
   withoutDefaults,
   documentsOf,
   identityOf,
+  checkedDocument,
+  declaresIt,
+  editJsonDocument,
   editYamlDocuments,
+  EditRefused,
   fileFor,
   isSyncFile,
+  maybeMisnamed,
+  namesIt,
   parseYamlDocs,
   problemText,
   readSyncFiles,
@@ -46,8 +54,12 @@ import {
   yamlDocument,
   yamlFile,
   type DocKind,
+  saysAlready,
+  type DocumentEdit,
   type SyncFile,
   type SyncProblem,
+  type Unread,
+  type SkippedValue,
 } from '@vigil/shared/sync-format';
 import { busyFor, execute, read, startExecution, write, type ApiContext, type ExecuteContext } from '../api.ts';
 import { agent, coreHostServer } from '../agents.ts';
@@ -55,6 +67,7 @@ import { bus } from '../bus.ts';
 import { core } from '../core.ts';
 import { json, newId } from '../db.ts';
 import { can, canSecret, isAdmin, require_, requireAdmin } from '../permissions.ts';
+import { refuseWhileOnlyApprovers } from '../approvals.ts';
 import { refuseWhilePolicyNames } from '../policy.ts';
 import {
   allResources,
@@ -79,6 +92,7 @@ import {
   listSecrets,
   markDeleted,
   openVersion,
+  versionOpens,
   setSecretKind,
   submitChange,
   updateSecretMeta,
@@ -400,6 +414,7 @@ function groupDoc(g: GroupDecl): Obj {
   return o;
 }
 const groupToYaml = (g: GroupDecl) => yamlDocument(groupDoc(g));
+const hasAccount = (u: string) => !!core.db.get('SELECT 1 FROM users WHERE username = ? OR id = ?', u, u);
 const sameGroup = (a: GroupDecl, b: GroupDecl) =>
   canon({ ...a, file: undefined, line: undefined }) === canon({ ...b, file: undefined, line: undefined });
 
@@ -430,7 +445,7 @@ function syncTextFor(text: string, user: User): string {
   } catch {
     // not YAML: hide the values of keys that are secrets anywhere
     return text.replace(
-      /^(\s*-?\s*"?(?:webhook_secret|token|smtp_password|secret|password|api_key|value|url)"?\s*:\s*).+$/gm,
+      /^([^\S\r\n]*(?:-[^\S\r\n]*)?"?(?:webhook_secret|token|smtp_password|secret|password|api_key|value|url)"?\s*:\s*).+$/gm,
       `$1"${MASK}"`,
     );
   }
@@ -530,7 +545,8 @@ function currentVariables(): (VarDecl & { value: string })[] {
         name: s.name,
         path: s.path,
         env: env.id === 'base' ? '' : env.slug,
-        value: openVersion(v),
+        // (one whose data key is gone stands empty: an entry that declares a value sets it again)
+        value: versionOpens(v) ? openVersion(v) : '',
         description: scope.scope || env.id !== 'base' ? '' : s.description,
         is_secret: s.is_secret,
         ...scope,
@@ -675,6 +691,8 @@ interface Declared {
   groups: GroupDecl[];
   roles: { name: string; doc: { kind: 'Role'; name: string; config: Obj }; file: string; line: number }[];
   problems: SyncProblem[];
+  unread: Unread[];
+  skipped: SkippedValue[];
 }
 
 /** Read files against Core's state: references to what exists or what the files declare. */
@@ -684,7 +702,15 @@ function readDeclared(files: FileContents[], o: { walked?: Set<string>; unknownK
     known: namesOf,
     walked: (p) => o.walked?.has(p) ?? false,
   });
-  const d: Declared = { resources: new Map(ORDER.map((t) => [t, []])), variables: [], groups: [], roles: [], problems: r.problems };
+  const d: Declared = {
+    resources: new Map(ORDER.map((t) => [t, []])),
+    variables: [],
+    groups: [],
+    roles: [],
+    problems: r.problems,
+    unread: r.unread,
+    skipped: r.skipped,
+  };
   for (const x of r.resources) {
     let config: Obj;
     try {
@@ -895,7 +921,8 @@ function onCoresHost(type: ResourceType, config: Obj, local: Set<string>, swarms
 
 const where = (x: { file?: string; line?: number }) => ({ file: x.file ?? '', ...(x.line ? { line: x.line, col: 1 } : {}) });
 
-function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
+/** `held`: what is left out and may be declared in what could not be read, by identityOf: not deleted */
+function planOf(sync: Resource<'Blueprint'>, declared: Declared, held: ReadonlyMap<string, unknown> = new Map()): Plan {
   const c = sync.config;
   const match = tagNames(c.only_tags);
   const plan: Plan = {
@@ -1019,9 +1046,11 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
           type === 'NotificationChannel' ? { ...d.config, endpoint: endpointToCompare(d.config.endpoint, now_.config.endpoint) } : d.config;
         // a channel Vigil 1.1.3 made before what it is for holds that name where an id belongs: written again
         const ids = type === 'NotificationChannel' ? namesToIds(type, now_.config) : undefined;
+        // a map of an environment has no say in whether its last line ends
+        const lined = (k: string, v: unknown) => (k === 'environment' && typeof v === 'string' ? v.replace(/\n$/, '') : v);
         const keys = Object.keys({ ...said, ...now_.config }).filter(
           (k) =>
-            canon(said[k]) !== canon(now_.config[k]) ||
+            canon(lined(k, said[k])) !== canon(lined(k, now_.config[k])) ||
             (!!ids && (k === 'resources' || k === 'skip_resources') && canon(ids[k]) !== canon((cur.config as Obj)[k])),
         );
         const description = d.description !== now_.description;
@@ -1064,6 +1093,7 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
           if (r.id === sync.id || names.has(r.name)) continue;
           if (!tagMatch(tagNames(r.tags), match)) continue;
           if (type === 'Blueprint' && !syncIncluded(r.config as Obj)) continue;
+          if (held.has(identityOf(type, { name: r.name }))) continue;
           plan.ops.push({ kind: 'Delete', type, id: r.id, name: r.name });
           const current = declToYaml(declOf(r));
           plan.resource_changes.push({ target: { type, id: r.id }, name: r.name, kind: 'Delete', log: current, current });
@@ -1099,9 +1129,13 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
     // whether a name is a secret is the secret's own: an entry that says it plain decides, else it is one
     const kind = new Map<string, boolean>();
     for (const v of declared.variables) kind.set(secretKey(v.path, v.name), (kind.get(secretKey(v.path, v.name)) ?? true) && v.is_secret);
+    const unsure: (SkippedValue & { env?: true })[] = [...declared.skipped];
     for (const v0 of declared.variables) {
       let v: VarDecl = { ...v0, is_secret: kind.get(secretKey(v0.path, v0.name)) ?? v0.is_secret };
+      // a value skipped is still declared: with deletes on, the stored ones it may mean are not taken for left out
+      const skipped = (env?: true) => void unsure.push({ ...where(v), path: v.path, name: v.name, ...(env ? { env } : {}) });
       if (v.env && !findEnv(v.env)) {
+        skipped(true);
         plan.problems.push({ level: 'warning', ...where(v), code: 'err.sync.noSuchEnv', params: { name: planLabel(v), env: v.env } });
         continue;
       }
@@ -1109,6 +1143,7 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
         const i = v.scope.indexOf(':');
         const type: ResourceType = v.scope.slice(0, i) === 'swarm' ? 'Swarm' : 'Server';
         if (!scopeTarget(v.scope) && !declaredNames(type).has(v.scope.slice(i + 1))) {
+          skipped();
           plan.problems.push({
             level: 'warning',
             ...where(v),
@@ -1173,6 +1208,14 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
     if (c.delete) {
       for (const v of all) {
         if (keys.has(varKey(v))) continue;
+        // (a mistyped environment may mean the base one too: `env: base` says it; a server or swarm never does)
+        const maybe = unsure.find((x) => x.name === v.name && x.path === v.path && (x.env || v.env || v.scope));
+        if (maybe) {
+          const { file, line, col } = maybe;
+          plan.problems.push({ level: 'warning', file, line, col, code: 'err.sync.valueKept', params: { name: planLabel(v) } });
+          continue;
+        }
+        if (held.has(keyOfValue(v))) continue;
         plan.varOps.push({ kind: 'Delete', v });
         plan.secret_changes.push({
           target: { type: 'Secret', id: varKey(v) },
@@ -1191,6 +1234,14 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
     for (const g0 of declared.groups) {
       const { file: _f, line: _l, ...g } = g0;
       names.add(g.name);
+      const ghosts = g.users.filter((u) => !hasAccount(u));
+      if (ghosts.length)
+        plan.problems.push({
+          level: 'warning',
+          ...where(g0),
+          code: 'err.sync.groupNamesMissing',
+          params: { name: g.name, what: ghosts.join(', ') },
+        });
       const now_ = cur.get(g.name);
       if (!now_) {
         plan.groupOps.push({ kind: 'Create', g });
@@ -1205,7 +1256,7 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
         continue;
       }
       const { id, ...rest } = now_;
-      if (sameGroup(rest, g)) continue;
+      if (sameGroup(rest, { ...g, users: g.users.filter(hasAccount) })) continue;
       plan.groupOps.push({ kind: 'Update', g, id });
       const a = groupToYaml(rest);
       const b = groupToYaml(g);
@@ -1221,7 +1272,7 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
     }
     if (c.delete) {
       for (const g of cur.values()) {
-        if (names.has(g.name)) continue;
+        if (names.has(g.name) || held.has(identityOf('UserGroup', { name: g.name }))) continue;
         plan.groupOps.push({ kind: 'Delete', id: g.id, name: g.name });
         const { id: _id, ...rest } = g;
         plan.group_changes.push({
@@ -1236,7 +1287,9 @@ function planOf(sync: Resource<'Blueprint'>, declared: Declared): Plan {
     // roles (kind Role): what applyRoleDocs would do, asked dry; a person, group or resource a role names that is not
     // there is said, and the rest of it still applies
     if (declared.roles.length || (c.delete && allRoles().length)) {
-      const docs = declared.roles.map((r) => r.doc);
+      // (a role held is as it is now)
+      const kept = rolesToDocs().filter((r) => held.has(identityOf('Role', { name: r.name })));
+      const docs = [...declared.roles.map((r) => r.doc), ...kept];
       let changes: RoleDocChange[] = [];
       try {
         changes = applyRoleDocs(docs, { by: SYSTEM_USER.id, delete_others: c.delete, dry: true });
@@ -1394,6 +1447,8 @@ interface Fetched {
   errors: FileContents[];
   /** files found by walking a folder (not named by a resource path) */
   walked: Set<string>;
+  /** what of the last fetch holds a delete beside the files read (lookBeside); undefined: read now, so looked for now */
+  beside?: Beside;
   hash?: string;
   message?: string;
   logs: Log[];
@@ -1428,6 +1483,7 @@ async function fetchSource(sync: Resource<'Blueprint'>, fetch: boolean, signal?:
       files: info.repo_files,
       errors: info.repo_errors ?? [],
       walked: new Set(info.walked ?? []),
+      beside: info.beside ?? {},
       hash: info.pending_commit,
       message: info.pending_commit_message,
       logs: [],
@@ -1455,11 +1511,15 @@ async function fetchSource(sync: Resource<'Blueprint'>, fetch: boolean, signal?:
 // =================================================================== refresh
 interface Computed {
   plan?: Plan;
+  /** what of it the files and Vigil say differently, by identityOf */
+  differs?: Set<string>;
   fetched?: Fetched;
   error?: string;
   problems?: SyncProblem[];
-  /** what the files declare, by identityOf */
-  declares?: string[];
+  /** what the files declare, by identityOf, and in which file */
+  declares?: Record<string, string>;
+  /** a file that may declare more than was read */
+  partly?: boolean;
 }
 /**
  * What is held: what a blueprint's files declare that Vigil has had. Commit takes a document out only when what it
@@ -1467,10 +1527,10 @@ interface Computed {
  */
 const HELD = (id: string) => `blueprint.held:${id}`;
 const heldOf = (id: string) => new Set(core.db.kvGet<string[]>(HELD(id)) ?? []);
-type SyncInfo = BlueprintInfo & { walked?: string[] };
-function noteHeld(sync: Resource<'Blueprint'>, declares: string[]) {
-  const before = heldOf(sync.id);
-  const there = new Set([
+type SyncInfo = BlueprintInfo & { walked?: string[]; beside?: Beside };
+/** what Vigil has of the kinds a blueprint manages, by identityOf */
+const inVigil = (sync: Resource<'Blueprint'>) =>
+  new Set([
     ...ORDER.flatMap((t) => namesOf(t).map((name) => identityOf(t, { name }))),
     ...(sync.config.include_secrets ? currentVariables().map((v) => identityOf('Secret', secretDoc({ ...v, value: undefined }))) : []),
     ...(sync.config.manage_user_groups
@@ -1480,8 +1540,165 @@ function noteHeld(sync: Resource<'Blueprint'>, declares: string[]) {
         ]
       : []),
   ]);
-  const next = declares.filter((k) => before.has(k) || there.has(k)).sort();
+/** `partly`: not every file was read in full, so what is not declared now is still held */
+function noteHeld(sync: Resource<'Blueprint'>, declares: string[], there: Set<string>, partly: boolean) {
+  const before = heldOf(sync.id);
+  const next = [...new Set([...declares.filter((k) => before.has(k) || there.has(k)), ...(partly ? before : [])])].sort();
   if (canon(next) !== canon([...before].sort())) core.db.kvSet(HELD(sync.id), next);
+}
+
+/**
+ * What each document of a managed blueprint's files said when the files and Vigil last said the same, as a digest. Commit
+ * writes over a document that still says it (Vigil moved on); one that says something else was changed in the files
+ * since and never applied.
+ */
+const AGREED = (id: string) => `blueprint.agreed:${id}`;
+const agreedOf = (id: string) => core.db.kvGet<Record<string, string>>(AGREED(id)) ?? {};
+const digest = (v: unknown) => createHash('sha256').update(canon(v)).digest('base64url');
+function noteAgreed(
+  sync: Resource<'Blueprint'>,
+  files: FileContents[],
+  declares: Record<string, string>,
+  differs: Set<string>,
+  there: Set<string>,
+) {
+  const before = agreedOf(sync.id);
+  // (what was not read this time, and is still in Vigil, said what it said)
+  const next = Object.fromEntries(Object.entries(before).filter(([k]) => k in declares || there.has(k)));
+  const declaring = new Set(Object.values(declares));
+  const seen = new Set<string>();
+  for (const f of files) {
+    if (!declaring.has(f.path)) continue;
+    for (const d of documentsOf(f.contents)) {
+      if (!d.key || seen.has(d.key)) continue;
+      seen.add(d.key);
+      if (!differs.has(d.key)) next[d.key] = digest(d.value);
+    }
+  }
+  if (canon(next) !== canon(before)) core.db.kvSet(AGREED(sync.id), next);
+}
+
+// =================================================================== what may be declared where Vigil cannot read it
+/**
+ * Where each thing a blueprint's files declare was declared when they were last read, by identityOf. It says what a file
+ * that is empty now, or a Git LFS pointer, or no text any more, held then.
+ */
+const PLACES = (id: string) => `blueprint.places:${id}`;
+type Places = Record<string, string>;
+function placesOf(sync: Resource<'Blueprint'>): Places {
+  // (text written in the app is a person's own edit: emptied, it declares nothing)
+  if (sourceKind(sync.config) === 'ui') return {};
+  const noted = core.db.kvGet<Places>(PLACES(sync.id));
+  if (noted) return noted;
+  // not noted yet (an older Vigil read them): from the files as they were last read
+  const files = (sync.info as SyncInfo).repo_files ?? [];
+  return Object.fromEntries(files.flatMap((f) => documentsOf(f.contents).flatMap((d) => (d.key && d.name ? [[d.key, f.path]] : []))));
+}
+function notePlaces(sync: Resource<'Blueprint'>, declares: Places, there: Set<string>) {
+  if (sourceKind(sync.config) === 'ui') return;
+  const before = placesOf(sync);
+  const next = { ...Object.fromEntries(Object.entries(before).filter(([k]) => there.has(k))), ...declares };
+  if (canon(next) !== canon(core.db.kvGet(PLACES(sync.id)) ?? null)) core.db.kvSet(PLACES(sync.id), next);
+}
+const keyOfValue = (v: VarDecl) => identityOf('Secret', secretDoc({ ...v, value: undefined }));
+/** something not in the files as they were read: by identityOf, and by its name */
+interface Missing {
+  key: string;
+  name: string;
+}
+/** Everything a plan deletes. */
+const deletedBy = (plan: Plan): Missing[] => [
+  ...plan.ops.flatMap((o) => (o.kind === 'Delete' ? [{ key: identityOf(o.type, { name: o.name }), name: o.name }] : [])),
+  ...plan.varOps.flatMap((o) => (o.kind === 'Delete' ? [{ key: keyOfValue(o.v), name: o.v.name }] : [])),
+  ...plan.groupOps.flatMap((o) => (o.kind === 'Delete' ? [{ key: identityOf('UserGroup', { name: o.name }), name: o.name }] : [])),
+  ...plan.group_changes.flatMap((d) =>
+    d.kind === 'Delete' && d.target.type === 'Role' ? [{ key: identityOf('Role', { name: d.name }), name: d.name }] : [],
+  ),
+];
+/**
+ * Why something missing may be declared all the same: a file whose text did not parse names it, or the file that declared
+ * it when it was last read is still there and declares nothing now (empty, a pointer, no text, its `kind` gone).
+ */
+function mayStand(m: Missing, places: Places, unread: Unread[]): SyncProblem | undefined {
+  const place = places[m.key];
+  const at =
+    (place !== undefined && unread.find((u) => normalize(u.file) === normalize(place))) ||
+    unread.find((u) => u.text !== undefined && namesIt(u.text, m.name));
+  return at ? at.problems[0] : undefined;
+}
+/** a path with nothing there yet, as its error says it: Commit writes the first file */
+const NOT_THERE = /ENOENT|EISDIR|ENOTDIR|not a directory|No such file|, so nothing is deleted$/;
+/** what holds a delete and is in no file the blueprint reads, by identityOf */
+type Beside = Record<string, SyncProblem>;
+/** a file with a wrong name is looked into up to this size, and this many of them */
+const BESIDE_BYTES = 64 * 1024;
+const BESIDE_FILES = 50;
+/** Whether a file lies under the blueprint's resource paths as they are now. */
+function inPaths(sync: Resource<'Blueprint'>): (file: string) => boolean {
+  const paths = sync.config.paths.length ? sync.config.paths : [sourceKind(sync.config) === 'host' ? hostBase(sync) : '.'];
+  const roots = paths.map((p) => normalize(p).replace(/\/$/, ''));
+  return (file) => roots.some((r) => r === '.' || normalize(file) === r || normalize(file).startsWith(`${r}/`));
+}
+/**
+ * For what is missing and whose own file is gone: that file under a name Vigil does not read, beside where it was, or
+ * behind a link to a folder in a repository (links there are not walked). Only then is anything read that is not a
+ * blueprint's file by its name.
+ */
+async function lookBeside(sync: Resource<'Blueprint'>, f: Fetched, missing: Missing[], places: Places): Promise<Beside> {
+  const kind = sourceKind(sync.config);
+  const out: Beside = {};
+  if (kind === 'ui') return out;
+  const read = new Set(f.files.map((x) => normalize(x.path)));
+  const under = inPaths(sync);
+  const gone = missing.flatMap((m) => {
+    const place = places[m.key];
+    return place !== undefined && !read.has(normalize(place)) && under(place) ? [{ ...m, place }] : [];
+  });
+  if (!gone.length) return out;
+  const git = kind === 'git' ? { peer: agent(localServerId()), dir: agentDir(sync) } : undefined;
+  if (git) {
+    const r = await git.peer.call('files.read', { dir: git.dir, paths: [...new Set(gone.map((m) => m.place))] });
+    const text = new Map(r.files.map((x) => [x.path, x.contents]));
+    const refused = new Set(r.errors.filter((x) => !NOT_THERE.test(x.contents)).map((x) => x.path));
+    for (const m of gone)
+      if (refused.has(m.place) || namesIt(text.get(m.place) ?? '', m.name))
+        out[m.key] = { level: 'error', file: dirname(m.place), code: 'err.sync.linkedFolder', params: {} };
+  }
+  const folders = new Map<string, Promise<{ name: string; size: number }[]>>();
+  const list = async (dir: string) => {
+    if (git) {
+      const r = await git.peer.call('files.list', { dir: dir === '.' ? git.dir : `${git.dir}/${dir}` }).catch(() => ({ entries: [] }));
+      return r.entries.filter((e) => !e.dir && maybeMisnamed(e.name));
+    }
+    const at = resolvePath(hostBase(sync), dir);
+    const names = (await readdir(at).catch(() => [])).filter(maybeMisnamed).slice(0, 1000);
+    const sized = await Promise.all(names.map(async (name) => ({ name, st: await stat(join(at, name)).catch(() => undefined) })));
+    return sized.flatMap(({ name, st }) => (st?.isFile() ? [{ name, size: st.size }] : []));
+  };
+  // (one that cannot be read never was a file of the blueprint)
+  const contents = async (path: string) =>
+    git
+      ? (await git.peer.call('files.read', { dir: git.dir, paths: [path] })).files[0]?.contents
+      : readFile(resolvePath(hostBase(sync), path), 'utf8').catch(() => undefined);
+  const texts = new Map<string, string | undefined>();
+  for (const m of gone) {
+    if (out[m.key]) continue;
+    const dir = dirname(m.place);
+    const stem = basename(m.place).replace(/\.[^.]+$/, '');
+    if (!folders.has(dir)) folders.set(dir, list(dir));
+    for (const e of await folders.get(dir)!) {
+      if (!e.name.startsWith(`${stem}.`) || e.size > BESIDE_BYTES) continue;
+      const path = join(dir, e.name);
+      if (!texts.has(path)) {
+        if (texts.size >= BESIDE_FILES) break;
+        texts.set(path, await contents(path));
+      }
+      if (!declaresIt(texts.get(path) ?? '', m.name)) continue;
+      out[m.key] = { level: 'error', file: path, code: 'err.sync.misnamed', params: { names: m.name } };
+      break;
+    }
+  }
+  return out;
 }
 
 /** Errors in the files stop the plan (nothing is applied in part); warnings are said beside it. */
@@ -1489,10 +1706,24 @@ function planFiles(
   sync: Resource<'Blueprint'>,
   files: FileContents[],
   walked: Set<string>,
-): { plan?: Plan; problems: SyncProblem[]; error?: string; usernames?: string[]; declares?: string[] } {
+  beside: Beside = {},
+): {
+  plan?: Plan;
+  problems: SyncProblem[];
+  error?: string;
+  usernames?: string[];
+  declares?: Record<string, string>;
+  differs?: Set<string>;
+  partly?: boolean;
+  /** what it deletes */
+  missing?: Missing[];
+} {
   const declared = readDeclared(files, { walked });
   const errors = declared.problems.filter((p) => p.level === 'error');
   if (errors.length) return { problems: declared.problems, error: errors.map((p) => problemText(p)).join('\n') };
+  // a file of the folder with a mistake in it is said; what the others declare still applies
+  const said = new Map(declared.unread.filter((u) => u.ours).map((u) => [u.file, { ...u.problems[0]!, level: 'warning' as const }]));
+  const mistakes = declared.unread.some((u) => u.ours);
   // everyone the files give something to, in a group or as a role's holder (nobody, while groups and roles are not
   // this blueprint's to apply)
   const usernames = sync.config.manage_user_groups
@@ -1504,13 +1735,41 @@ function planFiles(
         }),
       ]
     : [];
-  const plan = planOf(sync, declared);
-  const declares = [
-    ...[...declared.resources.values()].flat().map((d) => identityOf(d.type, { name: d.name })),
-    ...declared.variables.map((v) => identityOf('Secret', secretDoc({ ...v, value: undefined }))),
-    ...declared.groups.map((g) => identityOf('UserGroup', { name: g.name })),
-    ...declared.roles.map((r) => identityOf('Role', { name: r.name })),
-  ];
+  let plan = planOf(sync, declared);
+  // what may be declared where Vigil cannot read it is not taken for left out: that delete is held, and only that one
+  const places = placesOf(sync);
+  const missing = deletedBy(plan);
+  const held = new Map<string, SyncProblem>();
+  for (const m of missing) {
+    const why = mayStand(m, places, declared.unread) ?? beside[m.key];
+    if (why) held.set(m.key, why);
+  }
+  if (held.size) {
+    plan = planOf(sync, declared, held);
+    const by = new Map<string, { why: SyncProblem; names: string[] }>();
+    for (const m of missing) {
+      const why = held.get(m.key);
+      if (why) (by.get(why.file) ?? by.set(why.file, { why, names: [] }).get(why.file)!).names.push(m.name);
+    }
+    for (const [file, { why, names }] of by) {
+      if (!said.has(file)) plan.problems.push({ ...why, level: 'warning' });
+      const shown = [...new Set(names)].sort();
+      plan.problems.push({
+        ...why,
+        level: 'warning',
+        code: 'err.sync.deletesHeld',
+        params: { names: `${shown.slice(0, 8).join(', ')}${shown.length > 8 ? ', …' : ''}` },
+      });
+    }
+  }
+  plan.problems.unshift(...said.values());
+  const partly = mistakes || held.size > 0;
+  const declares: Record<string, string> = Object.fromEntries([
+    ...[...declared.resources.values()].flat().map((d) => [identityOf(d.type, { name: d.name }), d.file]),
+    ...declared.variables.map((v) => [keyOfValue(v), v.file]),
+    ...declared.groups.map((g) => [identityOf('UserGroup', { name: g.name }), g.file]),
+    ...declared.roles.map((r) => [identityOf('Role', { name: r.name }), r.file]),
+  ]);
   // files that declare a script step with the switch off (or the switch itself) are refused whole, like
   // files that cannot be read: the page says why, and nothing of them is applied
   const REFUSALS = [
@@ -1520,8 +1779,19 @@ function planFiles(
     'err.sync.rolesAreOff',
   ];
   const refused = plan.problems.filter((p) => p.level === 'error' && REFUSALS.includes(p.code ?? ''));
-  if (refused.length) return { problems: plan.problems, error: refused.map((p) => problemText(p)).join('\n'), usernames, declares };
-  return { plan, problems: plan.problems, usernames, declares };
+  if (refused.length) return { problems: plan.problems, error: refused.map((p) => problemText(p)).join('\n'), usernames, declares, partly };
+  const differs = new Set([
+    ...plan.ops.flatMap((o) => (o.kind === 'Delete' ? [] : [identityOf(o.decl.type, { name: o.decl.name })])),
+    ...plan.varOps.map((o) => keyOfValue(o.v)),
+    ...plan.group_changes.map((d) => identityOf(d.target.type, { name: d.name })),
+    // what this blueprint does not manage, or not with these tags, was not compared
+    ...[...declared.resources.values()]
+      .flat()
+      .flatMap((d) =>
+        sync.config.manage_resources && tagMatch(d.tags, tagNames(sync.config.only_tags)) ? [] : [identityOf(d.type, { name: d.name })],
+      ),
+  ]);
+  return { plan, problems: plan.problems, usernames, declares, differs, partly, missing: missing.filter((m) => !held.has(m.key)) };
 }
 
 /** The blueprint with its deletes off: for files that were read in part, where what is missing may still be declared. */
@@ -1532,11 +1802,16 @@ async function compute(sync: Resource<'Blueprint'>, fetch: boolean, signal?: Abo
   let fetched: Fetched | undefined;
   try {
     fetched = await fetchSource(sync, fetch, signal, ref);
-    const r = planFiles(keepsAll(sync, fetched), fetched.files, fetched.walked);
+    const planned = keepsAll(sync, fetched);
+    let r = planFiles(planned, fetched.files, fetched.walked, fetched.beside);
+    if (!fetched.beside) {
+      fetched.beside = r.missing?.length ? await lookBeside(sync, fetched, r.missing, placesOf(sync)) : {};
+      if (Object.keys(fetched.beside).length) r = planFiles(planned, fetched.files, fetched.walked, fetched.beside);
+    }
     // the blueprint's own files, read and understood, say who they name now; ones that were not leave what was known
     // (a name stays reserved while its blueprint cannot be read). Files someone only sends to be planned never get here
-    if (r.usernames && !fetched.errors.length) rememberBlueprintUsernames(sync.id, r.usernames);
-    return { plan: r.plan, problems: r.problems, error: r.error, declares: r.declares, fetched };
+    if (r.usernames && !fetched.errors.length) rememberBlueprintUsernames(sync.id, r.usernames, r.partly);
+    return { plan: r.plan, problems: r.problems, error: r.error, declares: r.declares, differs: r.differs, partly: r.partly, fetched };
   } catch (e) {
     return { error: (e as Error).message, fetched };
   }
@@ -1545,6 +1820,15 @@ async function compute(sync: Resource<'Blueprint'>, fetch: boolean, signal?: Abo
 const planCount = (i: Partial<BlueprintInfo>) =>
   (i.resource_changes?.length ?? 0) + (i.secret_changes?.length ?? 0) + (i.group_changes?.length ?? 0) + (i.pending_deploy?.to_deploy ?? 0);
 
+/** what is kept of a fetch: the files are read from it until the next one */
+const asFetched = (f: Fetched): Partial<SyncInfo> => ({
+  repo_files: f.files,
+  repo_errors: f.errors,
+  pending_commit: f.hash,
+  pending_commit_message: f.message,
+  walked: [...f.walked],
+  beside: f.beside ?? {},
+});
 /** Store what was found, only when it changed (an info write tells every browser). */
 function store(sync: Resource<'Blueprint'>, r: Computed) {
   const prev = sync.info as SyncInfo;
@@ -1565,14 +1849,14 @@ function store(sync: Resource<'Blueprint'>, r: Computed) {
     unmanaged: r.plan?.unmanaged ?? {},
   };
   // files that could not be read, or in part, say nothing of what they no longer declare
-  if (r.declares && !r.fetched?.errors.length) noteHeld(sync, r.declares);
-  if (sourceKind(sync.config) === 'git' && r.fetched) {
-    next.repo_files = r.fetched.files;
-    next.repo_errors = r.fetched.errors;
-    next.pending_commit = r.fetched.hash;
-    next.pending_commit_message = r.fetched.message;
-    next.walked = [...r.fetched.walked];
-  } else if (sourceKind(sync.config) !== 'git') {
+  if (r.declares) {
+    const there = inVigil(sync);
+    noteHeld(sync, Object.keys(r.declares), there, !!r.partly || !!r.fetched?.errors.length);
+    notePlaces(sync, r.declares, there);
+    if (r.differs && r.fetched) noteAgreed(sync, r.fetched.files, r.declares, r.differs, there);
+  }
+  if (sourceKind(sync.config) === 'git' && r.fetched) Object.assign(next, asFetched(r.fetched));
+  else if (sourceKind(sync.config) !== 'git') {
     next.repo_files = r.fetched?.files.filter((f) => f.path !== UI_FILE || sourceKind(sync.config) !== 'ui');
   }
   const keys = Object.keys(next) as (keyof typeof next)[];
@@ -1741,6 +2025,7 @@ async function applyPlan(sync: Resource<'Blueprint'>, plan: Plan, ctx: ExecuteCo
       try {
         if (o.kind === 'Delete') {
           refuseWhilePolicyNames({ id: String(o.id), name: o.name });
+          refuseWhileOnlyApprovers({ id: String(o.id), name: o.name });
           core.db.tx(() => {
             core.db.run('DELETE FROM user_groups WHERE id = ?', o.id);
             core.db.run("DELETE FROM permissions WHERE user_type = 'UserGroup' AND user_id = ?", o.id);
@@ -1755,7 +2040,7 @@ async function applyPlan(sync: Resource<'Blueprint'>, plan: Plan, ctx: ExecuteCo
               core.db.get<{ id: string }>('SELECT id FROM users WHERE username = ? OR id = ? ORDER BY (id = ?) DESC LIMIT 1', u, u, u)?.id,
           )
           .filter((x): x is string => !!x);
-        const missing = g.users.filter((u) => !core.db.get('SELECT 1 FROM users WHERE username = ? OR id = ?', u, u));
+        const missing = g.users.filter((u) => !hasAccount(u));
         const data = JSON.stringify({ everyone: g.everyone, users, all: g.all, updated_at: now() });
         const id = o.kind === 'Update' && o.id ? o.id : newId();
         core.db.tx(() => {
@@ -1911,19 +2196,44 @@ function commitPlan(o: {
   target: string;
   /** may a declared document that is not among `docs` be removed (a kind this sync manages, its tags matching) */
   removable: (kind: DocKind, doc: Obj) => boolean;
-}): { write: FileContents[]; remove: string[] } {
+  /** how a declared document stands to what Vigil and the files last agreed on; undefined: that is not known */
+  moved: (key: string, value: Obj) => boolean | undefined;
+  /** what is not in the files as they were read, and may be declared where Vigil cannot read it: why, by its key */
+  hidden: Map<string, SyncProblem>;
+  /** was a document taken out of the files, and that not applied yet */
+  takenOut: (key: string) => boolean;
+  /** what the plan of these files would change, by its key (undefined: they give no plan) */
+  differs?: Set<string>;
+  /** files that were not read in full, by path: nothing new is put into one */
+  unread: Map<string, SyncProblem>;
+}): { write: FileContents[]; remove: string[]; left: string[]; unsure: string[]; noRoom: string[]; mayStand: string[] } {
   const text = new Map(o.files.map((f) => [f.path, f.contents]));
-  const placed = new Map<string, { file: string; index: number; config?: Obj }>();
+  const placed = new Map<string, { file: string; index: number; value: Obj; config?: Obj }>();
   for (const f of o.files) {
     for (const d of documentsOf(f.contents)) {
       if (!d.kind || !d.name || !d.key) continue;
-      if (!placed.has(d.key)) placed.set(d.key, { file: f.path, index: d.index, config: d.config });
+      if (!placed.has(d.key)) placed.set(d.key, { file: f.path, index: d.index, value: d.value ?? {}, config: d.config });
     }
   }
   const touched = new Set<string>();
   const wanted = new Set<string>();
   const appends = new Map<string, string[]>();
-  const edits = new Map<string, { index: number; want: Obj; defaults: Obj }[]>();
+  const edits = new Map<string, DocumentEdit[]>();
+  /** changed in the files and not applied: left as they are; written over without knowing what they said before; not put anywhere */
+  const [left, unsure, noRoom, mayStand]: [string[], string[], string[], string[]] = [[], [], [], []];
+  const readings = new Map<string, (edit: DocumentEdit) => boolean>();
+  const says = (file: string) => readings.get(file) ?? readings.set(file, saysAlready(text.get(file)!)).get(file)!;
+  const isJson = (path: string) => /\.json$/i.test(path);
+  const edited = (file: string, xs: DocumentEdit[]) => {
+    const cur = text.get(file)!;
+    try {
+      // (YAML in a file named .json stays the YAML it is)
+      const json = isJson(file) && /^\ufeff?\s*\{/.test(cur) && parseYamlDocs(cur).docs.length === 1;
+      return json ? editJsonDocument(cur, xs[0]!) : editYamlDocuments(cur, xs);
+    } catch (e) {
+      throw e instanceof EditRefused ? new HttpError(400, { code: 'err.sync.cannotWrite', params: { name: e.resource, file } }) : e;
+    }
+  };
   for (const d of o.docs) {
     wanted.add(d.key);
     const at = placed.get(d.key);
@@ -1933,21 +2243,57 @@ function commitPlan(o: {
       const unsaid =
         d.kind === 'App' && at.config && !('source' in at.config) && config?.source === inferAppSource({ ...config, source: undefined });
       const { source: _said, ...rest } = config ?? {};
-      const want = unsaid ? { ...d.doc, config: rest } : d.doc;
-      (edits.get(at.file) ?? edits.set(at.file, []).get(at.file)!).push({
-        index: at.index,
-        want,
-        defaults: d.defaults ? { config: d.defaults } : {},
-      });
+      // whether and after what a file deploys its app is the file's alone: Vigil holds neither
+      const own: Obj =
+        d.kind === 'App' ? Object.fromEntries(['deploy', 'after'].flatMap((k) => (k in at.value ? [[k, at.value[k]]] : []))) : {};
+      // a name in a group that has no account yet is the file's too: it is reserved for who comes
+      if (d.kind === 'UserGroup' && Array.isArray(at.value.users)) {
+        const [said, held] = [at.value.users.map(String), (d.doc.users as string[] | undefined) ?? []];
+        const users = [...said.filter((u) => held.includes(u) || !hasAccount(u)), ...held.filter((u) => !said.includes(u))];
+        if (users.length) own.users = users;
+      }
+      const want = { ...d.doc, ...own, ...(unsaid ? { config: rest } : {}) };
+      const edit = { index: at.index, want, defaults: d.defaults ? { config: d.defaults } : {} };
+      const moved = o.moved(d.key, at.value);
+      if (moved !== false && !says(at.file)(edit)) {
+        (moved ? left : unsure).push(`${d.kind} ${d.name} (${at.file})`);
+        if (moved) continue;
+      }
+      // JSON is written anew: only when there is something to say (a secret in it is taken out all the same)
+      if (isJson(at.file) && o.differs && !o.differs.has(d.key) && !JSON.stringify(want).includes(MASK)) continue;
+      (edits.get(at.file) ?? edits.set(at.file, []).get(at.file)!).push(edit);
+      continue;
+    }
+    const hidden = o.hidden.get(d.key);
+    if (hidden) {
+      mayStand.push(`${d.kind} ${d.name} (${problemText(hidden)})`);
+      continue;
+    }
+    if (o.takenOut(d.key)) {
+      left.push(`${d.kind} ${d.name}`);
       continue;
     }
     const single = /\.(ya?ml|json)$/i.test(o.target);
-    const path = single ? o.target : [o.target.replace(/\/+$/, ''), fileFor(d.kind, d.name)].filter((x) => x && x !== '.').join('/');
-    (appends.get(path) ?? appends.set(path, []).get(path)!).push(yamlDocument(d.doc));
+    const path = single ? o.target : [o.target.replace(/(?<!\/)\/+$/, ''), fileFor(d.kind, d.name)].filter((x) => x && x !== '.').join('/');
+    // JSON holds one document
+    if (isJson(path)) {
+      noRoom.push(`${d.kind} ${d.name}`);
+      continue;
+    }
+    const full = o.unread.get(normalize(path));
+    if (full) {
+      mayStand.push(`${d.kind} ${d.name} (${problemText(full)})`);
+      continue;
+    }
+    try {
+      (appends.get(path) ?? appends.set(path, []).get(path)!).push(checkedDocument(d.doc));
+    } catch (e) {
+      throw e instanceof EditRefused ? new HttpError(400, { code: 'err.sync.cannotWrite', params: { name: d.name, file: path } }) : e;
+    }
   }
   for (const [file, xs] of edits) {
     const before = text.get(file)!;
-    const after = editYamlDocuments(before, xs);
+    const after = edited(file, xs);
     if (after === before) continue;
     text.set(file, after);
     touched.add(file);
@@ -1961,6 +2307,10 @@ function commitPlan(o: {
     if (cur === undefined) continue;
     const doc = parseYamlDocs(cur).docs[at.index]?.toJS() as Obj | undefined;
     if (!doc || !o.removable(kind as DocKind, doc)) continue;
+    if (o.moved(k, at.value)) {
+      left.push(`${kind} ${String(doc.name ?? '')} (${at.file})`);
+      continue;
+    }
     const next = removeYamlDocument(cur, at.index);
     touched.add(at.file);
     if (next === null) {
@@ -1981,6 +2331,10 @@ function commitPlan(o: {
   return {
     write: [...touched].filter((p) => text.has(p)).map((p) => ({ path: p, contents: text.get(p)! })),
     remove: remove.filter((p) => !text.has(p)),
+    left,
+    unsure,
+    noRoom,
+    mayStand,
   };
 }
 
@@ -1997,6 +2351,7 @@ async function commitSync(sync: Resource<'Blueprint'>, user: User, log: UpdateLo
     manage_user_groups: c.manage_user_groups,
   });
   const fetched = await fetchSource(sync, kind === 'git');
+  const reading = readDeclared(fetched.files, { walked: fetched.walked });
   const match = tagNames(c.only_tags);
   const managed = (k: DocKind) =>
     k === 'Secret' ? c.include_secrets : k === 'UserGroup' || k === 'Role' ? c.manage_user_groups : c.manage_resources;
@@ -2017,32 +2372,102 @@ async function commitSync(sync: Resource<'Blueprint'>, user: User, log: UpdateLo
     if (!tagMatch(tags, match)) return false;
     return k !== 'Blueprint' || !String((doc.config as Obj | undefined)?.file_contents ?? '').trim();
   };
-  const first = c.paths[0] ?? '';
+  const first = c.paths.find((p) => !/\.json$/i.test(p)) ?? c.paths[0] ?? '';
   const target = kind === 'ui' ? UI_FILE : first === '.' ? '' : first;
   const files = fetched.files.filter(
     (f) => f.path === UI_FILE || !fetched.walked.has(f.path) || documentsOf(f.contents).some((d) => d.kind),
   );
-  const out = commitPlan({ files, docs, target, removable });
+  const agreed = agreedOf(sync.id);
+  const moved = (key: string, value: Obj) => (agreed[key] ? agreed[key] !== digest(value) : undefined);
+  // what the files do not say, as far as they could be read: written new, but for what may be declared where they could
+  // not be (it would be there twice once that is mended), and what somebody took out and nobody applied
+  const places = placesOf(sync);
+  const said = new Set(files.flatMap((f) => documentsOf(f.contents).flatMap((d) => (d.key ? [d.key] : []))));
+  const missing = docs.filter((d) => !said.has(d.key));
+  const unreadable = fetched.errors.filter((e) => !NOT_THERE.test(e.contents));
+  const beside = await lookBeside(sync, fetched, missing, places);
+  const hidden = new Map<string, SyncProblem>();
+  // (another tool's file may name it, a template say: that is no declaration)
+  const unread = reading.unread.map((u) => (u.ours ? u : { ...u, text: undefined }));
+  for (const m of missing) {
+    const at = places[m.key] ?? '';
+    const e = unreadable.find(
+      (x) => at && (normalize(at) === normalize(x.path) || x.path === '.' || normalize(at).startsWith(`${normalize(x.path)}/`)),
+    );
+    const why =
+      mayStand(m, places, unread) ??
+      beside[m.key] ??
+      (e ? { level: 'error' as const, file: e.path, code: 'err.sync.notRead', params: { why: e.contents } } : undefined);
+    if (why) hidden.set(m.key, why);
+  }
+  const under = inPaths(sync);
+  const takenOut = (key: string) => c.delete && !fetched.errors.length && !!agreed[key] && !!places[key] && under(places[key]);
+  const out = commitPlan({
+    files,
+    docs,
+    target,
+    removable,
+    moved,
+    hidden,
+    takenOut,
+    differs: files.some((f) => /\.json$/i.test(f.path)) ? planFiles(sync, fetched.files, fetched.walked).differs : undefined,
+    unread: new Map(
+      reading.unread.flatMap((u) => (u.problems[0]?.code === 'err.sync.emptyFile' ? [] : [[normalize(u.file), u.problems[0]!]])),
+    ),
+  });
+  // what is written reads: a mistake that was not there before is not put into the files
+  const placeless = (p: SyncProblem) => canon([p.file, p.code, { ...p.params, other: undefined }]);
+  const known = new Set(reading.problems.map((p) => placeless(p)));
+  const written = new Map(files.filter((f) => !out.remove.includes(f.path)).map((f) => [f.path, f]));
+  for (const f of out.write) written.set(f.path, f);
+  const broken = readDeclared([...written.values()]).problems.find(
+    (p) =>
+      p.level === 'error' &&
+      out.write.some((f) => f.path === p.file) &&
+      !p.code.startsWith('err.sync.noSuchResource') &&
+      !known.has(placeless(p)),
+  );
+  if (broken) throw new HttpError(400, { code: 'err.sync.commitWouldBreak', params: { problem: problemText(broken) } });
   const shown = out.write.map((f) => `# ${f.path}\n${syncTextFor(f.contents, NO_GRANTS)}`).join('\n');
   log.push({
     stage: 'Resources',
     command: '',
-    stdout: [shown, ...out.remove.map((p) => `# ${p}: removed`)].filter(Boolean).join('\n') || 'The files already say this.',
+    stdout:
+      [shown, ...out.remove.map((p) => `# ${p}: removed`)].filter(Boolean).join('\n') ||
+      (out.left.length || out.noRoom.length || out.mayStand.length ? 'Nothing else to write.' : 'The files already say this.'),
     stderr: '',
     success: true,
     start_ts: now(),
     end_ts: now(),
   });
+  const some = (names: string[]) => `${names.slice(0, 20).join(', ')}${names.length > 20 ? ` and ${names.length - 20} more` : ''}`;
+  const say = (stage: string, stdout: string) =>
+    log.push({ stage, command: '', stdout, stderr: '', success: true, start_ts: now(), end_ts: now() });
   if (news.length)
-    log.push({
-      stage: 'Not applied yet',
-      command: '',
-      stdout: `The files declare what Vigil never had, so it stays in them: ${news.slice(0, 20).join(', ')}${news.length > 20 ? ` and ${news.length - 20} more` : ''}. Apply the blueprint to make it, or take it out of the files.`,
-      stderr: '',
-      success: true,
-      start_ts: now(),
-      end_ts: now(),
-    });
+    say(
+      'Not applied yet',
+      `The files declare what Vigil never had, so it stays in them: ${some(news)}. Apply the blueprint to make it, or take it out of the files.`,
+    );
+  if (out.left.length)
+    say(
+      'Changed in the files',
+      `Changed in the files and not applied yet, so left as the files say: ${some(out.left)}. What Vigil holds for it was not written. Apply the blueprint to take the files' version, or change the file to say what you want to keep.`,
+    );
+  if (out.unsure.length)
+    say(
+      'Written over',
+      `The files and Vigil differed here since before Vigil kept track, so what the files said was replaced: ${some(out.unsure)}. If somebody changed the files, their version is in the file's history.`,
+    );
+  if (out.mayStand.length)
+    say(
+      'May be declared already',
+      `Not written, because a file that cannot be read may declare it already: ${some(out.mayStand)}. Mend that file, or take it away, and commit again.`,
+    );
+  if (out.noRoom.length)
+    say(
+      'Not written',
+      `A .json file holds one document, so there is no file for ${some(out.noRoom)}. Add a folder or a .yaml file to the blueprint's resource paths.`,
+    );
   if (!out.write.length && !out.remove.length) {
     await refresh(sync.id, kind === 'git');
     return;
@@ -2281,8 +2706,13 @@ export function registerSync() {
     const f = await fetchSource(s, false).catch(
       (e) => ({ files: [], errors: [{ path: '', contents: (e as Error).message }], walked: new Set<string>(), logs: [] }) as Fetched,
     );
-    // a walked file that declares nothing (a compose file beside the sync's) is not one of the sync's
-    const files = f.files.filter((x) => !f.walked.has(x.path) || documentsOf(x.contents).some((d) => d.kind));
+    // a walked file that declares nothing (a compose file beside the sync's) is not one of the sync's; one with a
+    // mistake in it is, and one that declared something when it was last read
+    const broken = new Set(readDeclared(f.files, { walked: f.walked }).unread.flatMap((u) => (u.ours ? [u.file] : [])));
+    const places = new Set(Object.values(placesOf(s)));
+    const files = f.files.filter(
+      (x) => !f.walked.has(x.path) || broken.has(x.path) || places.has(x.path) || documentsOf(x.contents).some((d) => d.kind),
+    );
     return {
       source: sourceKind(s.config),
       files: files.map((x) => ({ ...x, contents: syncTextFor(x.contents, ctx.user) })),
@@ -2397,7 +2827,9 @@ export function registerSync() {
       ctx.update.push({
         stage: 'Nothing to do',
         command: '',
-        stdout: 'Everything already matches the files.',
+        stdout: plan.problems.some((x) => x.code === 'err.sync.deletesHeld')
+          ? 'What could be read of the files already matches.'
+          : 'Everything already matches the files.',
         stderr: '',
         success: true,
         start_ts: now(),
@@ -2409,7 +2841,9 @@ export function registerSync() {
       last_synced_at: now(),
       last_applied_commit: r.fetched?.hash,
       last_applied_message: r.fetched?.message,
-    });
+      // the plan made next is made of what was just applied (another ref's files are not the branch's)
+      ...(!ref && r.fetched && sourceKind(s.config) === 'git' ? asFetched(r.fetched) : {}),
+    } as Partial<SyncInfo>);
     if (r.fetched?.hash) ctx.update.update.commit_hash = r.fetched.hash;
     await refresh(after.id, false);
     if (failures) throw new Error(`${failures} change${failures === 1 ? '' : 's'} did not apply`);
@@ -2434,7 +2868,8 @@ export function registerSync() {
 export function startBlueprintRefresh() {
   // ---------------------------------------------------------------- keeping plans current
   bus.on((e) => {
-    if (e.type === 'resource' && e.deleted && e.target.type === 'Blueprint') core.db.run('DELETE FROM kv WHERE key = ?', HELD(e.target.id));
+    if (e.type === 'resource' && e.deleted && e.target.type === 'Blueprint')
+      for (const key of [HELD(e.target.id), AGREED(e.target.id), PLACES(e.target.id)]) core.db.run('DELETE FROM kv WHERE key = ?', key);
     if (e.type !== 'resource' || e.info) return; // info writes (states, plans) never change a plan
     // refresh records its own plan_error
     if (e.target.type === 'Blueprint' && !e.deleted) void refresh(e.target.id, !!e.created).catch(() => {});

@@ -26,6 +26,7 @@ import {
 } from '@modelcontextprotocol/sdk/types.js';
 import { RESOURCE_PLURALS, type ResourceType, type User } from '@vigil/shared';
 import { core } from '../core.ts';
+import { mcpIdleS } from '../config.ts';
 import { bus } from '../bus.ts';
 import { userForKey, userFromApiKey } from '../users.ts';
 import { can } from '../permissions.ts';
@@ -39,7 +40,6 @@ export const MCP_KV = 'mcp.enabled';
 /** on unless VIGIL_MCP=false or an admin turned it off in Settings › AI */
 export const mcpEnabled = () => core.config.mcp_enabled && core.db.kvGet<boolean>(MCP_KV) !== false;
 
-const IDLE_MS = Number(process.env.VIGIL_MCP_IDLE_S || 1800) * 1000;
 /** how many sessions stay open: a key's, a person's (whatever keys they use), and Core's in all */
 const LIMITS = { perKey: 20, perPerson: 40, max: 500 };
 
@@ -108,9 +108,10 @@ async function closeSession(s: Session) {
 }
 
 export function startMcpCleanup() {
+  const idle = mcpIdleS() * 1000;
   setInterval(() => {
     const now = Date.now();
-    for (const s of [...sessions.values()]) if (now - s.last > IDLE_MS) void closeSession(s);
+    for (const s of [...sessions.values()]) if (now - s.last > idle) void closeSession(s);
   }, 60_000).unref();
 }
 
@@ -121,7 +122,7 @@ function mcpOriginAllowed(origin: string | undefined): boolean {
     const o = new URL(origin).origin;
     const allowed = (process.env.VIGIL_ALLOWED_ORIGINS ?? '')
       .split(',')
-      .map((x) => x.trim().replace(/\/+$/, ''))
+      .map((x) => x.trim().replace(/(?<!\/)\/+$/, ''))
       .filter(Boolean);
     return o === new URL(core.config.public_url).origin || allowed.includes(o);
   } catch {

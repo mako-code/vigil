@@ -38,7 +38,7 @@ The body is the call's params as a JSON object; `{}` for a call that takes none 
 { "app": "web" }
 ```
 
-The param that names a thing is its word, in every call on it: `GetApp`, `UpdateApp`, `RenameApp` and `DeleteApp` all take `app` (a sync's word is `sync`); a user is `user`, a group `user_group`, a tag `tag`, an image, network or volume `image`, `network` or `volume`. An Update, an alert or an API key is named by its `id` or `key`.
+The param that names a thing is its word, in every call on it: `GetApp`, `UpdateApp`, `RenameApp` and `DeleteApp` all take `app` (a blueprint's word is `blueprint`, a notification channel's `channel`); a user is `user`, a group `user_group`, a tag `tag`, an image, network or volume `image`, `network` or `volume`. An Update, an alert or an API key is named by its `id` or `key`.
 
 ```json
 { "app": "web", "config": { "verify_s": 30 } }
@@ -118,6 +118,8 @@ For live alerts, connect first and read [ListAlerts](./observability#ListAlerts)
 For a live log viewer, connect first and then read `GetRun`. Use `log_index` to locate the stage in `logs`, even when two stages have the same name. The `out` and `err` streams have independent offsets into `stdout` and `stderr`. Each offset counts UTF-16 code units, the same units as JavaScript’s `string.length`.
 
 If a message overlaps text you already have, append only the new part. If there’s a gap or the connection closes, read `GetRun` again. Older Cores can omit both position fields. A complete `run` event contains the final logs and supersedes any older read still in flight.
+
+Every `run` event repeats the logs so far. To follow runs that print a lot, send `{ "t": "runs", "output": false }` once the socket is open. A `run` event then has `steps` instead of `run.logs`: each step without its text, with `out` and `err` saying how much it has printed. The text itself comes in the `update_log` events, and `GetRun` has it whole.
 
 To follow a container’s logs on the same socket, send `{ "t": "stream", "id": "a", "kind": "container_logs", "params": { … } }`. Core replies with `{ "t": "data", "id": "a", "d": … }` until `{ "t": "end", "id": "a" }`. Both `vigil app logs -f` and `vigil ssh` use this protocol.
 

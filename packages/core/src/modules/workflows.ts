@@ -12,7 +12,7 @@
  */
 import { setTimeout as sleep } from 'node:timers/promises';
 import { spawn } from 'node:child_process';
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { join } from 'node:path';
 import { Cron } from 'croner';
@@ -41,13 +41,14 @@ import {
   scriptEscape,
   slugify,
   toCron,
+  waitMs,
 } from '@vigil/shared';
 import { busyFor, cancelRunning, execute, read, registry, startExecution, type ApiContext, type ExecuteContext } from '../api.ts';
 import { checkParams } from '../params.ts';
 import { agent } from '../agents.ts';
 import { bus } from '../bus.ts';
 import { core } from '../core.ts';
-import { json, newId } from '../db.ts';
+import { json, newId, writeOnStart } from '../db.ts';
 import {
   allResources,
   attachStillHolds,
@@ -67,6 +68,7 @@ import { workflowsUser } from '../workflows-user.ts';
 import { triggerOf, workflowRunParams, type WorkflowTrigger } from '../workflow-trigger.ts';
 import { listFor } from './resources-api.ts';
 import { log } from '../log.ts';
+import { getUpdate, interruptedLog } from '../updates.ts';
 
 type Wf = Resource<'Workflow'>;
 const META = EXECUTIONS as Record<string, ExecutionMeta>;
@@ -123,7 +125,21 @@ function signalGroup(pid: number | undefined, signal: NodeJS.Signals) {
     // it is over already
   }
 }
-process.on('exit', () => scriptGroups.forEach((pid) => signalGroup(pid, 'SIGKILL')));
+/** the files of those steps, their secrets filled in as plain text: never left behind */
+const scriptFiles = new Set<string>();
+function removeScript(file: string) {
+  try {
+    rmSync(file, { force: true });
+    scriptFiles.delete(file);
+  } catch (e) {
+    log.error(`The script file ${file} could not be removed`, e);
+  }
+}
+process.on('exit', () => {
+  scriptGroups.forEach((pid) => signalGroup(pid, 'SIGKILL'));
+  scriptFiles.forEach(removeScript);
+});
+const scriptDir = () => join(core.config.data_dir, 'workflows');
 
 const now = () => Date.now();
 /** the longest a timer waits (2^31 - 1 ms, about 24.8 days): asked for more, it fires at once */
@@ -141,8 +157,19 @@ const fmtMs = (ms: number) =>
       : `${Math.floor(ms / 60_000)} min ${Math.round((ms % 60_000) / 1000)} s`;
 const coded = (code: string, params?: Record<string, unknown>) => ({ code, ...(params ? { params } : {}) });
 
+/** What a Wait step waits (nothing said: not at all); a value that is no time is refused, never taken for none. */
+function waitOf(v: unknown): number {
+  const ms = waitMs(v ?? 0);
+  if (ms === undefined)
+    throw new HttpError(400, {
+      code: 'err.workflow.badWait',
+      params: { value: v && typeof v === 'string' ? v : (JSON.stringify(v) ?? '') },
+    });
+  return ms;
+}
+
 /** A step in words when it has no name: "DeployApp web", "PruneImages on web-*", "Script", "Checkout owner/repo". */
-function stepWords(s: WorkflowStep): string {
+function stepWords(s: WorkflowStep, inputs: Record<string, unknown>): string {
   if (s.name.trim()) return s.name.trim();
   switch (s.kind) {
     case 'script':
@@ -152,7 +179,11 @@ function stepWords(s: WorkflowStep): string {
     case 'parallel':
       return `${s.steps.length} at once`;
     case 'call': {
-      if (s.call === 'Sleep') return `Sleep ${fmtMs(Number(s.params.duration_ms ?? 0))}`;
+      if (s.call === 'Sleep') {
+        const v = fillInputs(s.params.duration_ms, inputs) ?? 0;
+        const ms = waitMs(v);
+        return `Sleep ${ms === undefined ? String(v) : fmtMs(ms)}`.trim();
+      }
       if (s.targets) return `${s.call} on ${s.targets}`;
       const meta = META[s.call];
       const ref = meta?.key ? String(s.params[meta.key] ?? '') : '';
@@ -296,15 +327,15 @@ function publish(run: FlowRun) {
     ...od,
     workflow: { steps: run.steps, inputs: Object.keys(run.inputs), trigger: run.trigger.kind },
   });
-  bus.emit({ type: 'run', run: run.ctx.update.update });
+  run.ctx.update.changed();
 }
 
-const viewOf = (s: WorkflowStep, key: string): StepView => ({
+const viewOf = (s: WorkflowStep, key: string, inputs: Record<string, unknown>): StepView => ({
   key,
   kind: s.kind,
-  label: stepWords(s),
+  label: stepWords(s, inputs),
   status: s.enabled ? 'pending' : 'skipped',
-  ...(s.kind === 'parallel' ? { children: s.steps.map((c, j) => viewOf(c, `${key}.${j + 1}`)) } : {}),
+  ...(s.kind === 'parallel' ? { children: s.steps.map((c, j) => viewOf(c, `${key}.${j + 1}`, inputs)) } : {}),
 });
 
 /** The last of a failed run's lines, in Core's words when it has them. */
@@ -356,9 +387,10 @@ async function runCall(s: Extract<LeafStep, { kind: 'call' }>, view: StepView, r
   const params = fillInputs(s.params, run.inputs);
   const targets = fillInputs(s.targets, run.inputs);
   if (s.call === 'Sleep') {
-    await pause(Math.max(0, Number(params.duration_ms ?? 0)), run.ctx.signal);
+    const ms = waitOf(params.duration_ms);
+    await pause(ms, run.ctx.signal);
     if (run.ctx.signal.aborted) throw new HttpError(500, { code: 'err.workflow.cancelled' });
-    note(run, view.key, view.label, `Waited ${fmtMs(Number(params.duration_ms ?? 0))}`);
+    note(run, view.key, view.label, `Waited ${fmtMs(ms)}`);
     return true;
   }
   if (targets) {
@@ -506,13 +538,14 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
     ...new Set([...interp.redactList([key, secret]), ...[...interp.secrets].filter((x) => x.length >= 3).map(scriptEscape)]),
   ].sort((a, b) => b.length - a.length);
   const redact = (t: string) => hidden.reduce((acc, x) => acc.split(x).join(x === key || x === secret ? '<run key>' : '********'), t);
-  const dir = join(core.config.data_dir, 'workflows');
+  const dir = scriptDir();
   const file = join(dir, `${ctx.update.id}-${view.key.replace(/[^A-Za-z0-9.-]/g, '_')}.mts`);
   const sink = sinkFor(run, view.key, view.label, 'script', quiet);
   let size = 0;
   let cut = false;
   try {
     mkdirSync(dir, { recursive: true, mode: 0o700 });
+    scriptFiles.add(file);
     writeFileSync(file, source, { mode: 0o600 });
     const env: Record<string, string> = { NODE_NO_WARNINGS: '1' };
     for (const [k, v] of Object.entries(process.env)) if (v !== undefined && ENV_KEEP.test(k)) env[k] = v;
@@ -626,12 +659,8 @@ async function runScript(s: Extract<LeafStep, { kind: 'script' }>, view: StepVie
     view.error_said = said;
     return false;
   } finally {
+    removeScript(file);
     core.db.run('DELETE FROM api_keys WHERE key = ?', key);
-    try {
-      rmSync(file, { force: true });
-    } catch {
-      // the run is over either way; a temporary file left is removed with its folder
-    }
   }
 }
 
@@ -766,7 +795,7 @@ async function runWorkflow(
   const inputs = runInputs(wf, p.inputs);
   const trigger: WorkflowTrigger =
     triggerOf(p) ?? (ctx.parent && chains.has(ctx.parent) ? { kind: 'workflow', run: ctx.parent } : { kind: 'manual' });
-  const run: FlowRun = { wf, ctx, inputs, trigger, steps: wf.config.steps.map((s, i) => viewOf(s, String(i + 1))) };
+  const run: FlowRun = { wf, ctx, inputs, trigger, steps: wf.config.steps.map((s, i) => viewOf(s, String(i + 1), inputs)) };
   publish(run);
   const on = wf.config.steps.filter((s) => s.enabled).length;
   note(
@@ -795,7 +824,7 @@ async function runWorkflow(
         ? new HttpError(500, { code: 'err.workflow.cancelledAt', params: { n: i + 1, step: view.label } })
         : new HttpError(500, {
             code: 'err.workflow.stepFailed',
-            params: { n: i + 1, step: view.label, error: (view.error ?? 'it failed').replace(/[.\s]+$/, '') },
+            params: { n: i + 1, step: view.label, error: (view.error ?? 'it failed').replace(/(?<![.\s])[.\s]+$/, '') },
           });
     }
     const went = run.steps.filter((v) => v.continued).length;
@@ -1045,7 +1074,93 @@ function workflowsAbove(parent: string | undefined): Set<string> {
 
 const isDeploy = (op: string, type: string) => /^Deploy/.test(op) && META[op]?.target === type;
 
+/** Whether one of a workflow's events is switched on for what happened. */
+const listensFor = (w: Wf, t: WorkflowTrigger) =>
+  t.kind === 'event' &&
+  t.on !== 'core_started' &&
+  w.config.events.some(
+    (e) =>
+      e.enabled &&
+      e.on === t.on &&
+      (!e.type || e.type === t.target.type) &&
+      (!e.names || matchesPattern(t.target.name, e.names)) &&
+      (t.on !== 'alert_opened' || !e.alert_types.length || e.alert_types.includes(t.alert.type as AlertType)),
+  );
+
+/** A workflow that waits to react to a run a stop of Core cut off. */
+interface Waiting {
+  workflow: string;
+  trigger: WorkflowTrigger;
+  target?: ResourceTarget;
+  /** the run that was cut off */
+  run: string;
+}
+/** those that wait, oldest first (kv): each is struck out as its turn comes, so another restart loses and repeats none */
+const WAITING = 'waiting_reactions';
+/** how long the next one waits for the one before it */
+const REACTION_MS = 60_000;
+let reacting = false;
+
+/** Many runs cut off at once are one event, not many failures: what they start never starts all at once. */
 function startOnEvent(w: Wf, trigger: WorkflowTrigger, target: ResourceTarget | undefined, parent: string) {
+  const cause = getUpdate(parent);
+  if (!cause || !interruptedLog(cause)) return void startReaction(w, trigger, target, parent);
+  core.db.kvSet(WAITING, [
+    ...(core.db.kvGet<Waiting[]>(WAITING) ?? []),
+    { workflow: w.id, trigger, target, run: parent } satisfies Waiting,
+  ]);
+  void nextReactions();
+}
+
+/** Starts what waits, one after another, each after a look at whether it is still wanted. */
+async function nextReactions() {
+  if (reacting) return;
+  reacting = true;
+  try {
+    for (;;) {
+      const [next, ...rest] = core.db.kvGet<Waiting[]>(WAITING) ?? [];
+      if (!next) return;
+      core.db.kvSet(WAITING, rest);
+      const w = findResource('Workflow', next.workflow);
+      const over = reactionOver(w, next);
+      if (over) {
+        log.info(
+          `${w?.name ?? 'A workflow'} was not started for ${next.target ? nameOf(next.trigger) : 'a run'} that a restart of Core cut off: ${over}`,
+        );
+        continue;
+      }
+      await Promise.race([startReaction(w!, next.trigger, next.target, next.run), sleep(REACTION_MS, undefined, { ref: false })]);
+    }
+  } catch (e) {
+    log.error('The workflows that wait to react to a run that was cut off did not start; trying again', e);
+    setTimeout(() => void nextReactions(), 5000).unref();
+  } finally {
+    reacting = false;
+  }
+}
+const nameOf = (t: WorkflowTrigger) => (t.kind === 'event' && t.on !== 'core_started' ? t.target.name : '');
+
+/** Why a workflow that waited is not started any more, or nothing: minutes may have passed since the run was cut off. */
+function reactionOver(w: Wf | undefined, x: Waiting): string | undefined {
+  if (!w) return 'the workflow was deleted';
+  if (w.template || !listensFor(w, x.trigger)) return 'the workflow is switched off for it';
+  const cause = getUpdate(x.run);
+  if (!cause) return 'that run is gone';
+  if (!x.target || x.target.type === 'System') return;
+  if (!findResource(x.target.type as ResourceType, x.target.id)) return 'it was deleted';
+  // by hand or by anything else: what this workflow would do now, it would do to another release
+  const since = core.db.get<{ operation: string }>(
+    `SELECT operation FROM runs WHERE target_type = ? AND target_id = ? AND (start_ts > ? OR (start_ts = ? AND rowid > (SELECT rowid FROM runs WHERE id = ?)))
+       AND (operation LIKE 'Deploy%' OR operation LIKE 'Rollback%') LIMIT 1`,
+    x.target.type,
+    x.target.id,
+    cause.start_ts,
+    cause.start_ts,
+    x.run,
+  );
+  if (since) return `it was ${since.operation.startsWith('Rollback') ? 'rolled back' : 'deployed'} since`;
+}
+function startReaction(w: Wf, trigger: WorkflowTrigger, target: ResourceTarget | undefined, parent: string) {
   const runner = runnerFor(w);
   if (!runner) return;
   // what its saver may not see does not start it (its run would say it)
@@ -1053,7 +1168,7 @@ function startOnEvent(w: Wf, trigger: WorkflowTrigger, target: ResourceTarget | 
   if (target?.type === 'System' && runner.id !== 'System' && !runner.admin) return;
   try {
     // the run records how it ended
-    startExecution('RunWorkflow', workflowRunParams(w.id, trigger), { user: runner, parent }).done.catch(() => {});
+    return startExecution('RunWorkflow', workflowRunParams(w.id, trigger), { user: runner, parent }).done.catch(() => {});
   } catch (e) {
     log.error(`${w.name} did not start on ${trigger.kind === 'event' ? trigger.on : trigger.kind}`, (e as Error).message);
   }
@@ -1065,18 +1180,16 @@ function onRunDone(u: Run) {
   const target = findResource(u.target.type as ResourceType, u.target.id);
   if (!target) return;
   const above = workflowsAbove(u.id);
+  const trigger: WorkflowTrigger = {
+    kind: 'event',
+    on,
+    target: { type: target.type, id: target.id, name: target.name },
+    run: u.id,
+    operation: u.operation,
+  };
   for (const w of allResources('Workflow')) {
-    if (w.template || above.has(w.id)) continue;
-    const hit = w.config.events.some(
-      (e) => e.enabled && e.on === on && (!e.type || e.type === target.type) && (!e.names || matchesPattern(target.name, e.names)),
-    );
-    if (hit)
-      startOnEvent(
-        w,
-        { kind: 'event', on, target: { type: target.type, id: target.id, name: target.name }, run: u.id, operation: u.operation },
-        { type: target.type, id: target.id },
-        u.id,
-      );
+    if (w.template || above.has(w.id) || !listensFor(w, trigger)) continue;
+    startOnEvent(w, trigger, { type: target.type, id: target.id }, u.id);
   }
 }
 
@@ -1087,35 +1200,25 @@ function onAlert(a: Alert) {
   const name = (a as Alert & { target_name?: string }).target_name ?? '';
   const parent = typeof a.data?.run_id === 'string' ? a.data.run_id : `event:alert`;
   const above = typeof a.data?.run_id === 'string' ? workflowsAbove(a.data.run_id) : new Set<string>();
+  const trigger: WorkflowTrigger = {
+    kind: 'event',
+    on: 'alert_opened',
+    target: { type: a.target.type, id: a.target.id, name },
+    alert: { id: a.id, type: a.type, level: a.level },
+  };
   for (const w of allResources('Workflow')) {
     // a workflow's own alerts (it failed, its schedule ran) never start it
-    if (w.template || above.has(w.id) || (a.target.type === 'Workflow' && a.target.id === w.id)) continue;
-    const hit = w.config.events.some(
-      (e) =>
-        e.enabled &&
-        e.on === 'alert_opened' &&
-        (!e.type || e.type === a.target.type) &&
-        (!e.names || matchesPattern(name, e.names)) &&
-        (!e.alert_types.length || e.alert_types.includes(a.type)),
-    );
-    if (hit)
-      startOnEvent(
-        w,
-        {
-          kind: 'event',
-          on: 'alert_opened',
-          target: { type: a.target.type, id: a.target.id, name },
-          alert: { id: a.id, type: a.type, level: a.level },
-        },
-        a.target,
-        parent,
-      );
+    if (w.template || above.has(w.id) || (a.target.type === 'Workflow' && a.target.id === w.id) || !listensFor(w, trigger)) continue;
+    startOnEvent(w, trigger, a.target, parent);
   }
 }
 
 /** Let local agents connect before scripts use them. The HTTP listener is already accepting requests. */
 export async function onCoreStarted() {
   await pause(1500);
+  // what another restart left waiting (in a restored backup, that is long over)
+  if (core.db.restored) core.db.run('DELETE FROM kv WHERE key = ?', WAITING);
+  else setTimeout(() => void nextReactions(), 3500).unref();
   for (const w of allResources('Workflow')) {
     if (!w.template && w.config.events.some((e) => e.enabled && e.on === 'core_started'))
       startOnEvent(w, { kind: 'event', on: 'core_started' }, undefined, 'event:core_started');
@@ -1142,6 +1245,7 @@ export async function seedWorkflows() {
       schedule: 'Every day at 06:00',
     },
   ] as const;
+  let missed = false;
   for (const { name, description, step, call, schedule } of defaults) {
     if (call === 'RotateAllServerKeys' && core.db.kvGet<boolean>('servers.rotation_seeded')) continue;
     if (findResource('Workflow', name)) continue;
@@ -1150,7 +1254,7 @@ export async function seedWorkflows() {
       tag = newId();
       core.db.run("INSERT INTO tags (id, name, owner, color) VALUES (?, 'system', 'System', 'Slate')", tag);
     }
-    await createResource(
+    const made = await createResource(
       'Workflow',
       {
         name,
@@ -1162,8 +1266,10 @@ export async function seedWorkflows() {
         },
       },
       SYSTEM_USER,
-    ).catch((e) => log.error(`Could not create the ${name} workflow`, e));
+    ).catch((e) => log.error(`Could not create the ${name} workflow; Core tries again at its next start`, e));
+    if (!made) missed = true;
   }
+  if (missed) return;
   core.db.kvSet('servers.rotation_seeded', true);
   core.db.kvSet('automate.seeded', true);
 }
@@ -1177,9 +1283,23 @@ const lastRunState = (id: string): 'Ok' | 'Failed' | 'Cancelled' | 'Unknown' => 
   return !r ? 'Unknown' : r.success ? 'Ok' : r.cancelled ? 'Cancelled' : 'Failed';
 };
 
+function sweepScripts() {
+  let names: string[];
+  try {
+    names = readdirSync(scriptDir());
+  } catch {
+    return; // no script has run here
+  }
+  for (const f of names) if (/^[0-9a-f]{24}-.*\.mts$/.test(f)) removeScript(join(scriptDir(), f));
+}
+
 export function registerWorkflows() {
-  // a Core that stopped mid-run left keys behind: they die with it
-  core.db.run('DELETE FROM api_keys WHERE name LIKE ?', `${KEY_PREFIX}%`);
+  // a Core that stopped mid-run left keys and script files behind: they die with it
+  const started = now();
+  writeOnStart('The keys of workflow runs that were cut off', () =>
+    core.db.run('DELETE FROM api_keys WHERE name LIKE ? AND created_at <= ?', `${KEY_PREFIX}%`, started),
+  );
+  sweepScripts();
 
   // checked before anything is stored (nothing to undo)
   onSave('Workflow', (next, prev, user) => {
@@ -1225,6 +1345,7 @@ export function registerWorkflows() {
         schedules: c.schedules.filter((s) => s.schedule.trim()).length,
         schedule: c.schedules.find((s) => s.schedule.trim())?.schedule,
         schedule_format: c.schedules.find((s) => s.schedule.trim())?.format,
+        schedule_timezone: c.schedules.find((s) => s.schedule.trim())?.timezone,
         events: c.events.filter((e) => e.enabled).length,
         inputs: c.inputs.length,
       };
@@ -1273,8 +1394,8 @@ export function registerWorkflows() {
     },
     { summary: 'Cancel the runs of a workflow (`workflow`), or one of them (`run`, its id)' },
   );
-  execute('Sleep', async (p: { duration_ms?: number }, ctx) => {
-    const ms = Math.max(0, Number(p.duration_ms ?? 0));
+  execute('Sleep', async (p: { duration_ms?: number | string }, ctx) => {
+    const ms = waitOf(p.duration_ms);
     const t0 = now();
     await pause(ms, ctx.signal);
     if (ctx.signal.aborted) throw new HttpError(500, { code: 'err.workflow.cancelled' });

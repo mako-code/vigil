@@ -34,3 +34,21 @@ test('creating, recolouring, renaming and deleting a tag each leave a run that S
   assert.ok(Array.isArray(audit.events));
   assert.ok(!audit.events.some((e) => /tag/i.test(e.action)), 'a tag change is not a security event');
 });
+
+const refusal = async (name: string, params: object) => {
+  const r = await v.fetch(`/api/v1/${name}`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  return { status: r.status, json: (await r.json()) as { error?: string } };
+};
+
+test('a tag is renamed to a free name only, and never to none', async () => {
+  for (const name of ['ta-one', 'ta-two']) await v.write('CreateTag', { name });
+  const taken = await refusal('RenameTag', { tag: 'ta-one', name: 'ta-two' });
+  assert.deepEqual([taken.status, taken.json.error], [409, 'ta-two exists']);
+  const empty = await refusal('RenameTag', { tag: 'ta-one', name: '  ' });
+  assert.deepEqual([empty.status, empty.json.error], [400, 'A tag needs a name']);
+  assert.equal((await refusal('RenameTag', { tag: 'ta-one', name: 'ta-one' })).status, 200, 'its own name is free to it');
+});

@@ -20,7 +20,7 @@ import { gitHost } from './git-http.ts';
 const git = await gitHost();
 git.repo('wf/tools', { main: { 'hello.sh': 'echo hello from the checkout\n', 'README.md': 'tools\n' } });
 const v = await startCore({ approveSignUps: true });
-const STACKS = ['wf-p1', 'wf-p2', 'wf-ev-ok', 'wf-ev-bad'];
+const STACKS = ['wf-p1', 'wf-p2', 'wf-ev-ok', 'wf-ev-bad', 'wf-back', 'wf-first'];
 const project = (stack: string) => `wf-${RUN}-${stack.slice(3)}`;
 after(async () => {
   for (const name of STACKS) {
@@ -495,6 +495,84 @@ test('events: a deploy that went well or failed, and an alert opened, start the 
   assert.match(v.logsOf(ad), /ALERT:AppDeployFailed:wf-ev-bad/);
   assert.equal((await runsOf(onOk.id)).length, 1, 'a failed deploy started the deployed workflow');
 });
+
+test(
+  'the starting point When a deploy fails puts the last good deploy back, and says when there is none',
+  { timeout: 120_000 },
+  async () => {
+    const template = (await v.read<any[]>('ListWorkflowTemplates')).find((t) => t.id === 'on-failed-deploy');
+    const compose = (rel: string, bad = false) =>
+      `services:\n  web:\n    image: busybox:1.37\n    command: ["sleep", "3600"]\n    stop_grace_period: 0s\n    labels: { rel: "${rel}" }\n${bad ? '    healthcheck: { test: ["CMD", "false"], interval: 1s, retries: 1000 }\n' : ''}`;
+    const app = async (name: string, first: string, more: object = {}) =>
+      (
+        await v.write('CreateApp', {
+          name,
+          config: { server_id: 'local', project_name: project(name), compose: first, verify_s: 4, ...more },
+        })
+      ).id as string;
+    const back = await app('wf-back', compose('good'), { rollback_on_failure: false });
+    const first = await app('wf-first', compose('never', true));
+    assert.ok((await v.run('DeployApp', { app: back })).success);
+    const w = await v.write('CreateWorkflow', {
+      name: 'wf-on-failed',
+      config: { ...template.config, events: [{ ...template.config.events[0], names: 'wf-back, wf-first' }] },
+    });
+    await v.write('UpdateApp', { app: back, config: { compose: compose('bad', true) } });
+    const reaction = async (n: number) => {
+      const run = await until('the workflow', async () => (await runsOf(w.id)).find((_, i, all) => all.length === n && i === 0));
+      return v.waitUpdate(run.id);
+    };
+    const failed = await v.run('DeployApp', { app: back });
+    assert.equal(failed.success, false);
+    let u = await reaction(1);
+    assert.ok(u.success, v.logsOf(u));
+    assert.match(v.logsOf(u), /wf-back: rolled back\n/);
+    const rollbacks = (await v.read<any[]>('ListActivity', { operation: 'RollbackApp' })).filter((r) => r.target.id === back);
+    assert.deepEqual(
+      rollbacks.map((r) => r.success),
+      [true],
+    );
+    assert.match(
+      (await v.read('GetApp', { app: back })).info.deployed_files.map((f: any) => f.contents).join(''),
+      /rel: "good"/,
+      'the good release runs again',
+    );
+    assert.equal((await v.run('DeployApp', { app: first })).success, false);
+    u = await reaction(2);
+    assert.ok(u.success, v.logsOf(u));
+    assert.match(v.logsOf(u), /wf-first: no earlier deploy went well/);
+    // the app put its own last release back: there is nothing left to do
+    await v.write('UpdateApp', { app: back, config: { rollback_on_failure: true } });
+    assert.equal((await v.run('DeployApp', { app: back })).success, false);
+    u = await reaction(3);
+    assert.ok(u.success, v.logsOf(u));
+    assert.match(v.logsOf(u), /wf-back: rolled back or deployed again already/);
+    await v.write('DeleteWorkflow', { workflow: w.id });
+
+    // one made from it by 1.1.4 names no deploy: after a failed one that is the last good one, and nothing otherwise
+    await v.write('UpdateApp', { app: back, config: { rollback_on_failure: false, compose: compose('good') } });
+    assert.ok((await v.run('DeployApp', { app: back })).success);
+    await assert.rejects(v.execute('RollbackApp', { app: back }), /409.*went well: say which one/);
+    await assert.rejects(v.execute('RollbackApp', { app: first }), /409.*No deploy of wf-first went well/);
+    const old = `if (trigger.kind !== 'event' || trigger.on !== 'deploy_failed') {
+  log('Not started by a failed deploy: nothing to roll back.');
+} else if (trigger.target.type === 'App') {
+  const u = await vigil.executeAndWait('RollbackApp', { app: trigger.target.id });
+  log(\`\${trigger.target.name}: \${u.success ? 'rolled back' : 'the rollback failed too'}\`);
+}`;
+    const o = await v.write('CreateWorkflow', {
+      name: 'wf-on-failed-old',
+      config: { events: [{ on: 'deploy_failed', names: 'wf-back' }], steps: [script(old)] },
+    });
+    await v.write('UpdateApp', { app: back, config: { compose: compose('bad', true) } });
+    assert.equal((await v.run('DeployApp', { app: back })).success, false);
+    u = await v.waitUpdate((await until('the older workflow', async () => (await runsOf(o.id))[0])).id);
+    assert.ok(u.success, v.logsOf(u));
+    assert.match(v.logsOf(u), /wf-back: rolled back/);
+    assert.match((await v.read('GetApp', { app: back })).info.deployed_files.map((f: any) => f.contents).join(''), /rel: "good"/);
+    await v.write('DeleteWorkflow', { workflow: o.id });
+  },
+);
 
 test("who may save what: scripts are an admin's, calls need Operate on their targets, a checkout needs Attach", async () => {
   const bob = await v.as('wf-bob', 'wf-bob-password');

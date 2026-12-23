@@ -191,7 +191,9 @@ describe('Core upgrades itself through a helper container', () => {
     assert.equal(st.core.compose.before.line, `image: ${hosts.dind}/${CORE_REPO}:0.9.3`);
     assert.match(
       st.core.compose.before.text,
-      new RegExp(`^Core runs from ${COMPOSE_FILE}, service core; after the upgrade, change its image line .*brings back 0\\.9\\.1\\.$`),
+      new RegExp(
+        `^Core runs from ${COMPOSE_FILE}, service core; after the upgrade, change its image line .*or 0\\.9\\.1 comes back the next time compose makes the container again`,
+      ),
     );
     assert.equal(st.core.compose.after, undefined);
   });
@@ -219,7 +221,7 @@ describe('Core upgrades itself through a helper container', () => {
     const st = await call('GetUpgradeStatus');
     assert.equal(st.core.compose.after.line, line);
     assert.equal(st.core.compose.after.from, '0.9.1');
-    assert.match(st.core.compose.after.text, /or the next docker compose up brings back 0\.9\.1\.$/);
+    assert.match(st.core.compose.after.text, /or 0\.9\.1 comes back the next time compose makes the container again \(.*\)\.$/);
   });
 
   it('never backwards, nor to the version it runs', async () => {

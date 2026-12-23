@@ -24,7 +24,7 @@ import { SaveBar, TextField } from '../../components/ConfigForm';
 import { FaultNotice } from '../../components/FaultNotice';
 import { useAsk } from '../../components/AskFirst';
 import { refreshFacts } from '../../shell/settings-pages';
-import { act, AdminOnly, Tile } from './kit';
+import { act, AdminOnly, Tile, useOnFinished } from './kit';
 import { grantCount, ResourceGrants, TypeMatrix, type Grant, type TypeGrants } from './grants';
 import { rememberGroups, roleWord, useKnownGroup, UserAvatar, type Group, type Person } from './people';
 import { GroupRoles } from './roles';
@@ -46,6 +46,7 @@ function GroupView({ id }: { id: string }) {
   const known = useKnownGroup(id);
   const r = useRead(() => read('GetUserGroup', { user_group: id }), [id]);
   const users = useRead(() => read('ListUsers', {}), []);
+  useOnFinished(['SetUsersInUserGroup'], r.refetch);
   const g = r.value ?? known;
   const tab = useTab(TABS);
   const [renaming, setRenaming] = useState(false);
@@ -341,7 +342,7 @@ function Members({ group, users, onChanged }: { group: Group; users: Person[]; o
             onReset={members.reset}
             conflict={members.conflictBar}
             onSave={async () => {
-              const next = (await write('SetUsersInUserGroup', { user_group: group.id, users: chosen })) as Group;
+              const next = (await write('SetUsersInUserGroup', { user_group: group.id, users: chosen, was_users: saved })) as Group;
               onChanged(next);
             }}
           />

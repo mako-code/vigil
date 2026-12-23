@@ -6,11 +6,23 @@
  * app's compose text, or an app variable that carries the tag. A tag written in a git or on-host compose file is
  * reported (and alerted), never rewritten.
  */
-import type { AppTagUpdate, FileContents, RegistryAuth } from '@vigil/shared';
-import { composeImageAt, pickNewerTag, releaseNotesUrl, rewriteComposeTag, rewriteEnvValue, splitImageRef } from '@vigil/shared';
+import type { AppTagUpdate, FileContents, RegistryAuth, Resource } from '@vigil/shared';
+import {
+  composeImageAt,
+  composeImageLine,
+  envValue,
+  pickNewerTag,
+  releaseNotesUrl,
+  rewriteComposeTag,
+  rewriteEnvValue,
+  splitImageRef,
+} from '@vigil/shared';
+import { expandComposeText, readComposeEnv } from '@vigil/shared/compose-env';
 import { agent, isConnected } from '../agents.ts';
 import { core } from '../core.ts';
 import { listTags, registryTrust } from '../registry.ts';
+
+type App = Resource<'App'>;
 
 export interface TagFollow {
   from?: string;
@@ -91,37 +103,81 @@ export async function releaseNotesOf(server: string, image: string): Promise<str
   }
 }
 
+/** Where an app's compose files write a service's image: the last one that does wins, as compose merges them. */
+function imageLine(files: FileContents[], service: string) {
+  let at: ReturnType<typeof composeImageAt> = { kind: 'none', why: `${service}'s image is not written in its compose files` };
+  let file = '';
+  for (const f of files) {
+    const x = composeImageAt(f.contents, service);
+    if (x.kind !== 'none' || x.found) {
+      at = x;
+      file = f.path;
+    }
+  }
+  return { at, file };
+}
+
+/**
+ * The whole image a deploy of an app would start for a service, from its files and environment: its variables filled in
+ * with their values or their defaults (`fill` does Vigil's own references). Undefined when it cannot be told from here:
+ * another env file, the command wrapper or the server may decide a variable, or the files name no image for it.
+ */
+export function namedImage(files: FileContents[], c: App['config'], service: string, fill: (t: string) => string): string | undefined {
+  // the last file that writes one wins, as compose merges them
+  const line = files.map((f) => composeImageLine(f.contents, service)).findLast((x) => x !== undefined);
+  let image = line && fill(line);
+  if (image?.includes('$')) {
+    if (c.env_files.length || c.command_wrapper.trim() || c.swarm_id) return undefined;
+    // (a .env may be there already where the folder is not Vigil's alone)
+    if (!c.environment.trim() && (c.source === 'git' || c.source === 'host')) return undefined;
+    const env = readComposeEnv([c.environment]);
+    if (env.unread.length) return undefined;
+    const known = new Map([...env.values].map(([k, v]) => [k, fill(v)]));
+    image = expandComposeText(image, known);
+  }
+  return image && splitImageRef(image) ? image : undefined;
+}
+
 /**
  * Where an app service's new tag can be written: its compose text when Vigil holds it, or the app's own variable
  * that carries the tag. `ui`: the compose text is the app's (file_contents); otherwise `files` are its compose
  * files as last read (git or on the host), never rewritten.
+ *
+ * `from` in the answer: the app names another tag of that image than the one it runs (`from`), one the rule moves on
+ * from too, after a roll back by hand or an edit not deployed yet. The change is then from that one.
  */
 export function planAppTag(o: {
   ui: boolean;
   files: FileContents[];
   environment: string;
   service: string;
+  /** the image it runs, at `from` */
+  image: string;
   from: string;
   to: string;
-}): Pick<AppTagUpdate, 'apply' | 'variable' | 'why'> {
-  // the last file that writes the service's image wins, as compose merges them
-  let at: ReturnType<typeof composeImageAt> = { kind: 'none', why: `${o.service}'s image is not written in its compose files` };
-  let file = '';
-  for (const f of o.files) {
-    const x = composeImageAt(f.contents, o.service);
-    if (x.kind !== 'none' || x.found) {
-      at = x;
-      file = f.path;
-    }
-  }
+  rule: string;
+  prereleases?: boolean;
+}): Pick<AppTagUpdate, 'apply' | 'variable' | 'why'> & { from?: string } {
+  const { at, file } = imageLine(o.files, o.service);
+  const runs = splitImageRef(o.image);
+  /** the tag the app names, when it is another of the same image that the rule moves on to `to` */
+  const named = (image: string): string | undefined => {
+    const x = splitImageRef(image);
+    if (!x?.tag || x.digest || x.tag === o.from || x.domain !== runs?.domain || x.repository !== runs.repository) return undefined;
+    return pickNewerTag(x.tag, [o.to], o.rule, { prereleases: o.prereleases }).tag === o.to ? x.tag : undefined;
+  };
   if (at.kind === 'variable') {
+    const other = named(`${at.repo}:${envValue(o.environment, at.name) ?? ''}`);
+    if (other) return { apply: 'env', variable: at.name, from: other };
     const r = rewriteEnvValue(o.environment, at.name, o.from, o.to);
     return r.text !== undefined ? { apply: 'env', variable: at.name } : { why: `${r.why}: Vigil changes the tag only where it holds it` };
   }
   if (at.kind === 'literal') {
     if (!o.ui) return { why: `The tag is written in ${file}, which Vigil does not rewrite: change it there` };
     const f = o.files.find((x) => x.path === file)!;
-    const r = rewriteComposeTag(f.contents, o.service, o.from, o.to);
+    const other = named(at.text);
+    const r = rewriteComposeTag(f.contents, o.service, other ?? o.from, o.to);
+    if (other && r.text !== undefined) return { apply: 'compose', from: other };
     return r.text !== undefined ? { apply: 'compose' } : { why: r.why };
   }
   return { why: at.why };

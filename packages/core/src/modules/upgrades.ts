@@ -31,6 +31,7 @@ import { checkSignature, keyHint } from '@vigil/shared/node/cosign';
 import { execute, read, startExecution, write, type ExecuteContext } from '../api.ts';
 import { agent, connectionSummary, coreHostServer, localServerId, redial } from '../agents.ts';
 import { core } from '../core.ts';
+import { upgradeTimeoutS } from '../config.ts';
 import { can, require_, requireAdmin } from '../permissions.ts';
 import { allResources, findResource } from '../resources.ts';
 import { recordWrite, UpdateLog } from '../updates.ts';
@@ -48,8 +49,8 @@ const UPGRADING_PAGE = '/docs/operations/upgrading';
 
 // ------------------------------------------------------------------ the channel's configuration
 export function channelConfig() {
-  const registry = (env('UPDATE_REGISTRY') ?? 'ghcr.io/mako-code').replace(/^https?:\/\//, '').replace(/\/+$/, '');
-  const pullRegistry = (env('UPDATE_PULL_REGISTRY') ?? registry).replace(/^https?:\/\//, '').replace(/\/+$/, '');
+  const registry = (env('UPDATE_REGISTRY') ?? 'ghcr.io/mako-code').replace(/^https?:\/\//, '').replace(/(?<!\/)\/+$/, '');
+  const pullRegistry = (env('UPDATE_PULL_REGISTRY') ?? registry).replace(/^https?:\/\//, '').replace(/(?<!\/)\/+$/, '');
   const core_image = env('UPDATE_CORE_IMAGE') ?? `${registry}/vigil-core`;
   const agent_image = env('UPDATE_AGENT_IMAGE') ?? `${registry}/vigil-agent`;
   // the hosts pull the same repositories, by another name when VIGIL_UPDATE_PULL_REGISTRY gives one (a mirror)
@@ -59,7 +60,7 @@ export function channelConfig() {
     agent_image,
     pullName,
     auto_check: !/^(0|false|no|off)$/i.test(env('UPDATE_CHECK') ?? ''),
-    timeout_s: Math.min(Math.max(Number(env('UPGRADE_TIMEOUT_S')) || 120, 10), 900),
+    timeout_s: upgradeTimeoutS(),
   };
 }
 
@@ -453,14 +454,11 @@ export async function finishCoreUpgrade() {
     );
 }
 
-/** the commands that upgrade a Core run from a checkout (Settings › Core shows them) */
-const HAND_CORE_COMMANDS = ['git pull', 'npm ci', 'npm run build -w web', 'npm run docs:build'];
+/** the commands that upgrade a Core run from a checkout (Settings › Core shows them; Upgrading Vigil lists the same) */
+export const HAND_CORE_COMMANDS = ['git pull', 'npm ci', 'npm run agent:go', 'npm run build -w web', 'npm run docs:build'];
 const HAND_CORE = [
   'Core runs from a checkout here, not in a container from the vigil-core image, so it is upgraded by hand:',
-  '  git pull',
-  '  npm ci',
-  '  npm run build -w web',
-  '  npm run docs:build',
+  ...HAND_CORE_COMMANDS.map((c) => `  ${c}`),
   'then restart Core. Back up first (Settings › Backups), and read the Upgrade guide for the versions in between.',
 ].join('\n');
 
@@ -473,10 +471,12 @@ function coreTargetRefusal(from: string, to: string): string | undefined {
 }
 
 /**
- * Core run by `docker compose`: its file still names the old image after an upgrade from the app, so the next
- * `docker compose up` would bring the old version back. What to change, before an upgrade (`to` given) and after one
+ * Core run by `docker compose`: its file still names the old image after an upgrade from the app. A plain
+ * `docker compose up` leaves the container alone (it carries compose's labels, so compose sees no change), but whenever
+ * compose makes it again (`AGAIN`) the old version comes back. What to change, before an upgrade (`to` given) and after one
  * (the container the helper made carries the version it replaced).
  */
+const AGAIN = 'the next time compose makes the container again (after a change to the file, a down and up, or with --force-recreate)';
 export function composeAdvice(how: UpgradeHow, version: string, to?: string) {
   if (how.kind !== 'container' || !how.compose) return undefined;
   const c = how.compose;
@@ -495,7 +495,7 @@ export function composeAdvice(how: UpgradeHow, version: string, to?: string) {
     const line = `image: ${name}:${to}`;
     out.before = {
       line,
-      text: `Core runs from ${where}; after the upgrade, change its image line to ${name}@<digest> (Settings › Core shows it then) or the new tag (the line below), or the next docker compose up brings back ${version}.`,
+      text: `Core runs from ${where}; after the upgrade, change its image line to ${name}@<digest> (Settings › Core shows it then) or the new tag (the line below), or ${version} comes back ${AGAIN}.`,
     };
   }
   const from = how.upgraded_from;
@@ -506,7 +506,7 @@ export function composeAdvice(how: UpgradeHow, version: string, to?: string) {
       line,
       tag_line,
       from,
-      text: `Core runs from ${where}, and was upgraded from ${from} to ${version} here; change its image line to the one below (or the new tag, ${tag_line}), or the next docker compose up brings back ${from}.`,
+      text: `Core runs from ${where}, and was upgraded from ${from} to ${version} here; change its image line to the one below (or the new tag, ${tag_line}), or ${from} comes back ${AGAIN}.`,
     };
   }
   return out;

@@ -20,6 +20,14 @@ type box struct {
 	running   bool
 	startedAt string
 	timeout   int
+	// autoRemove is --rm
+	autoRemove bool
+	// policy is its restart policy, vols the volumes it mounts
+	policy string
+	vols   []string
+	// name, label and created are what a list says of it
+	name, label string
+	created     time.Time
 }
 
 // engine is a Docker with some containers, by id; a stop takes stopTakes and goes on when its caller goes away.
@@ -29,6 +37,18 @@ type engine struct {
 	down      bool
 	stopTakes time.Duration
 	starts    []string
+	// volumes are when each was made, by name
+	volumes map[string]string
+	// busy are the volumes that cannot be removed
+	busy map[string]bool
+}
+
+func (e *engine) mounts(b *box) []any {
+	out := []any{}
+	for _, n := range b.vols {
+		out = append(out, map[string]any{"Type": "volume", "Name": n, "RW": b.name == "" || !helperNameRe.MatchString(b.name)})
+	}
+	return out
 }
 
 func (e *engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
@@ -39,14 +59,50 @@ func (e *engine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		// no answer at all, as from a socket nobody listens on
 		panic(http.ErrAbortHandler)
 	}
+	if parts[1] == "volumes" {
+		made, ok := e.volumes[parts[2]]
+		switch {
+		case !ok:
+			http.Error(w, `{"message":"no such volume"}`, http.StatusNotFound)
+		case r.Method == "DELETE" && e.busy[parts[2]]:
+			http.Error(w, `{"message":"volume is in use"}`, http.StatusConflict)
+		case r.Method == "DELETE":
+			delete(e.volumes, parts[2])
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			_ = json.NewEncoder(w).Encode(map[string]any{"Name": parts[2], "CreatedAt": made})
+		}
+		return
+	}
+	if parts[2] == "json" {
+		list := []any{}
+		for id, b := range e.boxes {
+			state := "exited"
+			if b.running {
+				state = "running"
+			}
+			list = append(list, map[string]any{"Id": id, "Names": []string{"/" + b.name}, "State": state, "Created": b.created.Unix(), "Labels": map[string]string{helperLabel: b.label}, "Mounts": e.mounts(b)})
+		}
+		_ = json.NewEncoder(w).Encode(list)
+		return
+	}
 	b := e.boxes[parts[2]]
 	if b == nil {
 		http.Error(w, `{"message":"No such container"}`, http.StatusNotFound)
 		return
 	}
+	if r.Method == "DELETE" {
+		delete(e.boxes, parts[2])
+		w.WriteHeader(http.StatusNoContent)
+		return
+	}
 	switch parts[3] {
+	case "update":
+		var x struct{ RestartPolicy restartPolicy }
+		_ = json.NewDecoder(r.Body).Decode(&x)
+		b.policy = x.RestartPolicy.Name
 	case "json":
-		_ = json.NewEncoder(w).Encode(map[string]any{"State": map[string]any{"Running": b.running, "StartedAt": b.startedAt}, "Config": map[string]any{"StopTimeout": b.timeout}})
+		_ = json.NewEncoder(w).Encode(map[string]any{"State": map[string]any{"Running": b.running, "StartedAt": b.startedAt}, "Config": map[string]any{"StopTimeout": b.timeout}, "HostConfig": map[string]any{"AutoRemove": b.autoRemove, "RestartPolicy": map[string]any{"Name": b.policy}}, "Mounts": e.mounts(b)})
 	case "stop":
 		e.mu.Unlock()
 		time.Sleep(e.stopTakes)
@@ -114,7 +170,7 @@ func TestACancelDuringTheStopStillStartsTheContainer(t *testing.T) {
 	if got := v.noted(t); got != "a" {
 		t.Errorf("noted %q", got)
 	}
-	v.startAll(L, stopped)
+	v.release(L, "data", stopped)
 	time.Sleep(400 * time.Millisecond)
 	if !e.runs("a") || !e.runs("b") || v.noted(t) != "" {
 		t.Errorf("a %v, b %v, noted %q", e.runs("a"), e.runs("b"), v.noted(t))
@@ -179,6 +235,16 @@ func TestVigilsOwnContainerIsNotStopped(t *testing.T) {
 	v := on(t, e)
 	stopped, err := v.stopAll(context.Background(), NewSteps(func(any) {}), []user{{ID: "a", Name: "a", Running: true}, {ID: "v", Name: "vigil", Running: true, self: true}})
 	if err == nil || !strings.Contains(err.Error(), "vigil is Vigil's own container") || len(stopped) != 0 || !e.runs("a") {
+		t.Fatalf("%v %v", stopped, err)
+	}
+}
+
+// What Docker removes as it stops cannot be started again: nothing is stopped then.
+func TestAContainerWithRmIsNotStopped(t *testing.T) {
+	e := &engine{boxes: map[string]*box{"a": {running: true}, "once": {running: true, autoRemove: true}}}
+	v := on(t, e)
+	stopped, err := v.stopAll(context.Background(), NewSteps(func(any) {}), []user{{ID: "a", Name: "a", Running: true}, {ID: "once", Name: "once", Running: true}})
+	if err == nil || !strings.Contains(err.Error(), "once was started with --rm") || len(stopped) != 0 || !e.runs("a") || !e.runs("once") {
 		t.Fatalf("%v %v", stopped, err)
 	}
 }

@@ -63,7 +63,7 @@ interface FollowOptions extends Output {
 }
 type Result = { u: Run; timedOut: false } | { u?: undefined; timedOut: true };
 
-/** A complete run supersedes every outstanding read. On socket loss, keep following via HTTP. */
+/** Lines come over the socket as they are printed, the run whole once it ended. On socket loss, keep following via HTTP. */
 export function followRun(id: string, options: FollowOptions): Promise<Result> {
   const { socket, deadline } = options;
   const output = transcript(options);
@@ -131,7 +131,10 @@ export function followRun(id: string, options: FollowOptions): Promise<Result> {
       );
     }
     if (!socket) return fallback();
-    socket.once('open', check);
+    socket.once('open', () => {
+      socket.send(JSON.stringify({ t: 'runs', output: false }));
+      void check();
+    });
     socket.on('error', fallback);
     socket.once('close', fallback);
     socket.on('message', (raw) => {
@@ -145,7 +148,9 @@ export function followRun(id: string, options: FollowOptions): Promise<Result> {
       const event = message.e;
       if (event?.type === 'update_log' && event.id === id) output.event(event);
       if (event?.type !== 'run' || event.run.id !== id) return;
+      // Vigil 1.1.4 and older send the run whole, and a step that did not stream in no other way
       if (Array.isArray(event.run.logs)) receive(event.run);
+      // the event says that it ended; the run whole is read
       else if (event.run.status === 'Complete') void check();
     });
   });

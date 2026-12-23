@@ -45,3 +45,20 @@ export function readSchedule(format: string | undefined, schedule: string | unde
     return { k: 'raw', text: schedule };
   }
 }
+
+const clockIn = (zone: string | undefined, at: number) =>
+  new Date(at).toLocaleString('en', { timeZone: zone, dateStyle: 'short', timeStyle: 'short' });
+/**
+ * The zone to say beside a schedule's words: its own, when a clock there shows another time than one here does at `at`
+ * (the run's moment is said in the person's own time, the words are in the schedule's). None for a schedule that names
+ * no time of the day (every 15 minutes).
+ */
+export function zoneToSay(r: Reading | undefined, zone: string, at: number, here?: string): string | undefined {
+  if (!r || ['minutes', 'seconds', 'hours', 'hour', 'hourAt'].includes(r.k)) return undefined;
+  try {
+    return clockIn(zone, at) === clockIn(here, at) ? undefined : zone;
+  } catch {
+    // a zone this browser does not know
+    return zone;
+  }
+}

@@ -5,6 +5,7 @@
  */
 import { secretPlace } from '../secrets.ts';
 import type { Resource, ResourceType, User } from '@vigil/shared';
+import { mergeNames } from '../merge-list.ts';
 import { readCompose, RESOURCE_PLURALS, RESOURCE_TYPES, resourceKey } from '@vigil/shared';
 import { read, write, busyFor, type ApiContext } from '../api.ts';
 import { allows, can, canCreate, effectivePermission, isAdmin, require_, type Effective } from '../permissions.ts';
@@ -100,7 +101,7 @@ function syncInfoFor(info: Record<string, unknown>, user: User): Record<string, 
     const target = findResource(type, scope.slice(i + 1));
     return !!target && can(user, { type, id: target.id }, 'View');
   };
-  const mask = (t?: string) => t?.replace(/^([-+ ]?\s*(?:-\s+)?value: ).*$/gm, '$1"********"');
+  const mask = (t?: string) => t?.replace(/^([-+ ]?[^\S\r\n]*(?:-[^\S\r\n]+)?value: ).*$/gm, '$1"********"');
   return {
     ...info,
     secret_changes: ups.map((u) =>
@@ -216,7 +217,9 @@ function saveWarnings(r: { type: ResourceType; config: unknown }): string[] {
   const c = r.config as { compose?: string; source?: string };
   if (!c.compose?.trim() || (c.source ?? 'vigil') !== 'vigil') return [];
   const e = readCompose(c.compose).error;
-  return e ? [`The compose file does not read: ${e.replace(/[.:\s]+$/, '')}. It was saved; a deploy fails until it is fixed.`] : [];
+  return e
+    ? [`The compose file does not read: ${e.replace(/(?<![.:\s])[.:\s]+$/, '')}. It was saved; a deploy fails until it is fixed.`]
+    : [];
 }
 /** `leaks` for an app (an empty list when its text holds none); nothing for any other type. */
 /** `leaks_fixable`: whether this person may make a finding a secret (Manage on a new name in the resource's environment and folder). */
@@ -362,6 +365,7 @@ export function registerResourceApi() {
         target: { type: ResourceType; id: string };
         description?: string;
         tags?: string[];
+        was_tags?: string[];
         template?: boolean;
         base_permission?: { level: 'None' | 'View' | 'Operate' | 'Manage'; specific: [] };
       },
@@ -371,13 +375,15 @@ export function registerResourceApi() {
       require_(ctx.user, { type: p.target.type, id: cur.id }, 'Manage');
       if (p.base_permission && !ctx.user.admin) throw new HttpError(403, { code: 'err.resourcesApi.onlyAdminsSetBasePermissions' });
       const before = yamlOf(cur);
-      const r = updateMeta(p.target.type, cur.id, p);
+      const { was_tags, ...meta } = p;
+      if (meta.tags && was_tags) meta.tags = mergeNames(cur.tags, was_tags, meta.tags);
+      const r = updateMeta(p.target.type, cur.id, meta);
       const after = yamlOf(r);
       recordWrite(
         'UpdateResourceDetails',
         { type: p.target.type, id: cur.id },
         ctx.user,
-        `Updated ${Object.keys(p)
+        `Updated ${Object.keys(meta)
           .filter((k) => k !== 'target')
           .join(', ')}`,
         before !== after ? { prev_yaml: before, current_yaml: after } : {},

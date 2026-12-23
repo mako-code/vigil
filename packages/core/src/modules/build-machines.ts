@@ -17,12 +17,13 @@ import { dial, keepAlive, type WsLike } from '@vigil/shared/node/handshake';
 import { read, write, type ExecuteContext } from '../api.ts';
 import { agent, agentSocket, coreHostServer, isConnected, isPublicKey, serverWithKey } from '../agents.ts';
 import { core } from '../core.ts';
-import { json } from '../db.ts';
+import { json, newId } from '../db.ts';
+import { log } from '../log.ts';
 import { isAdmin, requireAdmin } from '../permissions.ts';
 import { allResources, attachStillHolds, findResource, runnerFor } from '../resources.ts';
 import { markAdminPeer } from '../secrets.ts';
 import { recordWrite } from '../updates.ts';
-import { raiseAlert } from './alerts.ts';
+import { raiseAlert, resolveAlert } from './alerts.ts';
 import { HttpError } from '../users.ts';
 
 type Build = Resource<'Build'>;
@@ -133,7 +134,10 @@ async function ec2(region: string, creds: AwsCredentials, params: Record<string,
   if (!res.ok) {
     const code = text.match(/<Code>([^<]+)<\/Code>/)?.[1];
     const msg = text.match(/<Message>([^<]+)<\/Message>/)?.[1];
-    throw new Error(`EC2 ${params.Action} failed (${res.status}${code ? ` ${code}` : ''}): ${msg ?? text.slice(0, 300)}`);
+    throw Object.assign(new Error(`EC2 ${params.Action} failed (${res.status}${code ? ` ${code}` : ''}): ${msg ?? text.slice(0, 300)}`), {
+      status: res.status,
+      ec2_code: code,
+    });
   }
   return text;
 }
@@ -165,8 +169,9 @@ function runInstancesParams(p: Aws, name: string): Record<string, string> {
   return q;
 }
 
-export async function launchInstance(p: Aws, name: string, creds: AwsCredentials): Promise<string> {
-  const xml = await ec2(p.region, creds, runInstancesParams(p, name));
+/** `token`: EC2's client token of the launch, by which an instance is found again when its answer never came */
+export async function launchInstance(p: Aws, name: string, creds: AwsCredentials, token?: string): Promise<string> {
+  const xml = await ec2(p.region, creds, { ...runInstancesParams(p, name), ...(token ? { ClientToken: token } : {}) });
   const id = xml.match(/<instanceId>([^<]+)<\/instanceId>/)?.[1];
   if (!id) throw new Error('EC2 answered RunInstances without an instance id');
   return id;
@@ -183,6 +188,135 @@ export async function describeInstance(region: string, id: string, creds: AwsCre
 
 export async function terminateInstance(region: string, id: string, creds: AwsCredentials) {
   await ec2(region, creds, { Action: 'TerminateInstances', 'InstanceId.1': id });
+}
+
+// ------------------------------------------------------------------ instances under way
+/**
+ * Every instance is written down before it is launched and struck out once it is terminated, so none outlives its build:
+ * a Core that stops in between terminates what is still written down as it stops, or when it starts again.
+ */
+const INSTANCE = 'build_instance:';
+interface KeptInstance {
+  machine: string;
+  build: string;
+  region: string;
+  /** its Name tag */
+  name: string;
+  at: number;
+  /** missing until EC2 has answered the launch */
+  id?: string;
+  /** what its alert and its machine's error name it, once one was raised: also when its id is learnt later */
+  said?: string;
+}
+const keptInstance = (token: string) => core.db.kvGet<KeptInstance>(INSTANCE + token);
+const keepInstance = (token: string, k: KeptInstance) => core.db.kvSet(INSTANCE + token, k);
+/** a launch whose instance EC2 does not list yet is looked for this long */
+const LAUNCH_SHOWS_MS = 10 * 60_000;
+const RETRY_MS = 5 * 60_000;
+
+function forgetInstance(token: string) {
+  try {
+    core.db.run('DELETE FROM kv WHERE key = ?', INSTANCE + token);
+  } catch (e) {
+    // a full disk: terminated once more when Core starts, which changes nothing
+    log.error('A terminated build machine is still written down', e);
+  }
+}
+
+/** BuildMachineLeftRunning (Critical; on the build, one per instance, open until it is terminated or someone closes it) */
+function leftRunning(token: string, k: KeptInstance, e: Error) {
+  const id = (k.said ??= k.id ?? k.name);
+  raiseAlert(
+    { type: 'Build', id: k.build },
+    'BuildMachineLeftRunning',
+    'Critical',
+    {
+      machine: k.machine,
+      instance_id: id,
+      region: k.region,
+      message: `Could not terminate ${id} in ${k.region}: ${e.message}. Terminate it in the EC2 console.`,
+      message_said: { code: 'alert.awsCouldNotTerminate', params: { id, region: k.region, err: e.message } },
+    },
+    { key: id },
+  );
+  saveInfo(k.machine, { last_error: `Termination of ${id} failed` });
+  try {
+    keepInstance(token, k);
+  } catch (err) {
+    log.error('What the alert of a build machine names was not written down', err);
+  }
+}
+
+/** Terminates an instance no build uses any more. False while EC2 does not list one that may have been launched. */
+async function endInstance(token: string, k: KeptInstance): Promise<boolean> {
+  const creds = awsCredentialsFromEnv();
+  if (!creds) throw new Error('Core has no AWS credentials in its environment');
+  if (!k.id) {
+    const xml = await ec2(k.region, creds, {
+      Action: 'DescribeInstances',
+      'Filter.1.Name': 'client-token',
+      'Filter.1.Value.1': token,
+    });
+    k.id = xml.match(/<instanceId>([^<]+)<\/instanceId>/)?.[1];
+    if (!k.id) return Date.now() - k.at > LAUNCH_SHOWS_MS;
+  }
+  await terminateInstance(k.region, k.id, creds).catch((e: Error & { ec2_code?: string }) => {
+    // someone terminated it, and EC2 has forgotten it since
+    if (e.ec2_code !== 'InvalidInstanceID.NotFound') throw e;
+  });
+  return true;
+}
+
+/** Ends an instance left behind, tried until it is: the network may not be up yet as Core starts, so the third failure alerts. */
+async function endLeftInstance(token: string, failed: number): Promise<void> {
+  const k = keptInstance(token);
+  if (!k) return;
+  try {
+    if (!(await endInstance(token, k))) return tryAgain(token, failed);
+  } catch (e) {
+    log.error(`Could not terminate ${k.id ?? k.name} (${k.region})`, e);
+    tryAgain(token, failed + 1);
+    if (failed + 1 !== 3) return;
+    return leftRunning(token, k, e as Error);
+  }
+  instanceGone(token, k);
+}
+/** It runs no more, or was never launched after all: struck out, and what was said of it with it. */
+function instanceGone(token: string, k: KeptInstance) {
+  forgetInstance(token);
+  if (k.id) log.info(`Terminated ${k.id} (${k.region}), which a build on ${k.machine} had left running`);
+  if (!k.said) return;
+  resolveAlert({ type: 'Build', id: k.build }, 'BuildMachineLeftRunning', k.said);
+  if (findBuildMachine(k.machine)?.info.last_error === `Termination of ${k.said} failed`) saveInfo(k.machine, { last_error: undefined });
+}
+const lookAt = (token: string, failed: number) =>
+  void endLeftInstance(token, failed).catch((e) => log.error('A build machine left running was not looked at', e));
+const tryAgain = (token: string, failed: number) => void setTimeout(() => lookAt(token, failed), failed < 3 ? 10_000 : RETRY_MS).unref();
+
+const keptTokens = () =>
+  core.db
+    .all<{ key: string }>('SELECT key FROM kv WHERE key >= ? AND key < ?', INSTANCE, `${INSTANCE}~`)
+    .map((r) => r.key.slice(INSTANCE.length));
+
+/** On start: no build runs yet, so every instance written down was left by the Core before this one. */
+export function startBuildMachineCleanup() {
+  for (const token of keptTokens()) lookAt(token, 0);
+}
+
+/** As Core stops: the instances its builds hold, for a few seconds at most. What does not make it is ended at the next start. */
+export async function endInstancesOnStop() {
+  const tokens = keptTokens();
+  if (!tokens.length) return;
+  await Promise.race([
+    Promise.all(
+      tokens.map(async (token) => {
+        const k = keptInstance(token);
+        // one EC2 may only list later stays written down
+        if (k && (await endInstance(token, k).catch(() => false))) instanceGone(token, k);
+      }),
+    ),
+    sleep(4000),
+  ]);
 }
 
 // ------------------------------------------------------------------ a peer to build on
@@ -213,7 +347,7 @@ async function dialAgent(
   address: string,
   o: { insecure_tls: boolean; public_key: string; signal?: AbortSignal; onKey?: (pub: string) => void },
 ): Promise<{ peer: RpcPeer; close: () => void }> {
-  const a = address.replace(/\/+$/, '');
+  const a = address.replace(/(?<!\/)\/+$/, '');
   const url = /^wss?:\/\//.test(a) ? a : /^https?:\/\//.test(a) ? a.replace(/^http/, 'ws') : `ws://${a}`;
   // checked as a server's address is, and dialled at the address that was checked (agents.ts agentSocket)
   const ws = await agentSocket(url, { insecure_tls: o.insecure_tls }).catch((e: Error) => {
@@ -335,36 +469,42 @@ async function leaseAws(p: Aws, b: Build, ctx: ExecuteContext): Promise<BuildLea
   if (!p.ami_id) throw new HttpError(400, { code: 'err.buildMachines.awsNeedsImage', params: { name: p.name, port: p.agent_port } });
   ctx.update.stage('Start the build machine', `ec2 run-instances ${p.instance_type} ${p.ami_id} (${p.region})`);
   let instance: string | undefined;
+  const token = newId();
+  const name = `${p.name}-${b.name}`;
+  const kept: KeptInstance = { machine: p.name, build: b.id, region: p.region, name: `vigil-build-${slugify(name)}`, at: Date.now() };
   const terminate = async () => {
     if (!instance) return;
     const id = instance;
     instance = undefined;
     try {
       await terminateInstance(p.region, id, creds);
+      forgetInstance(token);
       ctx.update.push(note('Stop the build machine', `Terminated ${id}`));
     } catch (e) {
       ctx.update.push(
         note('Stop the build machine', `Could not terminate ${id}: ${(e as Error).message}. Terminate it in the EC2 console.`, false),
       );
-      saveInfo(p.name, { last_error: `Termination of ${id} failed` });
-      // BuildMachineLeftRunning (Critical; on the build, one per instance, open until someone closes it)
-      raiseAlert(
-        { type: 'Build', id: b.id },
-        'BuildMachineLeftRunning',
-        'Critical',
-        {
-          machine: p.name,
-          instance_id: id,
-          region: p.region,
-          message: `Could not terminate ${id} in ${p.region}: ${(e as Error).message}. Terminate it in the EC2 console.`,
-          message_said: { code: 'alert.awsCouldNotTerminate', params: { id, region: p.region, err: (e as Error).message } },
-        },
-        { key: id },
-      );
+      tryAgain(token, 3);
+      leftRunning(token, { ...kept, id }, e as Error);
     }
   };
   try {
-    instance = await launchInstance(p, `${p.name}-${b.name}`, creds);
+    // written down first: a Core that cannot write (a full disk) launches nothing
+    keepInstance(token, kept);
+    try {
+      instance = await launchInstance(p, name, creds, token);
+    } catch (e) {
+      // refused: nothing was launched. Anything else (no answer in time) may have launched one all the same
+      if (((e as { status?: number }).status ?? 500) < 500) forgetInstance(token);
+      else tryAgain(token, 0);
+      throw e;
+    }
+    try {
+      keepInstance(token, { ...kept, id: instance });
+    } catch (e) {
+      // found again by its token
+      log.error(`The build machine ${instance} could not be written down`, e);
+    }
     ctx.update.out(`Launched ${instance}`);
     let ip: string | undefined;
     const deadline = Date.now() + 5 * 60_000;

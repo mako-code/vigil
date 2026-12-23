@@ -15,6 +15,7 @@
  */
 import type { ResourceTarget } from '@vigil/shared';
 import { read, write } from '../api.ts';
+import { resealApprovals } from '../approvals.ts';
 import { resealAtRest } from '../at-rest.ts';
 import { forgetSecretKeys, resealSecretKeys } from '../secret-store.ts';
 import { core } from '../core.ts';
@@ -90,6 +91,7 @@ export function registerVaultRotate() {
         resealVolumeBackups(re);
         resealAuditSinks(re);
         resealSignInProviders(re);
+        resealApprovals(re);
         // the secret manager's values are sealed under their environments' data keys: only those keys (and the
         // digest key) are sealed again, however many values there are
         dataKeys = resealSecretKeys(re);

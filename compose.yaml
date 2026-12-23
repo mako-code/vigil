@@ -6,8 +6,8 @@
 #                            at once and the file is deleted. Nobody can claim a fresh install by opening it first.
 #
 # The published image, linux/amd64 and linux/arm64. Pin a version for upgrades you choose (VIGIL_IMAGE=
-# ghcr.io/mako-code/vigil-core:1.1 follows 1.1's fixes; :1.1.4 stays put). Built from this checkout instead:
-#   docker build --build-arg VERSION=1.1.4 -t vigil-core . && VIGIL_IMAGE=vigil-core docker compose up -d
+# ghcr.io/mako-code/vigil-core:1.1 follows 1.1's fixes; :1.1.5 stays put). Built from this checkout instead:
+#   docker build --build-arg VERSION=1.1.5 -t vigil-core . && VIGIL_IMAGE=vigil-core docker compose up -d
 services:
   vigil:
     image: ${VIGIL_IMAGE:-ghcr.io/mako-code/vigil-core:latest}
@@ -21,6 +21,9 @@ services:
       VIGIL_DATA_DIR: /var/lib/vigil
       # empty unless you set it: Core then calls itself http://localhost:8460, and takes no CI job's token (CI trust)
       VIGIL_PUBLIC_URL: ${VIGIL_PUBLIC_URL:-}
+      # behind a reverse proxy on this host: the gateway of this project's network, never loopback (docs: Installation ›
+      # Behind a reverse proxy, which also gives the network a fixed address)
+      # VIGIL_TRUSTED_PROXIES: 172.30.84.1
       VIGIL_PROC_DIR: /host/proc
       # the first admin chosen by you instead of made by Core (both, before the first start; ignored once anyone exists)
       # VIGIL_INIT_ADMIN_USERNAME: admin

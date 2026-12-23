@@ -24,6 +24,38 @@ To leave `${{ secrets… }}` as written, because a tool of your own uses the sam
 
 In YAML, a reference is plain text in a block (`url: ${{ secrets.SLACK }}`). Inside braces or brackets it needs quotes: `params: { url: "${{ secrets.SLACK }}" }`.
 
+## In a compose file or an environment
+
+The container gets the value as you stored it, whatever characters it holds. Compose reads some values as something else (`0123` as a number, ` #` as the start of a comment, `$` as a variable), so Vigil writes them quoted or escaped where they need it:
+
+```yaml
+services:
+  web:
+    image: ghcr.io/acme/web:1
+    environment:
+      PIN: ${{ secrets.PIN }}                                  # 0123 arrives as 0123
+      DATABASE_URL: postgres://app:${{ secrets.DB_PASSWORD }}@db/shop
+    labels:
+      - note=${{ secrets.NOTE }}                               # pass #word arrives whole
+```
+
+This works for a map and a list, with or without quotes, and inside a longer text. In an app's environment, a secret alone on its line (`KEY=${{ secrets.NAME }}`) or in double quotes (`KEY="x ${{ secrets.NAME }}"`) can hold any value.
+
+A few places cannot hold every value. The deploy is then refused before anything starts, with the secret's name and what to write instead:
+
+```txt
+The secret ${{ secrets.DB_PASSWORD }} contains a quote, a backslash or a # after a space, or begins or ends
+with a space, which this env file line cannot hold whole: write the line's value in double quotes
+(KEY="${{ secrets.DB_PASSWORD }}"), with nothing after it
+```
+
+- **A command written as one line** (`command: serve --key "${{ secrets.KEY }}"`) is split into words by compose, also one a service takes from an `x-` field through an anchor. In quotes the value stays one word. Without quotes, a value with spaces is several words, and may hold the quotes of a command itself (`sh -c "sleep 60"`). One that would lose something there (`a b; c`) is refused: put the reference in double quotes if it is one argument, or give each argument a secret of its own.
+- **A whole list or map** in a secret (`["CMD", "true"]`, `{A: b}`) stays one where the reference is all that a key holds and compose takes a list or a map there: `environment`, `ports`, `volumes`, `command`, a healthcheck's `test`, `labels`, `networks` and the like. Anywhere else, such as a variable's value, it is text.
+- **Inside `${NAME:-…}`**, a value with a brace that has no partner is refused where compose would end its own variable there.
+- **A plain value** (one that is not a secret) is part of the text: it goes in as it is, so it can hold `${NAME}` or a comment of its own.
+- **A swarm app's environment** is read by Docker without quotes or escapes: Vigil writes the value there as it is.
+- **Files Vigil does not write**, such as the compose file in your repository, are never filled in.
+
 ## The order values are looked up in
 
 For each name, the first of these that has a value wins:
@@ -116,7 +148,12 @@ A [workflow's script](/automation/workflows#scripts) takes a value of several li
 
 ## In extra arguments
 
-An app's **Extra up arguments** and **Extra build arguments** (`up_args`, `build_args`) and a build's **Extra build arguments** (`extra_args`) are options you add to `docker compose` or `docker build`. A value filled in there is one argument, or a part of one, whatever spaces and quotes it holds:
+An app's **Extra up arguments** and **Extra build arguments** (`up_args`, `build_args`) and a build's **Extra build arguments** (`extra_args`) are options you add to `docker compose` or `docker build`.
+
+- **An app's entry** is one argument as it is, spaces and quotes included: `--build-arg` and `NOTE=two words` as two entries, or `--build-arg=NOTE=two words` as one, both give `NOTE` the value `two words`, with no quotes around it. Only an entry that starts with an option's name and a space (`--pull always`) is split into words as a shell would; quote a value with a space of its own there (`--build-arg NOTE="two words"`).
+- **A build's entry** is always split into words as a shell would: quote a value with a space of its own.
+
+A secret's value filled in there is one argument, or a part of one, whatever spaces and quotes it holds:
 
 ```yaml
 kind: Build
@@ -134,7 +171,7 @@ The value of ${{ secrets.FLAG }} starts with a dash where it begins an argument,
 
 ## When a secret changes
 
-An app remembers which secrets it was deployed with. When one changes, the resource shows **Secrets changed since deploy** with the names, and an alert of the same name stays open until its next deploy. It keeps running with the old value until then.
+An app remembers which secrets it was deployed with. When one changes, the resource shows **Secrets changed since deploy** with the names, and an alert of the same name stays open until its next deploy. It keeps running with the old value until then. A deploy of only some of its services (or an [auto update](/deploying/auto-updates) of one) does not end it: the others still run the old value.
 
 To deploy by itself when a secret changes, set **Settings › Secrets › When a secret changes** to **Redeploy** (`deploy_on.secret_change`). It is **Tell me** by default.
 

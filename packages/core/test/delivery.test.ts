@@ -35,6 +35,46 @@ test('private Compose configures tailnet HTTPS and mounts the enrollment key onl
   assert.deepEqual(serve.AllowFunnel ?? {}, {});
 });
 
+test('the documented proxy setup trusts the gateway of the network it gives Core, which is where the proxy comes from', () => {
+  const page = readFileSync(new URL('../../../docs/site/start/installation.md', import.meta.url), 'utf8');
+  const [, yaml] = /```yaml\n((?:(?!```)[\s\S])*VIGIL_TRUSTED_PROXIES[\s\S]*?)```/.exec(page)!;
+  const { services, networks } = parseYamlDocs(yaml!).docs[0]!.toJS();
+  assert.deepEqual(services.vigil.ports, ['127.0.0.1:8460:8460']);
+  assert.equal(services.vigil.environment.VIGIL_TRUSTED_PROXIES, networks.default.ipam.config[0].gateway);
+});
+
+test('a proxy Core does not trust is said once in the log, with the setting to make, and listed in Diagnostics', async () => {
+  const login = (url: string) =>
+    fetch(`${url}/auth/login`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-forwarded-for': '198.51.100.7' },
+      body: '{"username":"nobody","password":"wrong"}',
+    }).then((r) => r.text());
+  const listed = async (v: Awaited<ReturnType<typeof startCore>>) => (await v.read<any>('GetDiagnostics')).core.untrusted_forwarders;
+  // (Diagnostics asks github.com and docker.io whether they answer: here nothing on loopback stands for them)
+  const env = { VIGIL_LOCAL_AGENT: 'false', VIGIL_REACH_PROBE_URL: 'http://127.0.0.1:1' };
+  const v = await startCore({ env });
+  try {
+    // (nobody has to be signed in, and a request with no such header says nothing)
+    assert.deepEqual(await listed(v), []);
+    await login(v.url);
+    await login(v.url);
+    assert.equal(v.output().match(/127\.0\.0\.1 names clients in X-Forwarded-For/g)?.length, 1, v.output());
+    assert.match(v.output(), /set VIGIL_TRUSTED_PROXIES=127\.0\.0\.1/);
+    assert.deepEqual(await listed(v), ['127.0.0.1']);
+  } finally {
+    await v.stop();
+  }
+  const told = await startCore({ env: { ...env, VIGIL_TRUSTED_PROXIES: 'loopback' } });
+  try {
+    await login(told.url);
+    assert.deepEqual(await listed(told), []);
+    assert.doesNotMatch(told.output(), /names clients/);
+  } finally {
+    await told.stop();
+  }
+});
+
 test('Core sends the browser policy for an HTTPS public URL', async (t) => {
   const dir = mkdtempSync(join(tmpdir(), 'vigil-https-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));

@@ -7,9 +7,16 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { Document } from 'yaml';
 import {
+  editJsonDocument,
   editYamlDocument,
   editYamlDocuments,
+  EditRefused,
+  declaresIt,
+  maybeMisnamed,
+  namesIt,
+  parseYamlDocs,
   problemText,
   readSyncFiles,
   removeYamlDocument,
@@ -420,4 +427,145 @@ test('environment as a map gives each value whole, and Commit writes it back int
   assert.equal(configOf(file).environment, 'A="abc #def"\nB="\\"quoted\\""\nC="one\\ntwo"\nD=true\nE=pa$w\n');
   const edited = editYamlDocument(file, 0, app({ environment: 'A="abc #xyz"\nB="\\"quoted\\""\nC="one\\ntwo"\nD=true\nE=pa$w\n' }));
   assert.equal(edited, file.replace('abc #def', 'abc #xyz'));
+});
+
+test('a file of a walked folder that does not read in full is told apart: ours with a mistake, or another tool’s', () => {
+  const walked = (contents: string, unknownKeys: 'error' | 'warning' = 'warning') =>
+    readSyncFiles([{ path: 'a.yaml', contents }], { walked: () => true, unknownKeys });
+  const ours = [
+    'kind: App\nname: two\ntags: [a\n',
+    '<<<<<<< HEAD\nkind: App\n=======\n',
+    'kind: App\nname: a\nname: a\n',
+    '- kind: App\n  name: a\n  x: [\n',
+    '{"name": "a", "kind": "App",, }',
+  ];
+  for (const text of ours) {
+    assert.equal(walked(text).unread[0]?.ours, true, text);
+    // checked by itself, that is an error; in Core the other files still apply
+    assert.equal(walked(text, 'error').problems[0]?.level, 'error', text);
+    assert.deepEqual(walked(text).problems, [], text);
+  }
+  const theirs = [
+    'apiVersion: v1\nkind: Secret\nmetadata:\n  {{- y }}\n',
+    'apiVersion: v1\nkind: X {{- y }}\nmetadata: {}\n',
+    'apiVersion: v1\nkind: Secret\nmetadata: { name: x }\n',
+    '{{- if .Values.on }}\nkind: Role\n{{- end }}\n',
+    'kind: {{ .Values.kind }}\n{{- if x }}\nname: y\n{{- end }}\n',
+    'subjects:\n  - kind: Server\n    name: {{ x }}\n  {{- y }}\n',
+    '- hosts: all\n  tasks:\n   - role: x\n  kind: Server\n bad\n',
+    'services:\n  a: {}\n  a: {}\n',
+    'name: shop\nservices: {}\n',
+    '{ // c\n "strict": true, "a": [1 }',
+    ' \n',
+  ];
+  for (const text of theirs) {
+    const r = walked(text, 'error');
+    assert.deepEqual([r.problems, r.unread.some((u) => u.ours)], [[], false], text);
+  }
+  assert.ok(namesIt('- name: "shop"\n', 'shop') && namesIt('image: x/shop:1', 'shop') && namesIt('s\0h\0o\0p\0', 'shop'));
+  assert.ok(!namesIt('shop-db shop.yaml my.shop workshop shop_1', 'shop'));
+  const doc = 'kind: App\nname: shop\n';
+  assert.ok(declaresIt(doc, 'shop') && declaresIt(`${doc}x: [\n`, 'shop'));
+  assert.ok(
+    !declaresIt(doc, 'App') &&
+      !declaresIt('The shop: a: b\n', 'shop') &&
+      !declaresIt('apiVersion: v1\nkind: Secret\nmetadata: { name: shop }\n', 'shop'),
+  );
+  for (const n of ['a.yaml.bak', 'a.yamll', 'a.txt', 'a.yml.j2']) assert.ok(maybeMisnamed(n), n);
+  for (const n of ['a.yaml', 'README', 'id_rsa', 'a.py', 'a.bak']) assert.ok(!maybeMisnamed(n), n);
+});
+
+test('commit-back: what cannot be edited in place is written whole, and what cannot be written at all is refused', () => {
+  // to YAML 5 is a number: where the schema has no say (a step's own params) the text "5" is written as text
+  const file =
+    '# ours\nkind: Workflow\nname: w\nconfig:\n  steps:\n    - call: Sleep\n      params: { x: 5 } # five\n---\n# b\nkind: Server\nname: b\n';
+  const want = { kind: 'Workflow', name: 'w', config: { steps: [{ call: 'Sleep', params: { x: '5' } }] } };
+  const out = editYamlDocument(file, 0, want);
+  assert.equal(out, `# ours\n${yamlDocument(want)}---\n# b\nkind: Server\nname: b\n`);
+  // a value its own reader refuses
+  assert.throws(() => editYamlDocument(file, 0, { ...want, template: 'yes' }), EditRefused);
+});
+
+test('commit-back: random edits of steps, maps and lists in files people wrote read back exactly as asked', () => {
+  let seed = 11;
+  const random = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = <T>(xs: T[]) => xs[Math.floor(random() * xs.length)]!;
+  // prettier-ignore
+  const words = ['a', 'release/*', '1.10', '007', '', 'true', 'null', '~', '- x', '# c', 'a # b', 'a: b', 'x:', '@h', '*st', '&an', '%d', 'a,b', '[x]', '{y}', '"q"', "it's", ' lead', 'trail ', 'l1\nl2', 'l1\nl2\n', '\n', '  i\nj', '---', '--- a', '${{ secrets.A }}', '-1', '.5', '-', '?', '| x', '<<', '1e5', 'no', '[ -f x ]\nq', 'a\n---\nb', 'x'.repeat(80)];
+  const list = <T>(f: () => T) => Array.from({ length: 1 + Math.floor(random() * 3) }, f);
+  type O = Record<string, unknown>;
+  const step = (): O => {
+    const o: O = {};
+    if (random() < 0.6) o.name = pick(words);
+    if (random() < 0.4) o.enabled = random() < 0.5;
+    if (random() < 0.4) o.params = { app: pick(words), n: 3 };
+    if (random() < 0.4) o.targets = list(() => pick(words));
+    return { ...o, call: 'Sleep' };
+  };
+  const make: Record<string, () => unknown> = {
+    s: () => pick(words),
+    n: () => Math.floor(random() * 99),
+    links: () => list(() => pick(words)),
+    m: () => ({ x: pick(words), z: list(() => pick(words)) }),
+    steps: () => list(step),
+  };
+  const config = () => Object.fromEntries(Object.entries(make).flatMap(([k, f]) => (random() < 0.6 ? [[k, f()]] : [])));
+  const change = (c: O): O => {
+    const out = structuredClone(c);
+    for (const k of Object.keys(make)) {
+      const r = random();
+      if (r < 0.15) delete out[k];
+      else if (r < 0.3) out[k] = make[k]!();
+      else if (k === 'steps' && out.steps && r < 0.8)
+        out.steps = (out.steps as O[]).map((s) => {
+          const next = { ...s, ...(random() < 0.5 ? step() : {}) };
+          for (const x of ['name', 'enabled', 'params']) if (random() < 0.3) delete next[x];
+          return next;
+        });
+    }
+    return out;
+  };
+  const values = (text: string) =>
+    parseYamlDocs(text).docs.map((d) => {
+      assert.deepEqual(d.errors, [], text);
+      return d.toJS() as O;
+    });
+  for (let i = 0; i < 500; i++) {
+    const docs = ['x', 'y', 'z'].map((name) => ({ kind: 'Workflow', name, config: config() }));
+    // as another tool, or a person, lays the same out: blocks where Vigil writes a line
+    const text = docs
+      .map((d) => new Document(d).toString({ indentSeq: random() < 0.5, lineWidth: 0, blockQuote: 'literal' }))
+      .join('---\n');
+    assert.deepEqual(values(text), docs);
+    const next = docs.map((d) => ({ ...d, config: change(d.config) }));
+    const out = editYamlDocuments(
+      text,
+      next.map((want, index) => ({ index, want })).filter((e) => e.index),
+    );
+    const said = values(out).map((d) => ({ ...d, config: d.config ?? {} }));
+    assert.deepEqual(said, [docs[0], next[1], next[2]], `${text}\n=====\n${out}`);
+  }
+});
+
+test('commit-back: a .json file stays JSON, its keys in their order and its indentation kept', () => {
+  const file = '{\n    "name": "shop",\n    "kind": "App",\n    "config": { "server": "web-1", "links": ["http://a"] }\n}\n';
+  const want = app({ server: 'web-1', links: ['http://a', 'http://b'], compose: 'services:\n  a: {}\n' });
+  const out = editJsonDocument(file, { index: 0, want });
+  assert.deepEqual(JSON.parse(out), want);
+  assert.match(out, /^\{\n {4}"name": "shop",\n {4}"kind": "App",\n/);
+  assert.equal(editJsonDocument(out, { index: 0, want }), out);
+  // as YAML edits it, it would not be
+  assert.throws(() => JSON.parse(editYamlDocument(file, 0, want)));
+  // a byte order mark, one line, a comma JSON does not have, a default written out
+  const one = '\ufeff{"kind":"App","name":"shop","config":{"server":"web-1"}}';
+  const add = { index: 0, want: app({ server: 'web-1', links: ['x'] }) };
+  assert.equal(editJsonDocument(one, add), '\ufeff{"kind":"App","name":"shop","config":{"server":"web-1","links":["x"]}}');
+  assert.deepEqual(JSON.parse(editJsonDocument('{\n  "kind": "App",\n  "name": "shop",\n}\n', add)), add.want);
+  const bare = '{"kind":"App","name":"shop","config":{"links":[]}}';
+  assert.equal(editJsonDocument(bare, { index: 0, want: { kind: 'App', name: 'shop' }, defaults: { config: { links: [] } } }), bare);
 });

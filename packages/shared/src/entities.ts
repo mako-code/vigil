@@ -102,6 +102,17 @@ export interface AppTagUpdate {
   why?: string;
   notes?: string;
 }
+/** What a moved app left where it was deployed before: on a server, or as a stack on a swarm (whose files are on a server). */
+export interface AppLeftCopy {
+  server_id?: string;
+  swarm_id?: string;
+  /** its compose project there; none once it was taken down */
+  project?: string;
+  /** the folder Vigil made for it there */
+  dir?: string;
+  /** the env file Vigil wrote in a folder that is not its own */
+  env?: { dir: string; path: string };
+}
 export interface AppInfo extends ResourceSaveInfo {
   adopted_container?: string;
   deployed_version?: string;
@@ -112,8 +123,10 @@ export interface AppInfo extends ResourceSaveInfo {
   first_seen_update?: number;
   /** when each service's newer image was first seen, and which one it is (its digest, tag or version) */
   update_seen?: Record<string, { at: number; what?: string }>;
-  /** the image (or version) each service was rolled back from: an auto update does not bring that one again */
+  /** the image (or version) each service was rolled back from last: an auto update does not bring that one again */
   rolled_back_from?: Record<string, string>;
+  /** every image, tag and version of each service an auto update does not bring again, that one with them */
+  held_back?: Record<string, string[]>;
   next_window_at?: number;
   services_with_update?: string[];
   digest_services?: string[];
@@ -126,6 +139,8 @@ export interface AppInfo extends ResourceSaveInfo {
   deployed_project_name?: string;
   /** the folder its first deploy used on the server (apps/<slug>): a rename keeps it, so nothing is left behind */
   deployed_dir?: string;
+  /** what it left on the servers and swarms it ran on before it was moved */
+  left_on?: AppLeftCopy[];
   /** when what it runs was last changed (its config, or a file of it), and the change its last deploy ran (-1: another) */
   changed_at?: number;
   deployed_change?: number;
@@ -213,6 +228,9 @@ export interface ServerInfo extends ResourceSaveInfo {
   connection?: 'inbound' | 'outbound' | 'local';
   last_seen?: number;
   public_key_seen?: string;
+  /** the ID of its Docker engine, and of the swarm it manages: two records with the same one are one machine (one swarm) */
+  engine_id?: string;
+  cluster_id?: string;
 }
 export type EmptyInfo = ResourceSaveInfo;
 /** What Core keeps of a sandbox's last deploy: the name and server it was made with, until it is made again. */
@@ -557,6 +575,8 @@ export const ALERT_TYPES = [
   'ImageUpdateBlocked',
   // a volume backup failed (open until the next good backup of that volume)
   'VolumeBackupFailed',
+  // a restore cleared a volume and did not fill it (open until a restore of that volume is through)
+  'VolumeRestoreIncomplete',
   // the secrets password was given wrong several times (an unlock, a change, a recovery key)
   'SecretsPasswordFailures',
   // a first sign-in through a provider made an account that waits for an admin (open until approved or denied)

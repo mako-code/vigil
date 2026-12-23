@@ -155,35 +155,64 @@ export function syncAccess(c: Pick<SecretSyncConfig, 'dest'>): SecretSyncAccess 
   return { needed, missing: g.missing, covered: g.covered, settings_url: g.settings_url };
 }
 
+type Wanted = { source: string; digest: string; secret_id: string };
+interface Source {
+  wanted: Map<string, Wanted>;
+  unusable: { name: string; source: string }[];
+  /** the names several secrets give, with those secrets */
+  clashes: Map<string, string[]>;
+  /** secrets a nearer folder has one of the same name for, which is the one pushed */
+  covered: { name: string; source: string; by: string }[];
+}
 /** What Vigil has for a sync now: each GitHub name with the secret it comes from and its value's digest (never the value). */
-function sourceOf(
-  c: SecretSyncConfig,
-  env: SecretEnv,
-): { wanted: Map<string, { source: string; digest: string; secret_id: string }>; unusable: { name: string; source: string }[] } {
-  const wanted = new Map<string, { source: string; digest: string; secret_id: string }>();
+function sourceOf(c: SecretSyncConfig, env: SecretEnv): Source {
+  const usable: (Wanted & { name: string; own: string; path: string })[] = [];
   const unusable: { name: string; source: string }[] = [];
   const skip = new Set(c.exclude);
-  // the folder's own names win over a deeper folder's of the same name (the nearer one first)
-  const secrets = listSecrets({ path: c.source.path, recursive: c.source.recursive }).sort((a, b) => a.path.length - b.path.length);
-  for (const s of secrets) {
+  for (const s of listSecrets({ path: c.source.path, recursive: c.source.recursive })) {
     if (skip.has(s.name)) continue;
     const hit = valueIn(s, { env_id: env.id, path: s.path, scopes: [] });
     if (!hit) continue;
     const gh = githubNameFor(c, s.name);
     const source = `${s.path === '/' ? '' : s.path}/${s.name}`;
     if (!githubSecretNameOk(gh)) unusable.push({ name: gh, source });
-    else if (!wanted.has(gh)) wanted.set(gh, { source, digest: hit.version.digest, secret_id: s.id });
+    else
+      usable.push({
+        name: gh,
+        source,
+        digest: hit.version.digest,
+        secret_id: s.id,
+        own: s.name,
+        path: s.path,
+      });
   }
-  return { wanted, unusable };
+  // one name on GitHub holds one secret. A folder's own wins over one of the same name in the folders under it. Where several
+  // others give the same (in capitals, renamed onto each other, or of the same name in two folders beside each other)
+  // none is pushed: whichever Vigil picked, the other's value would stand under its name
+  const wanted: Source['wanted'] = new Map();
+  const clashes: Source['clashes'] = new Map();
+  const covered: Source['covered'] = [];
+  for (const [name, all] of Map.groupBy(usable, (x) => x.name)) {
+    const first = all.find((x) => all.every((y) => y === x || (y.own === x.own && y.path.startsWith(x.path === '/' ? '/' : `${x.path}/`))));
+    if (first) {
+      wanted.set(name, first);
+      for (const x of all) if (x !== first) covered.push({ name, source: x.source, by: first.source });
+    } else
+      clashes.set(
+        name,
+        all.map((x) => x.source),
+      );
+  }
+  return { wanted, unusable, clashes, covered };
 }
 
 /** Where every name stands, from what Vigil has, what it pushed and what GitHub listed when it was last asked. */
 function planSync(r: SyncRow): SecretSyncItem[] {
   const c = configOf(r);
   const env = findEnv(c.source.environment);
-  const { wanted, unusable } = env
+  const { wanted, unusable, clashes, covered }: Source = env
     ? sourceOf(c, env)
-    : { wanted: new Map<string, { source: string; digest: string; secret_id: string }>(), unusable: [] };
+    : { wanted: new Map(), unusable: [], clashes: new Map(), covered: [] };
   const pushed = new Map(itemsOf(r.id).map((i) => [i.name, i]));
   const remote = new Map(json<Remote[]>(r.remote, []).map((x) => [x.name.toUpperCase(), x]));
   const asked = r.checked_at !== null;
@@ -207,11 +236,24 @@ function planSync(r: SyncRow): SecretSyncItem[] {
     });
   }
   for (const [name, p] of pushed)
-    if (!wanted.has(name))
+    if (!wanted.has(name) && !clashes.has(name))
       out.push({ name, source: p.source, state: 'removed', pushed_at: p.pushed_at, remote_updated_at: remote.get(name)?.updated_at ?? '' });
   for (const [name, rem] of remote)
-    if (!wanted.has(name) && !pushed.has(name))
+    if (!wanted.has(name) && !pushed.has(name) && !clashes.has(name))
       out.push({ name, source: '', state: 'unmanaged', pushed_at: null, remote_updated_at: rem.updated_at });
+  // what GitHub holds under a name that clashes stays as it is, also what was pushed there before
+  for (const [name, sources] of clashes)
+    for (const source of sources)
+      out.push({
+        name,
+        source,
+        state: 'clash',
+        clashes_with: sources.filter((x) => x !== source),
+        pushed_at: pushed.get(name)?.pushed_at ?? null,
+        remote_updated_at: remote.get(name)?.updated_at ?? '',
+      });
+  for (const x of covered)
+    out.push({ name: x.name, source: x.source, state: 'covered', clashes_with: [x.by], pushed_at: null, remote_updated_at: '' });
   for (const u of unusable) out.push({ name: u.name, source: u.source, state: 'unusable', pushed_at: null, remote_updated_at: '' });
   return out.sort((a, b) => a.name.localeCompare(b.name));
 }

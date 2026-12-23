@@ -1449,8 +1449,8 @@ test('a secret with a quote is refused in a single-quoted env value (never cut i
     () => interpolateForCompose("KQ='${{ secrets.SX5_Q }}'", vars, 'env'),
     (e: Error) => /\$\{\{ secrets\.SX5_Q \}\}/.test(e.message) && !e.message.includes('tailPART77'),
   );
-  // any quoting is refused for such a secret in an env file (a double-quoted value leaked too)
-  assert.throws(() => interpolateForCompose('KQ="${{ secrets.SX5_Q }}"', vars, 'env'), /\$\{\{ secrets\.SX5_Q \}\}/);
+  // in double quotes it is written with what compose reads there escaped (shared secrets-in-compose.test.ts asks compose)
+  assert.equal(interpolateForCompose('KQ="${{ secrets.SX5_Q }}"', vars, 'env').text, 'KQ="pre5ec\'$$tailPART77"');
   assert.ok(secretForms("pre5ec'$tailPART77").includes('$tailPART77'));
   // through Core: the app deploy is refused with the variable's name, the value nowhere
   await v.write('CreateSecret', { name: 'SX5_Q', value: "pre5ec'$tailPART77", is_secret: true }).catch(() => {});
@@ -1570,11 +1570,10 @@ test('a secret compose would cut never goes into an env file; a whole single-quo
   const { interpolateForCompose } = await import('@vigil/shared');
   for (const value of ["a'b", 'a"b', 'a\\b', 'a\nb']) {
     const vars = new Map([['SX6_S', { value, is_secret: true }]]);
-    // a whole single-quoted value is read as it is: only a single quote or a line break is refused there
-    const lines = /['\n]/.test(value)
-      ? ['K=${{ secrets.SX6_S }}', "K='${{ secrets.SX6_S }}'", 'K="${{ secrets.SX6_S }}"', "K='x\n${{ secrets.SX6_S }}'"]
-      : // (alone on its line and unquoted it is put in single quotes: value-escaping.test.ts)
-        ['K=x${{ secrets.SX6_S }}', 'K="${{ secrets.SX6_S }}"', "K='x\n${{ secrets.SX6_S }}'", "K='${{ secrets.SX6_S }}' # note"];
+    // alone on its line, or in quotes closed on it, a value is written whole (shared secrets-in-compose.test.ts)
+    const lines = ['K=x${{ secrets.SX6_S }}', "K='x\n${{ secrets.SX6_S }}'"];
+    if (value.includes("'")) lines.push("K='${{ secrets.SX6_S }}'");
+    if (value.includes('\n')) lines.push('K=${{ secrets.SX6_S }}', 'K="${{ secrets.SX6_S }}"');
     for (const line of lines) {
       assert.throws(
         () => interpolateForCompose(line, vars, 'env'),
@@ -1591,7 +1590,7 @@ test('a secret compose would cut never goes into an env file; a whole single-quo
   // the refusal says how to write it
   assert.throws(
     () => interpolateForCompose('K=x${{ secrets.SX7_S }}', new Map([['SX7_S', { value: 'a"b', is_secret: true }]]), 'env'),
-    /single quotes/,
+    /in double quotes/,
   );
   // a plain value with a quote beside the secret ends the quoting early: then the line is not whole, and refused
   const both = new Map([
@@ -1911,7 +1910,7 @@ test('a secret an env file cannot hold refuses the deploy only; a deployed app i
     config: {
       server_id: 'local',
       compose: 'services:\n  a:\n    image: busybox:1.37\n    command: ["sh","-c","sleep 3600"]\n',
-      environment: 'K=${{ secrets.SX7_BS }}\n',
+      environment: 'K=x-${{ secrets.SX7_BS }}\n',
     },
   });
   const refusal = /cannot hold whole/;

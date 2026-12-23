@@ -291,7 +291,8 @@ export function releaseNotesUrl(labels: Record<string, unknown> | undefined | nu
 // ---------------------------------------------------------------- rewriting where a tag is written
 export type ComposeImageAt =
   | { kind: 'literal'; text: string }
-  | { kind: 'variable'; name: string }
+  /** repo: the image as written before its tag */
+  | { kind: 'variable'; name: string; repo: string }
   /** found: the service writes an image, in a form Vigil does not change */
   | { kind: 'none'; why: string; found?: boolean };
 
@@ -323,7 +324,7 @@ export function composeImageAt(compose: string, service: string): ComposeImageAt
   if (!v.includes('$')) return { kind: 'literal', text: v };
   const held = tagVariable(v);
   return held
-    ? { kind: 'variable', name: held.name }
+    ? { kind: 'variable', name: held.name, repo: held.repo }
     : { kind: 'none', why: `${service}'s image is built from variables (${v})`, found: true };
 }
 
@@ -423,7 +424,7 @@ export function setEnvValue(env: string, name: string, value: string): { text?: 
 }
 
 /** A compose service's `image:` value as written (variables and all), or undefined when it writes none. */
-function composeImageText(compose: string, service: string): string | undefined {
+export function composeImageLine(compose: string, service: string): string | undefined {
   const doc = parseDocument(compose);
   if (doc.errors.length) return undefined;
   const services = doc.get('services', true);
@@ -496,7 +497,7 @@ export function planAppImages(o: {
     let file = '';
     const files = o.ui && compose !== undefined ? [{ path: o.files[0]!.path, contents: compose }] : o.files;
     for (const f of files) {
-      const t = composeImageText(f.contents, service);
+      const t = composeImageLine(f.contents, service);
       if (t !== undefined) {
         text = t;
         file = f.path;

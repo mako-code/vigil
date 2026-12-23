@@ -96,7 +96,7 @@ Each build has a version, `major.minor.patch`. With **Count up each build** (`bu
 | `latest` | **Tag latest** (`tag_latest`) | `acme/api:latest` |
 | the version, and its major and minor | **Tag the version** (`tag_version`) | `acme/api:1.4.2`, `acme/api:1.4`, `acme/api:1` |
 | the commit | **Tag the commit** (`tag_commit`) | `acme/api:3f9c2a1` |
-| one of your own, also added to the others as a suffix | **Extra tag** (`image_tag`) | `acme/api:edge`, `acme/api:1.4.2-edge`, `acme/api:latest-edge` |
+| one of your own, also added to the others as a suffix | **Extra image tag** (`image_tag`) | `acme/api:edge`, `acme/api:1.4.2-edge`, `acme/api:latest-edge` |
 
 With none of these, a build is still tagged `latest`.
 
@@ -182,7 +182,9 @@ The **AMI** (`ami_id`) must be an image with Docker and the Vigil agent on it, l
 }
 ```
 
-If EC2 refuses to terminate the instance, a **Build machine left running** alert (`BuildMachineLeftRunning`, Critical) opens on the build, naming the instance and its region, so you can terminate it in the EC2 console before it costs more.
+Core writes each instance down before it launches it. If Core stops during a build, for example for an upgrade, it terminates the instance as it stops. If Core is killed or the server loses power, it terminates the instance when it starts again.
+
+If EC2 refuses to terminate the instance, a **Build machine left running** alert (`BuildMachineLeftRunning`, Critical) opens on the build, naming the instance and its region, so you can terminate it in the EC2 console before it costs more. Core tries again every five minutes, and the alert resolves once the instance is gone.
 
 ### Trying and removing a machine
 

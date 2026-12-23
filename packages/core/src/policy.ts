@@ -289,20 +289,50 @@ export const twoStepWidened = (was: SecurityPolicy['two_step'], next: SecurityPo
 export const twoStepCounts = (policy: Pick<SecurityPolicy, 'two_step'> = securityPolicy()): TwoStepCounts =>
   policy.two_step.required === 'off' ? 'any' : (policy.two_step.counts ?? 'any');
 
-/** The ids of the groups a policy names: each by its id, or (as VIGIL_SECURITY_POLICY can only say it) by its name. */
-const namedGroups = (groups: string[]): string[] =>
-  core.db
+/** groups renamed while the environment's policy named them: the name it says, and the groups that had it */
+const RENAMED_KV = 'policy_groups_renamed';
+type Renamed = Record<string, string[]>;
+/**
+ * The ids of the groups a policy names: each by its id, or (as VIGIL_SECURITY_POLICY can only say it) by its name, also
+ * the one it had before a rename.
+ */
+const namedGroups = (named: string[]): string[] => {
+  const renamed = core.db.kvGet<Renamed>(RENAMED_KV) ?? {};
+  const groups = [...named, ...named.flatMap((n) => (Object.hasOwn(renamed, n) ? renamed[n]! : []))];
+  return core.db
     .all<{ id: string }>(
       'SELECT id FROM user_groups WHERE id IN (SELECT value FROM json_each(?)) OR name IN (SELECT value FROM json_each(?))',
       JSON.stringify(groups),
-      JSON.stringify(groups),
+      JSON.stringify(named),
     )
     .map((r) => r.id);
+};
+/** The policy as it is shown: a group it names by a name it had before is named by its id, so the page finds it. */
+export function policyShown(): SecurityPolicyRecord {
+  const p = securityPolicy();
+  const groups = p.two_step.groups.flatMap((g) => {
+    const ids = namedGroups([g]);
+    return ids.length === 1 ? ids : [g];
+  });
+  return { ...p, two_step: { ...p.two_step, groups } };
+}
 /** Refuses to delete a group while the policy asks its members for two-step sign-in: gone, it would ask nobody, unsaid. */
 export function refuseWhilePolicyNames(g: { id: string; name: string }) {
   const t = securityPolicy().two_step;
   if (t.required === 'groups' && namedGroups(t.groups).includes(g.id))
     throw new HttpError(409, { code: 'err.policy.theGroupIsNamed', params: { name: g.name } });
+}
+
+/**
+ * A group is about to get another name. VIGIL_SECURITY_POLICY can only name it by the one it had, so that name goes on
+ * meaning this group: under the new one the requirement would otherwise end unsaid. (By its id, a rename changes nothing.)
+ */
+export function noteGroupRename(g: { id: string; name: string }) {
+  const t = securityPolicy().two_step;
+  if (t.required !== 'groups' || !t.groups.includes(g.name)) return;
+  const renamed = core.db.kvGet<Renamed>(RENAMED_KV) ?? {};
+  const had = Object.hasOwn(renamed, g.name) ? renamed[g.name]! : [];
+  core.db.kvSet(RENAMED_KV, { ...renamed, [g.name]: [...new Set([...had, g.id])] });
 }
 
 /** Save a checked policy. Returns the record and what changed. */

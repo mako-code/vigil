@@ -490,6 +490,8 @@ export interface AuditQuery {
   outcome?: string;
   ip?: string;
   q?: string;
+  /** Also match these actions, whose words in the reader's language contain `q`. */
+  q_actions?: string[];
   /** Read the next matching events after this sequence, newest first within each page. */
   after_seq?: number;
   before_seq?: number;
@@ -518,9 +520,9 @@ function whereOf(o: AuditQuery): { sql: string; args: unknown[] } {
   if (typeof o.q === 'string' && o.q.trim()) {
     const q = like(o.q.trim().slice(0, 120));
     where.push(
-      "(action LIKE ? ESCAPE '\\' OR actor_name LIKE ? ESCAPE '\\' OR target_name LIKE ? ESCAPE '\\' OR ip LIKE ? ESCAPE '\\' OR details LIKE ? ESCAPE '\\' OR reason_code LIKE ? ESCAPE '\\')",
+      "(action LIKE ? ESCAPE '\\' OR action IN (SELECT value FROM json_each(?)) OR actor_name LIKE ? ESCAPE '\\' OR target_name LIKE ? ESCAPE '\\' OR ip LIKE ? ESCAPE '\\' OR details LIKE ? ESCAPE '\\' OR reason_code LIKE ? ESCAPE '\\')",
     );
-    args.push(q, q, q, q, q, q);
+    args.push(q, JSON.stringify(words(o.q_actions, 200).filter(isAuditAction)), q, q, q, q, q);
   }
   if (typeof o.before_seq === 'number') (where.push('seq < ?'), args.push(o.before_seq));
   if (typeof o.after_seq === 'number') (where.push('seq > ?'), args.push(o.after_seq));

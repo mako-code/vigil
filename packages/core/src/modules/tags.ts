@@ -29,8 +29,12 @@ export function registerTags() {
     tagOwnerOrAdmin(p.tag, ctx.user);
     const t = core.db.get<{ id: string; name: string }>('SELECT * FROM tags WHERE id = ? OR name = ?', p.tag, p.tag);
     if (!t) throw new HttpError(404, { code: 'err.misc.noSuchTag' });
-    core.db.run('UPDATE tags SET name = ? WHERE id = ?', p.name.trim(), t.id);
-    recordWrite('RenameTag', SYS, ctx.user, `Renamed the tag ${t.name} to ${p.name.trim()}`);
+    const name = p.name?.trim();
+    if (!name) throw new HttpError(400, { code: 'err.misc.aTagNeedsAName' });
+    if (core.db.get('SELECT 1 FROM tags WHERE name = ? AND id != ?', name, t.id))
+      throw new HttpError(409, { code: 'err.usersAdmin.nameExists', params: { name } });
+    core.db.run('UPDATE tags SET name = ? WHERE id = ?', name, t.id);
+    recordWrite('RenameTag', SYS, ctx.user, `Renamed the tag ${t.name} to ${name}`);
     return core.db.get('SELECT * FROM tags WHERE id = ?', t.id);
   });
   write('UpdateTagColor', (p: { tag: string; color: TagColor }, ctx) => {

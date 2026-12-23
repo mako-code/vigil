@@ -30,7 +30,7 @@ Choose who must have a second step: nobody, admins, everyone, or the members of 
 
 - **Time to set it up** is counted from when the requirement began for a person: the save that asked for it, or the day they joined a group it names or became an admin. Until then they work as before, and [the card on their account page](./two-step#the-card) says what is missing and by when. The users list marks them **Two-step due**; its **Two-step** column says **On** for anyone who has a second step, also one that does not count for the policy.
 - After that, their session can do one thing: set two-step sign-in up. Every other page, the API, their API keys and their open terminals are refused until it is done. Setting it up opens everything again at once.
-- A group the policy names cannot be deleted. If one is gone all the same, the page says so, and a policy whose only group is gone stays at **Chosen groups** until you choose another.
+- A group the policy names cannot be deleted. You can rename it: the requirement stays with the group, also when `VIGIL_SECURITY_POLICY` names it by its old name (a new group with that name is asked too). If one is gone all the same, the page says so, and a policy whose only group is gone stays at **Chosen groups** until you choose another.
 - Service users are never asked. Their API keys follow the rules for keys below.
 - **Trust the provider's two-step check**: a single sign-on counts as two-step when your provider says it asked for a second factor, so people are not asked twice (the `amr` claim of its ID token holds `mfa`, `otp`, `hwk` or `swk`). With this off, Vigil always asks for its own second step after single sign-on. Nobody can switch this for themselves.
 

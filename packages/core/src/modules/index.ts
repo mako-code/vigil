@@ -6,6 +6,7 @@ import { startApprovals } from '../approvals.ts';
 import { startScanSchedule } from './scans.ts';
 import { startDirectoryChecks } from '../ldap.ts';
 import { registerResourceApi } from './resources-api.ts';
+import { writeOnStart } from '../db.ts';
 import { backfillOrigin, backfillSavedBy } from '../resources.ts';
 import { registerServers } from './servers.ts';
 import { registerApps } from './apps.ts';
@@ -16,7 +17,7 @@ import { registerProviderAccounts } from './provider-accounts.ts';
 import { registerOnboardingKeys } from './onboarding-keys.ts';
 import { registerCoreBackup } from './core-backup.ts';
 import { registerBackground, startResourcePolling } from './background.ts';
-import { registerBuildMachines } from './build-machines.ts';
+import { registerBuildMachines, startBuildMachineCleanup } from './build-machines.ts';
 import { registerBuilds } from './builds.ts';
 import { registerWorkflows, startWorkflowScheduler } from './workflows.ts';
 import { registerSync, startBlueprintRefresh } from './sync.ts';
@@ -38,7 +39,7 @@ import { registerDiagnostics } from './diagnostics.ts';
 import { registerSandboxes } from './sandboxes.ts';
 import { registerWorkflowTemplates } from './workflow-templates.ts';
 import { registerContainerCare } from './container-care.ts';
-import { registerVolumes, startVolumeAlertCleanup } from './volumes.ts';
+import { registerVolumes, startVolumeAlertCleanup, startVolumeWork } from './volumes.ts';
 import { registerTemplateSources, startTemplateRefresh } from './template-sources.ts';
 import { registerLists } from './lists.ts';
 import { registerSecretsPassword } from './secrets-password.ts';
@@ -67,8 +68,8 @@ import { registerSecretUseCheck } from '../secrets.ts';
 export function registerAll() {
   // an execution that asks its person for proof (`proof` in EXECUTIONS) asks it this way
   setExecutionProver(proveItIsYou);
-  backfillSavedBy();
-  backfillOrigin();
+  writeOnStart('Who last saved what', backfillSavedBy);
+  writeOnStart('Who made what', backfillOrigin);
   registerResourceApi();
   registerServers();
   registerApps();
@@ -153,4 +154,6 @@ export function startModuleJobs() {
   startShareCleanup();
   startSecretRotation();
   startVolumeAlertCleanup();
+  startBuildMachineCleanup();
+  startVolumeWork();
 }

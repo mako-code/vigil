@@ -199,9 +199,9 @@ export function slug(name: string): string {
     .normalize('NFKD')
     .replace(/[\u0300-\u036f]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-+|(?<!-)-+$/g, '')
     .slice(0, 32)
-    .replace(/-+$/, '');
+    .replace(/(?<!-)-+$/, '');
 }
 
 const text = (v: unknown, max: number) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
@@ -284,7 +284,7 @@ const PROTOCOL_FIELDS = [
 ] as const;
 /** The addresses the client secret is sent to. */
 const secretGoesTo = (p: Pick<StoredProvider, 'kind' | 'issuer' | 'token_url'>) =>
-  p.kind === 'oidc' ? p.issuer.replace(/\/+$/, '') : p.token_url;
+  p.kind === 'oidc' ? p.issuer.replace(/(?<!\/)\/+$/, '') : p.token_url;
 
 /** A provider as it would be saved: every field checked, `prev` filling what was not sent. Nothing is written. */
 export function cleanProvider(p: ProviderInput, prev?: StoredProvider): StoredProvider {
@@ -630,7 +630,7 @@ function uniqueUsername(raw: string): string {
     raw
       .normalize('NFKC')
       .replace(/[^\w.@+-]+/g, '-')
-      .replace(/^-+|-+$/g, '')
+      .replace(/^-+|(?<!-)-+$/g, '')
       .slice(0, 56) || 'user';
   if (!/^[\w.@+-]{1,64}$/.test(base)) base = 'user';
   let name = base;

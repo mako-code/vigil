@@ -9,6 +9,7 @@ import { Choice, Choices, NameField, type FlowStep } from '../../components/NewF
 import { t, Msg } from '../../i18n';
 import { SelectInput, TextInput, namedIcon } from '../app-new/parts';
 import { LATEST, type ImageDraft } from './draft';
+import { hasDigest } from './image-ref';
 
 function SourceBody({ d }: { d: ImageDraft }) {
   const {
@@ -28,6 +29,7 @@ function SourceBody({ d }: { d: ImageDraft }) {
     setVersion,
     versions,
   } = d;
+  const digest = hasDigest(image);
   return (
     <div className="grid gap-5">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -86,12 +88,13 @@ function SourceBody({ d }: { d: ImageDraft }) {
             />
             <TextInput
               label={t('apps.tag')}
-              value={tag}
+              value={digest ? '' : tag}
               onInput={setTag}
-              placeholder={t('apps.latest2')}
+              readOnly={digest}
+              placeholder={digest ? undefined : t('apps.latest2')}
               mono
               error={d.tagProblem || undefined}
-              description={t('apps.aVersionToPinOr')}
+              description={digest ? t('apps.digestNeedsNoTag') : t('apps.aVersionToPinOr')}
             />
           </div>
           {/* only when there is an account to pull with: with none, "None" was all it could say */}

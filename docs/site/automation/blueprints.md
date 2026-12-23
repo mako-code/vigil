@@ -33,7 +33,7 @@ A document has these keys:
 | `after` | an app only: the apps it deploys after |
 | `config` | its settings, by the names the [resource configuration](/reference/resources) gives |
 
-A file may hold several documents, separated by `---`. Vigil reads `.yaml`, `.yml` and `.json` files. Point a blueprint at a folder and it reads every such file inside, at any depth; a YAML file there with no `kind` in it at all (a compose file next to your Vigil files, say) is left out.
+A file may hold several documents, separated by `---`. Vigil reads `.yaml`, `.yml` and `.json` files. Point a blueprint at a folder and it reads every such file inside, at any depth; another tool's file there is left out: one with no `kind` in it at all (a compose file, a chart's `values.yaml`), a template, a Kubernetes file (`apiVersion`). Files are UTF-8 text.
 
 ### A whole fleet
 
@@ -344,7 +344,7 @@ A `UserGroup` document says who is in the group and what it may do:
 
 See [Permissions](/security/permissions) for what each level allows.
 
-A username the files name that no account has is left out, and the run says so (`no such users: ada`). The name is reserved from then on, in a group's `users` and in a role's `bindings.users` alike: nobody can rename their account to `ada`, sign up as `ada`, or get `ada` from a first sign-in through a provider, because the next apply would put them in the group. Only an admin gives a reserved name to an account, by creating or inviting it (a SCIM connection and directory sign-in count too). That holds for a person who left as well: delete Ada's account and `ada` stays hers in the files until you take the line out. A name is free again once no blueprint's files name it.
+A username the files name that no account has is left out: the plan warns of it at its line, the run says so (`no such users: ada`), and the rest of the group applies. The name is reserved from then on, in a group's `users` and in a role's `bindings.users` alike: nobody can rename their account to `ada`, sign up as `ada`, or get `ada` from a first sign-in through a provider, because the next apply would put them in the group. Only an admin gives a reserved name to an account, by creating or inviting it (a SCIM connection and directory sign-in count too). That holds for a person who left as well: delete Ada's account and `ada` stays hers in the files until you take the line out. A name is free again once no blueprint's files name it.
 
 Vigil learns the names when it reads the files. Name people who have an account already, and take a name out of the files when its person leaves.
 
@@ -391,7 +391,7 @@ vigil/apps/api.yaml:4:11  There is no server named web-3. Servers: web-1, web-2
 vigil/secrets.yaml:9:1  Secret LOG_LEVEL (staging) is declared twice, the other is at vigil/secrets.yaml:1
 ```
 
-**Errors stop the whole plan.** While any is left, nothing is applied, not even the files without one: its **Overview** lists them under "The files have errors: nothing is applied until they are fixed". A YAML mistake, a value a setting does not take, a name that does not exist and a resource declared twice are errors.
+**Errors stop the whole plan.** While any is left, nothing is applied, not even the files without one: its **Overview** lists them under "The files have errors: nothing is applied until they are fixed". A YAML mistake, a value a setting does not take, a name that does not exist and a resource declared twice are errors. One thing is no error there: a file found in a folder that declares nothing else and has a YAML mistake. It is a warning at its line, and the other files apply; `vigil validate` fails on it.
 
 **An unknown key is a warning in the app.** The plan goes ahead without it, so a file written for a newer Vigil does not stop an older one. `vigil validate` treats it as an error, so CI catches the typo.
 
@@ -462,6 +462,15 @@ With the switch off, the files are still an admin of everything else the bluepri
 A blueprint's page has **Overview** (with the number of changes waiting on its tab), **Files**, **Runs** and **Settings**; **Export everything** is under **More**. The header says **Its files have errors** when the files were read and something in them is refused, and **Its files cannot be read** when they could not be read at all.
 
 - **A path that cannot be read deletes nothing**: with **Delete what the files leave out** on, a path that is not there, or folders that hold no blueprint file (an unmounted disk, say), stop every delete. Applying still creates and updates what the other paths declare, and the run ends as failed, naming the path.
+- **A file that cannot be read deletes nothing it may declare**: with **Delete what the files leave out** on, a delete is held when a file Vigil could not read may declare that very thing, and only that delete. That is so when the name stands in a file with a YAML mistake, and when the file that declared it is still there and declares nothing any more: it is empty, a Git LFS pointer, not UTF-8 text, or its `kind` is gone. The plan and the run name the file, the line and what was not deleted, and everything else applies:
+
+  ```text
+  warning: vigil/apps/db.yaml:4:1  This is not valid YAML: …
+  warning: vigil/apps/db.yaml:4:1  Not deleted, though the files as read leave it out: db. It may be declared here
+  ```
+
+  The same holds when the file now has a name Vigil does not read, beside where it was (`db.yaml.bak`, `db.txt`), or lies behind a link to a folder in a repository. Mend the file, or take it away if the delete is what you want. A file whose document you commented out holds nothing.
+- **A secret's value that is skipped keeps the stored one**: when its `env` or `target` isn't there, the stored values of that name for one environment, server or swarm are kept, and the plan says so. A mistyped `env` keeps the base value too, unless the files declare it elsewhere.
 - **Overview** shows what applying the files would change: each resource, secret, group and role to create, update or delete, as a diff, the deploys it would run, and the problems, each at its `file:line:col`. It is worked out again when the repository changes, on **Refresh** (`RefreshBlueprintPlan`), and on a push to its webhook (`/listener/github/blueprint/<name>/refresh`). Beside it: **How it works** (where its files are, what it manages, what happens to resources the files leave out, how it runs), its webhooks and its last runs.
 - **Files** shows the YAML the blueprint reads. A blueprint written in the app has one editor, named `vigil.yaml`; one from git or Core's host shows each of its files.
 - **Export everything**, under **More**, opens everything you can read as YAML in a panel, with **Copy** and **Download** (`vigil.yaml`).
@@ -505,8 +514,12 @@ Commit edits your files the way you would:
 
 - **Each resource is changed in the file that declares it**, and nothing else there moves: comments, the order of keys, blank lines and anchors stay. A changed value is replaced where it is.
 - **A value that comes from an anchor is left alone.** The document that uses it gets a key of its own with the new value, so the other documents sharing the anchor do not change.
-- **A new resource gets a file of its own**, `<kind's folder>/<name>.yaml` under the blueprint's first path (`vigil/apps/cache.yaml`), or goes at the end of the blueprint's file when its path is a single file.
+- **A new resource gets a file of its own**, `<kind's folder>/<name>.yaml` under the blueprint's first path (`vigil/apps/cache.yaml`), or goes at the end of the blueprint's file when its path is a single YAML file.
 - **A resource deleted in Vigil leaves its file**: its document is taken out, and a file left with nothing in it is removed. What the files declare and Vigil never had, such as a file a colleague pushed since the last apply, stays, and the run names it.
+- **What a colleague changed in the files and nobody applied is left alone**: Vigil's version of that resource is not written over it, and the run names it under **Changed in the files**. Apply the blueprint to take the files' version, or change the file to say what you want to keep. With **Delete what the files leave out** on, a document taken out of the files is left out the same way.
+- **What is written reads back the same.** Vigil reads the edited file before it writes it. When an edit in place would not say what Vigil holds, that one document is written whole (its comments go). A resource that a file with a mistake in it may declare is not written a second time somewhere else: the run names it and the file, and writes the rest.
+- **What only the files say stays**: an app's `deploy` and `after`, and keys that start with `x-`.
+- **A `.json` file stays JSON.** A file in which nothing changed is not written. It holds one document, so a new resource goes to the first resource path that is a folder or a YAML file; with none, the run says it was not written.
 - **Secrets never go into the files.** Secret settings are written as `********` and a secret's value is left out; both keep what Vigil holds when the files are applied again.
 
 ## Checking files before they land {#ci}
@@ -552,7 +565,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - uses: mako-code/vigil/actions/blueprint-plan@v1.1.0
+      - uses: mako-code/vigil/actions/blueprint-plan@v1.1.5
         with:
           url: https://vigil.example.com
           blueprint: fleet

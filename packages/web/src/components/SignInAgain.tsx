@@ -8,9 +8,9 @@ import { useEffect, useState } from 'react';
 import { Button } from '@/etro/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/etro/ui/dialog';
 import { LogOutIcon } from '@/etro/ui/icons';
-import { auth } from '../lib/api';
 import { useValue } from '../lib/signal';
 import { hostSignInAgain, signInAgain } from '../lib/sign-in-again';
+import { signOut } from '../lib/sign-out';
 import { store } from '../lib/store';
 import { t } from '../i18n';
 
@@ -28,9 +28,9 @@ export function SignInAgain() {
   const go = async () => {
     if (working) return;
     setWorking(true);
-    // signed out even when Core cannot be told (the next sign-in makes a new session either way)
-    await auth.logout().catch(() => {});
+    const out = await signOut(() => void go());
     setWorking(false);
+    if (!out) return;
     signInAgain.set(null);
     // nobody is signed in: the app draws the sign-in page, at this address
     store.setUser(null);

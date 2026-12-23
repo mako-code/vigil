@@ -21,20 +21,23 @@ export { stableText, takeIn, type DraftState };
 // ---------------------------------------------------------------- the open drafts
 
 /** each mounted draft's dirtiness, by its owner, and what is typed in it as text */
-const open = new Map<object, { dirty: boolean; words?: () => string }>();
+const open = new Map<object, { dirty: boolean; words?: () => string; codes?: boolean }>();
 /** counts up when a draft starts, ends or changes its dirtiness */
 const draftsVersion = signal(0);
 
-/** Count `dirty` as an unsaved draft while the calling component lives; `words` is what is typed in it, to copy. */
-export function useTrackDraft(dirty: boolean, words?: () => string) {
+/**
+ * Count `dirty` as an unsaved draft while the calling component lives; `words` is what is typed in it, to copy. `codes`:
+ * it is recovery codes on screen, shown this once, and the question says so.
+ */
+export function useTrackDraft(dirty: boolean, words?: () => string, codes = false) {
   const owner = useMemo(() => ({}), []);
   const latest = useRef(words);
   latest.current = words;
   useEffect(() => {
     if (open.get(owner)?.dirty === dirty) return;
-    open.set(owner, { dirty, words: () => latest.current?.() ?? '' });
+    open.set(owner, { dirty, words: () => latest.current?.() ?? '', codes });
     draftsVersion.set((n) => n + 1);
-  }, [owner, dirty]);
+  }, [owner, dirty, codes]);
   useEffect(
     () => () => {
       open.delete(owner);
@@ -83,6 +86,8 @@ export function useDraftWords(): string {
 
 interface LeaveAsk {
   count: number;
+  /** recovery codes on screen would go */
+  codes: boolean;
   answer: (leave: boolean) => void;
 }
 /** the question on screen now (LeaveGuard draws it) */
@@ -96,6 +101,7 @@ export function mayLeave(): Promise<boolean> {
   waiting = new Promise<boolean>((resolve) => {
     asking.set({
       count: dirtyCount(),
+      codes: [...open.values()].some((x) => x.dirty && x.codes),
       answer: (leave) => {
         asking.set(null);
         waiting = null;
@@ -108,9 +114,11 @@ export function mayLeave(): Promise<boolean> {
 
 let forced = false;
 export const isForced = () => forced;
+/** The person said to leave (`mayLeave`) and the page goes for good (a sign-out): nothing asks a second time. */
+export const force = () => void (forced = true);
 
 window.addEventListener('beforeunload', (e) => {
-  if (!anyDirty()) return;
+  if (forced || !anyDirty()) return;
   e.preventDefault();
   // older engines want a string here before they ask
   e.returnValue = '';

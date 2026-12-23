@@ -3,7 +3,8 @@
  * every viewer as they happen (bus 'update_log'), and is written to the store as it changes (throttled).
  */
 import type { Log, ResourceTarget, StreamEvent, Run, User, Version } from '@vigil/shared';
-import { addLogText, ciNoteOf, EXECUTIONS, ResourceTargetSchema, UNSEEN_CAP } from '@vigil/shared';
+import { addLogText, ciNoteOf, EXECUTIONS, printed, ResourceTargetSchema, UNSEEN_CAP } from '@vigil/shared';
+import { coreText } from '@vigil/shared/i18n/core';
 import { bus } from './bus.ts';
 import { core } from './core.ts';
 import { json, newId } from './db.ts';
@@ -106,8 +107,7 @@ export class UpdateLog {
 
   private append(log: Log, stream: 'out' | 'err', text: string) {
     if (!text) return;
-    const field = stream === 'out' ? 'stdout' : 'stderr';
-    const offset = (log.cut?.[stream] ?? 0) + log[field].length;
+    const offset = printed(log, stream);
     addLogText(log, stream, text);
     bus.emit({
       type: 'update_log',
@@ -119,6 +119,23 @@ export class UpdateLog {
       offset,
       text,
     });
+  }
+
+  /**
+   * Sends what a finished log holds beyond what was streamed of it (`was`): a `run` event carries no output, so whoever
+   * follows the run has it from here. One that differs from what was streamed is read again instead (GetRun).
+   */
+  private tell(index: number, was: Log | undefined) {
+    const log = this.update.logs[index]!;
+    const at = { type: 'update_log' as const, id: this.id, target: this.update.target, stage: log.stage, log_index: index };
+    if (!was) bus.emit({ ...at, stream: 'stage', command: log.command });
+    for (const stream of ['out', 'err'] as const) {
+      const field = stream === 'out' ? 'stdout' : 'stderr';
+      const had = was?.[field] ?? '';
+      if (log[field].length > had.length && log[field].startsWith(had))
+        bus.emit({ ...at, stream, offset: (log.cut?.[stream] ?? 0) + had.length, text: log[field].slice(had.length) });
+    }
+    if (!was) bus.emit({ ...at, stream: 'end', success: log.success });
   }
 
   /** What is held goes into the current log, scrubbed whole. */
@@ -212,6 +229,12 @@ export class UpdateLog {
     }
   }
 
+  /** What it holds beside its logs changed (a workflow's steps): said, and written with the next save. */
+  changed() {
+    bus.emit({ type: 'run', run: this.update });
+    this.touch();
+  }
+
   /** A finished log (a step that did not stream, or one the agent returned whole). */
   push(log: Log) {
     log = scrubLog(log);
@@ -220,9 +243,11 @@ export class UpdateLog {
     // what is held belongs to the streamed copy: dropped with it when it is replaced, kept when it is not
     if (i >= 0) this.held = { out: '', err: '' };
     else this.release();
-    if (i >= 0) this.update.logs[i] = log;
-    else this.update.logs.push(log);
+    const was = this.update.logs[i];
+    const index = i >= 0 ? i : this.update.logs.length;
+    this.update.logs[index] = log;
     this.current = null;
+    this.tell(index, was);
     bus.emit({ type: 'run', run: this.update });
     this.touch();
   }
@@ -244,7 +269,8 @@ export class UpdateLog {
     // the streamed copy (and what it still held) gives way to the agent's complete logs
     this.held = { out: '', err: '' };
     this.current = null;
-    this.update.logs.splice(mark, this.update.logs.length - mark, ...logs.map(scrubLog));
+    const streamed = this.update.logs.splice(mark, this.update.logs.length - mark, ...logs.map(scrubLog));
+    for (const i of logs.keys()) if (!streamed[i] || streamed[i].stage === logs[i]!.stage) this.tell(mark + i, streamed[i]);
     bus.emit({ type: 'run', run: this.update });
     this.touch();
   }
@@ -667,25 +693,135 @@ export function updateCounts(user: User, o: { from?: number; to?: number } = {})
   return { from, to, runs, changes, types };
 }
 
-/** Activity left InProgress by a Core that stopped mid-run are closed as failed at boot. */
-export function closeInterruptedUpdates(keep: string[] = []) {
-  const rows = core.db.all<UpdateRow>("SELECT * FROM runs WHERE status != 'Complete'");
-  for (const r of rows) {
-    // an upgrade of Core, which the Core it started finishes (modules/upgrades.ts)
-    if (keep.includes(r.id)) continue;
-    const u = rowToUpdate(r);
-    u.logs.push({
-      stage: 'Interrupted',
-      command: '',
-      stdout: '',
-      stderr: 'Core restarted while this was running.',
-      success: false,
-      start_ts: Date.now(),
-      end_ts: Date.now(),
-    });
-    u.status = 'Complete';
-    u.success = false;
-    u.end_ts = Date.now();
-    save(u);
+// ------------------------------------------------------------------ runs a stop of Core cut off
+/** the runs closed on start and not announced yet, oldest first (kv): announced once, whatever happens in between */
+const UNTOLD = 'interrupted_runs';
+interface Untold {
+  id: string;
+  /** its operation and target */
+  of: string;
+}
+/** Told of every run a stop of Core cut off, once the modules listen: for what no `run` event finishes by itself. */
+const interruptedHooks: ((u: Run) => void)[] = [];
+export const onInterrupted = (f: (u: Run) => void) => void interruptedHooks.push(f);
+
+/** Why a run ended, when a stop of Core ended it: Core's own words, for its alert. */
+export const interruptedLog = (u: Run): Log | undefined => {
+  const l = u.logs.at(-1);
+  return l?.stage === 'Interrupted' && l.code ? l : undefined;
+};
+
+type CutStep = { status?: string; error?: string; error_said?: { code: string }; children?: CutStep[] };
+function closeSteps(steps: CutStep[]) {
+  for (const s of steps) {
+    if (s.children) closeSteps(s.children);
+    if (s.status === 'pending') s.status = 'notrun';
+    if (s.status !== 'running') continue;
+    s.status = 'failed';
+    s.error = coreText('err.run.interrupted');
+    s.error_said = { code: 'err.run.interrupted' };
   }
+}
+
+function closeInterrupted(id: string, quiet: boolean) {
+  const row = core.db.get<UpdateRow>('SELECT * FROM runs WHERE id = ?', id);
+  if (!row || row.status === 'Complete') return;
+  const u = rowToUpdate(row);
+  const now = Date.now();
+  for (const l of u.logs)
+    if (!l.end_ts) {
+      l.end_ts = now;
+      l.success = false;
+    }
+  const od = json<{ workflow?: { steps?: CutStep[] }; rolled_back?: { ok?: boolean } }>(u.other_data, {});
+  if (od.workflow?.steps) {
+    closeSteps(od.workflow.steps);
+    u.other_data = JSON.stringify(od);
+  }
+  const deploy = (u.operation === 'DeployApp' || u.operation === 'RollbackApp') && u.target.type === 'App' && !od.rolled_back?.ok;
+  const code = deploy ? 'err.run.deployInterrupted' : 'err.run.interrupted';
+  u.logs.push({ stage: 'Interrupted', command: '', stdout: '', stderr: coreText(code), success: false, start_ts: now, end_ts: now, code });
+  u.status = 'Complete';
+  u.success = false;
+  u.end_ts = now;
+  core.db.tx(() => {
+    save(u);
+    if (!quiet)
+      core.db.kvSet(UNTOLD, [
+        ...(core.db.kvGet<Untold[]>(UNTOLD) ?? []),
+        { id, of: `${u.operation}:${u.target.type}:${u.target.id}` } satisfies Untold,
+      ]);
+  });
+}
+
+/**
+ * Activity left InProgress by a Core that stopped mid-run is closed as failed at boot. One that cannot be written (a
+ * full disk) is tried again until it is, and never keeps Core from starting.
+ */
+export function closeInterruptedUpdates(keep: string[] = []) {
+  // an upgrade of Core is finished by the Core it started (modules/upgrades.ts)
+  const left = new Set(
+    core.db
+      .all<{ id: string }>("SELECT id FROM runs WHERE status != 'Complete' ORDER BY start_ts, rowid")
+      .map((r) => r.id)
+      .filter((id) => !keep.includes(id)),
+  );
+  // what ran when a restored backup was made is long over: closed without a word
+  const quiet = !!core.db.restored;
+  const close = () => {
+    try {
+      if (quiet) core.db.run('DELETE FROM kv WHERE key = ?', UNTOLD);
+      for (const id of left) {
+        closeInterrupted(id, quiet);
+        left.delete(id);
+      }
+    } catch (e) {
+      log.error(`${left.size} runs that were cut off could not be closed; trying again`, e);
+      setTimeout(close, 5000).unref();
+      return;
+    }
+    if (listening) announceNext();
+  };
+  close();
+}
+
+let listening = false;
+let announcing = false;
+
+/**
+ * Says the end of the runs a stop cut off, as any run's end is said (alerts, workflows, a commit's status), once the
+ * modules listen and agents have had a moment to connect. Of several runs of one thing on one target only the newest is
+ * news.
+ */
+export function announceInterrupted(delay = 5000) {
+  listening = true;
+  setTimeout(announceNext, delay).unref();
+}
+function announceNext() {
+  if (announcing) return;
+  announcing = true;
+  let wait = 0;
+  try {
+    const [next, ...rest] = core.db.kvGet<Untold[]>(UNTOLD) ?? [];
+    if (!next) return void (announcing = false);
+    // struck out first: a Core that stops here says it no second time
+    core.db.kvSet(UNTOLD, rest);
+    const u = getUpdate(next.id);
+    if (u) {
+      for (const f of interruptedHooks)
+        try {
+          f(u);
+        } catch (e) {
+          log.error('The end of a run that was cut off was not handled', e);
+        }
+      if (!rest.some((x) => x.of === next.of)) bus.emit({ type: 'run', run: u });
+    }
+  } catch (e) {
+    log.error('The runs that were cut off could not be announced; trying again', e);
+    wait = 5000;
+  }
+  setTimeout(() => {
+    announcing = false;
+    announceNext();
+  }, wait).unref();
 }

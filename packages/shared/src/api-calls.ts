@@ -708,6 +708,9 @@ export interface Reads {
         node?: string;
         platform?: string;
         secrets?: number;
+        unopened?: Unopened;
+        untrusted_forwarders?: string[];
+        ignored_settings?: IgnoredSetting[];
         version: string;
         uptime_s: number;
       };
@@ -1234,6 +1237,7 @@ export interface Reads {
             id: string;
           };
           target_name?: string;
+          made_secret?: boolean;
           path: string;
           name: string;
           key: string;
@@ -1334,7 +1338,7 @@ export interface Reads {
       unlocked: boolean;
     };
   };
-  /** One secret sync with every name and where it stands (new, changed, missing or drifted on GitHub, in sync, removed, unmanaged), and whether the GitHub App holds what it needs. Never a value. Admins only */
+  /** One secret sync with every name and where it stands (new, changed, missing or drifted on GitHub, in sync, removed, unmanaged, not a name GitHub takes, a clash: several secrets give the same name, and none of them is pushed, or covered: a nearer folder has one of the same name, which is pushed), and whether the GitHub App holds what it needs. Never a value. Admins only */
   GetSecretSync: {
     params: {
       sync: string;
@@ -1899,7 +1903,7 @@ export interface Reads {
   };
   ListAlertTypes: {
     params: Record<string, never>;
-    result: ("Test" | "SwarmUnhealthy" | "ServerUnreachable" | "ServerCpu" | "ServerMem" | "ServerDisk" | "ServerVersionMismatch" | "ContainerStateChange" | "AppStateChange" | "AppDeployFailed" | "CheckFailing" | "CertificateExpiring" | "AppImageUpdateAvailable" | "AppAutoUpdated" | "BuildMachineLeftRunning" | "BlueprintChangesPending" | "BuildFailed" | "WorkflowFailed" | "ScheduleRun" | "Custom" | "SandboxStopped" | "ImageVulnerabilities" | "ImageUpdateBlocked" | "VolumeBackupFailed" | "SecretsPasswordFailures" | "AccountWaitingForApproval" | "SecretInRepository" | "AuditForwardingFailing" | "SecretsChangedSinceDeploy" | "CoreDowngraded" | "AccountLocked" | "SuperAdminTransferred" | "CoreDatabaseRestored" | "BreakGlass" | "ApprovalRequested")[];
+    result: ("Test" | "SwarmUnhealthy" | "ServerUnreachable" | "ServerCpu" | "ServerMem" | "ServerDisk" | "ServerVersionMismatch" | "ContainerStateChange" | "AppStateChange" | "AppDeployFailed" | "CheckFailing" | "CertificateExpiring" | "AppImageUpdateAvailable" | "AppAutoUpdated" | "BuildMachineLeftRunning" | "BlueprintChangesPending" | "BuildFailed" | "WorkflowFailed" | "ScheduleRun" | "Custom" | "SandboxStopped" | "ImageVulnerabilities" | "ImageUpdateBlocked" | "VolumeBackupFailed" | "VolumeRestoreIncomplete" | "SecretsPasswordFailures" | "AccountWaitingForApproval" | "SecretInRepository" | "AuditForwardingFailing" | "SecretsChangedSinceDeploy" | "CoreDowngraded" | "AccountLocked" | "SuperAdminTransferred" | "CoreDatabaseRestored" | "BreakGlass" | "ApprovalRequested")[];
   };
   ListAllAppServices: {
     params: Record<string, never>;
@@ -1992,6 +1996,7 @@ export interface Reads {
       ran?: {
         [key: string]: RanImage;
       };
+      part?: string[];
       author_id?: string;
       id: string;
       ts: number;
@@ -2124,6 +2129,7 @@ export interface Reads {
       outcome?: string | null;
       ip?: string | null;
       q?: string | null;
+      q_actions?: string[] | null;
       after_seq?: number | null;
       before_seq?: number | null;
       limit?: number | null;
@@ -2748,7 +2754,7 @@ export interface Reads {
     };
     result: {
       level?: "Ok" | "Warning" | "Critical";
-      type?: "Custom" | "Test" | "SwarmUnhealthy" | "ServerUnreachable" | "ServerCpu" | "ServerMem" | "ServerDisk" | "ServerVersionMismatch" | "ContainerStateChange" | "AppStateChange" | "AppDeployFailed" | "CheckFailing" | "CertificateExpiring" | "AppImageUpdateAvailable" | "AppAutoUpdated" | "BuildMachineLeftRunning" | "BlueprintChangesPending" | "BuildFailed" | "WorkflowFailed" | "ScheduleRun" | "SandboxStopped" | "ImageVulnerabilities" | "ImageUpdateBlocked" | "VolumeBackupFailed" | "SecretsPasswordFailures" | "AccountWaitingForApproval" | "SecretInRepository" | "AuditForwardingFailing" | "SecretsChangedSinceDeploy" | "CoreDowngraded" | "AccountLocked" | "SuperAdminTransferred" | "CoreDatabaseRestored" | "BreakGlass" | "ApprovalRequested";
+      type?: "Custom" | "Test" | "SwarmUnhealthy" | "ServerUnreachable" | "ServerCpu" | "ServerMem" | "ServerDisk" | "ServerVersionMismatch" | "ContainerStateChange" | "AppStateChange" | "AppDeployFailed" | "CheckFailing" | "CertificateExpiring" | "AppImageUpdateAvailable" | "AppAutoUpdated" | "BuildMachineLeftRunning" | "BlueprintChangesPending" | "BuildFailed" | "WorkflowFailed" | "ScheduleRun" | "SandboxStopped" | "ImageVulnerabilities" | "ImageUpdateBlocked" | "VolumeBackupFailed" | "VolumeRestoreIncomplete" | "SecretsPasswordFailures" | "AccountWaitingForApproval" | "SecretInRepository" | "AuditForwardingFailing" | "SecretsChangedSinceDeploy" | "CoreDowngraded" | "AccountLocked" | "SuperAdminTransferred" | "CoreDatabaseRestored" | "BreakGlass" | "ApprovalRequested";
       resolved?: boolean;
       target?: {
         type: "App" | "Build" | "Blueprint" | "Workflow" | "Server" | "Swarm" | "NotificationChannel" | "Sandbox" | "System";
@@ -2756,6 +2762,10 @@ export interface Reads {
       };
       target_name?: string;
       title?: string;
+      error_said?: {
+        code: string;
+        params?: Record<string, unknown>;
+      };
       alert_id: string;
       id: string;
       ts: number;
@@ -2959,6 +2969,7 @@ export interface Reads {
           id: string;
         };
         target_name?: string;
+        made_secret?: boolean;
         path: string;
         name: string;
         key: string;
@@ -4689,6 +4700,7 @@ export interface Writes {
             id: string;
           };
           target_name?: string;
+          made_secret?: boolean;
           path: string;
           name: string;
           key: string;
@@ -4713,6 +4725,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -5696,6 +5709,7 @@ export interface Writes {
             id: string;
           };
           target_name?: string;
+          made_secret?: boolean;
           path: string;
           name: string;
           key: string;
@@ -5720,6 +5734,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -5753,7 +5768,7 @@ export interface Writes {
       ok: boolean;
     };
   };
-  /** Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported. */
+  /** Set many values at once from a dotenv, json or yaml text: one change. `dry_run: true` answers what it would do (new, changed, the same) without doing it. A new name is a secret unless `is_secret: false`, and any other stays what it is; `plain` names those that stay plain values, which everyone with View on them reads. `is_secret: true` makes them secrets, with every earlier version (`made_secret`). `unread`: the numbers of the lines of a dotenv text that hold no `NAME=value` Vigil can read, and so are not imported. */
   ImportSecrets: {
     params: {
       env?: string | null;
@@ -5768,27 +5783,12 @@ export interface Writes {
       source?: string | null;
     };
     result: {
-      status: "preview";
-      changes: ({
-        name: string;
-        key: string;
-        kind: "changed" | "new";
-      } | {
-        kind: "same";
-        name: string;
-        key: string;
-      })[];
       unread: number[];
+      plain?: string[];
+      status: "preview";
+      changes: ImportLine[];
     } | {
-      changes: ({
-        name: string;
-        key: string;
-        kind: "changed" | "new";
-      } | {
-        kind: "same";
-        name: string;
-        key: string;
-      })[];
+      changes: ImportLine[];
       unread: number[];
       change?: {
         items: {
@@ -5797,6 +5797,7 @@ export interface Writes {
             id: string;
           };
           target_name?: string;
+          made_secret?: boolean;
           path: string;
           name: string;
           key: string;
@@ -5821,6 +5822,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -6163,6 +6165,7 @@ export interface Writes {
             id: string;
           };
           target_name?: string;
+          made_secret?: boolean;
           path: string;
           name: string;
           key: string;
@@ -6187,6 +6190,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     } | {
@@ -6219,7 +6223,7 @@ export interface Writes {
       value: string;
     };
   };
-  /** Undo one applied change: every value it wrote goes back to what it was before it, as new versions. */
+  /** Undo one applied change: every value it wrote goes back to what it was before it, as new versions. Refused when a secret it wrote is gone, also when another has its name now. */
   RevertSecretChange: {
     params: {
       id?: string | null;
@@ -6233,6 +6237,7 @@ export interface Writes {
             id: string;
           };
           target_name?: string;
+          made_secret?: boolean;
           path: string;
           name: string;
           key: string;
@@ -6257,6 +6262,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -6323,6 +6329,7 @@ export interface Writes {
             id: string;
           };
           target_name?: string;
+          made_secret?: boolean;
           path: string;
           name: string;
           key: string;
@@ -6347,6 +6354,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -6505,7 +6513,7 @@ export interface Writes {
       ok: boolean;
     };
   };
-  /** One change to an environment: set, generate or remove values of names in folders. Needs Manage on each. In a protected environment the change waits (status "pending", with its `approval_id`) until someone else approves its request. With `target`, the values are for that server or swarm only (base environment). */
+  /** One change to an environment: set, generate or remove values of names in folders. Needs Manage on each. In a protected environment the change waits (status "pending", with its `approval_id`) until someone else approves its request. With `target`, the values are for that server or swarm only (base environment). `is_secret: true` makes a name that is plain a secret, with every earlier version of it (Manage wherever it has a value); left out, a new name is a secret and any other stays what it is. `plain` in the answer: the names that stay plain values, which everyone with View on them reads. */
   SetSecrets: {
     params: {
       env?: string | null;
@@ -6537,6 +6545,7 @@ export interface Writes {
             id: string;
           };
           target_name?: string;
+          made_secret?: boolean;
           path: string;
           name: string;
           key: string;
@@ -6561,6 +6570,7 @@ export interface Writes {
         summary: string;
         status: ChangeStatus;
       };
+      plain?: string[];
       status: "applied" | "pending" | "unchanged";
       change_id: string | null;
     };
@@ -6620,6 +6630,7 @@ export interface Writes {
     params: {
       user_group: string;
       users: string[];
+      was_users?: string[] | null;
     };
     result: {
       updated_at: number;
@@ -7361,6 +7372,7 @@ export interface Writes {
       };
       description?: string | null;
       tags?: string[] | null;
+      was_tags?: string[] | null;
       template?: boolean | null;
       base_permission?: {
         level: "None" | "View" | "Operate" | "Manage";
@@ -7773,6 +7785,17 @@ export interface Writes {
         destination?: "local" | "s3" | null;
         stop_containers?: boolean | null;
       }[];
+      was_rules?: {
+        id?: string | null;
+        enabled?: boolean | null;
+        volumes?: string | null;
+        schedule_format?: "English" | "Cron" | null;
+        schedule?: string | null;
+        keep_last?: number | null;
+        keep_days?: number | null;
+        destination?: "local" | "s3" | null;
+        stop_containers?: boolean | null;
+      }[];
       s3?: {
         endpoint?: string | null;
         bucket?: string | null;
@@ -8093,6 +8116,7 @@ export interface Executions {
       services?: string[] | null;
       remove_orphans?: boolean | null;
       timeout_s?: number | null;
+      left_on?: string | null;
     };
     result: Run;
   };
@@ -8317,8 +8341,9 @@ export interface Executions {
   };
   RollbackApp: {
     params: {
+      /** the deploy to go back to; left out after a deploy that failed, the last one before it that went well */
+      history_id?: string | null;
       app: string;
-      history_id: string;
     };
     result: Run;
   };
@@ -8438,7 +8463,7 @@ export interface Executions {
   };
   Sleep: {
     params: {
-      duration_ms?: number | null;
+      duration_ms?: number | string | null;
     };
     result: Run;
   };
@@ -8639,7 +8664,7 @@ type Alert = {
   level: "Ok" | "Warning" | "Critical";
   target: ResourceTarget;
   target_name?: string;
-  type: "Test" | "SwarmUnhealthy" | "ServerUnreachable" | "ServerCpu" | "ServerMem" | "ServerDisk" | "ServerVersionMismatch" | "ContainerStateChange" | "AppStateChange" | "AppDeployFailed" | "CheckFailing" | "CertificateExpiring" | "AppImageUpdateAvailable" | "AppAutoUpdated" | "BuildMachineLeftRunning" | "BlueprintChangesPending" | "BuildFailed" | "WorkflowFailed" | "ScheduleRun" | "Custom" | "SandboxStopped" | "ImageVulnerabilities" | "ImageUpdateBlocked" | "VolumeBackupFailed" | "SecretsPasswordFailures" | "AccountWaitingForApproval" | "SecretInRepository" | "AuditForwardingFailing" | "SecretsChangedSinceDeploy" | "CoreDowngraded" | "AccountLocked" | "SuperAdminTransferred" | "CoreDatabaseRestored" | "BreakGlass" | "ApprovalRequested";
+  type: "Test" | "SwarmUnhealthy" | "ServerUnreachable" | "ServerCpu" | "ServerMem" | "ServerDisk" | "ServerVersionMismatch" | "ContainerStateChange" | "AppStateChange" | "AppDeployFailed" | "CheckFailing" | "CertificateExpiring" | "AppImageUpdateAvailable" | "AppAutoUpdated" | "BuildMachineLeftRunning" | "BlueprintChangesPending" | "BuildFailed" | "WorkflowFailed" | "ScheduleRun" | "Custom" | "SandboxStopped" | "ImageVulnerabilities" | "ImageUpdateBlocked" | "VolumeBackupFailed" | "VolumeRestoreIncomplete" | "SecretsPasswordFailures" | "AccountWaitingForApproval" | "SecretInRepository" | "AuditForwardingFailing" | "SecretsChangedSinceDeploy" | "CoreDowngraded" | "AccountLocked" | "SuperAdminTransferred" | "CoreDatabaseRestored" | "BreakGlass" | "ApprovalRequested";
   data: Record<string, unknown>;
 };
 type AlertResult = Alert & {
@@ -8844,6 +8869,9 @@ type AppInfo = ResourceSaveInfo & {
   rolled_back_from?: {
     [key: string]: string;
   };
+  held_back?: {
+    [key: string]: string[];
+  };
   next_window_at?: number;
   services_with_update?: string[];
   digest_services?: string[];
@@ -8865,6 +8893,7 @@ type AppInfo = ResourceSaveInfo & {
   missing_files?: string[];
   deployed_project_name?: string;
   deployed_dir?: string;
+  left_on?: AppLeftCopy[];
   changed_at?: number;
   deployed_change?: number;
   deployed_settings?: string;
@@ -8884,6 +8913,16 @@ type AppInfo = ResourceSaveInfo & {
   };
   latest_file_digests?: {
     [key: string]: string | null;
+  };
+};
+type AppLeftCopy = {
+  server_id?: string;
+  swarm_id?: string;
+  project?: string;
+  dir?: string;
+  env?: {
+    dir: string;
+    path: string;
   };
 };
 type AppListInfo = {
@@ -8918,6 +8957,12 @@ type AppListInfo = {
   missing_files: string[];
   last_deployed_at?: number;
   changed: boolean;
+  left_on: {
+    type: "Server" | "Swarm";
+    id: string;
+    containers?: number;
+    running?: number;
+  }[];
   secrets_changed: string[];
   update_held?: string;
 };
@@ -9631,6 +9676,11 @@ type GroupMapRow = {
   directory: string;
   group: string;
 };
+type IgnoredSetting = {
+  name: string;
+  value: string;
+  used: string;
+};
 type IgnoreEntry = {
   id: string;
   until?: string;
@@ -9699,6 +9749,12 @@ type ImportedItem = {
   handed_over_at: number | null;
 };
 type ImportGroup = "servers" | "apps" | "builds" | "workflows" | "blueprints" | "secrets" | "git" | "registries" | "channels" | "tags" | "people";
+type ImportLine = {
+  name: string;
+  key: string;
+  kind: "new" | "changed" | "same";
+  made_secret?: boolean;
+};
 type ImportOutcome = {
   row: string;
   status: "imported" | "merged" | "skipped" | "already" | "failed";
@@ -10486,6 +10542,7 @@ type SecretSyncItem = {
   state: SyncItemState;
   pushed_at: number | null;
   remote_updated_at: string;
+  clashes_with?: string[];
   replaces?: boolean;
 };
 type SecurityPolicy = {
@@ -10696,6 +10753,8 @@ type ServerInfo = ResourceSaveInfo & {
   connection?: "inbound" | "outbound" | "local";
   last_seen?: number;
   public_key_seen?: string;
+  engine_id?: string;
+  cluster_id?: string;
 };
 type ServerListInfo = {
   region: string;
@@ -10984,7 +11043,7 @@ type SyncDiff = {
   line?: number;
   col?: number;
 };
-type SyncItemState = "new" | "changed" | "missing" | "drifted" | "in_sync" | "removed" | "unmanaged" | "unusable";
+type SyncItemState = "new" | "changed" | "missing" | "drifted" | "in_sync" | "removed" | "unmanaged" | "unusable" | "clash" | "covered";
 type SystemInformation = {
   name?: string;
   os?: string;
@@ -11031,6 +11090,7 @@ type SystemStats = {
   swap_total_gb: number;
   swap_used_gb: number;
   disks: DiskUsage[];
+  disks_unseen?: string[];
   disk_read_bps: number;
   disk_write_bps: number;
   network: NetworkUsage[];
@@ -11137,6 +11197,21 @@ type TwoStepStatus = {
 };
 type TwoStepStatusResult = TwoStepStatus & {
   deadline: number;
+};
+type Unopened = {
+  secrets: UnopenedSecret[];
+  accounts: string[];
+  others?: UnopenedOther[];
+};
+type UnopenedOther = {
+  kind: "resource" | "git_account" | "registry_account" | "github_app" | "directory" | "sign_in_provider" | "audit_sink" | "volume_backups";
+  type?: "Server" | "Swarm" | "App" | "Build" | "Workflow" | "Blueprint" | "NotificationChannel" | "Sandbox";
+  name: string;
+};
+type UnopenedSecret = {
+  key: string;
+  env: string;
+  target?: string;
 };
 type UpgradeChannel = {
   core_image: string;
@@ -11509,6 +11584,7 @@ type WorkflowListInfo = {
   schedules: number;
   schedule?: string;
   schedule_format?: "English" | "Cron";
+  schedule_timezone?: string;
   events: number;
   inputs: number;
 };

@@ -11,7 +11,7 @@ test('release checks the Git index and refuses unexpected arguments before editi
   const root = new URL('../../../', import.meta.url);
   mkdirSync(join(cwd, 'scripts'));
   mkdirSync(join(cwd, 'nested'));
-  for (const file of ['scripts/release.mjs', '.gitignore']) copyFileSync(new URL(file, root), join(cwd, file));
+  for (const file of ['scripts/release.mjs', 'scripts/doc-versions.mts', '.gitignore']) copyFileSync(new URL(file, root), join(cwd, file));
   const git = (...args: string[]) => execFileSync('git', args, { cwd, encoding: 'utf8' });
   const run = (...args: string[]) => spawnSync(process.execPath, ['scripts/release.mjs', ...args], { cwd, encoding: 'utf8' });
   git('init', '-q');

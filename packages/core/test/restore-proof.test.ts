@@ -137,7 +137,7 @@ test('a restore asks its admin for proof, is on record after it, and raises a Cr
       'denied:err.authExtra.proofWanted',
       'denied:err.authExtra.proofWanted',
       // (a wrong code for an account with a password is answered as its wrong password is)
-      'denied:err.authExtra.thatPasswordIsNotRight',
+      'denied:err.authExtra.thatCodeIsNotRight',
       'denied:err.authExtra.thatPasswordIsNotRight',
       'success:',
     ]);

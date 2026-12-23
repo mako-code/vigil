@@ -19,7 +19,10 @@ type Fault =
   | { code: 'err.api.paramValue'; allowed: string };
 type Result = { ok: true; value: unknown } | { ok: false; field: string; fault: Fault };
 
-const NUMBER = /^\s*-?(\d+\.?\d*|\.\d+)([eE][+-]?\d+)?\s*$/;
+/** a number written as text; no number is longer than this, and a longer text is not looked at */
+const NUMBER = /^\s*-?(\d+(?:\.\d*)?|\.\d+)([eE][+-]?\d+)?\s*$/;
+const NUMBER_MAX = 64;
+const readsAsNumber = (s: string) => s.length <= NUMBER_MAX && NUMBER.test(s);
 
 const isObject = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v);
 
@@ -36,7 +39,7 @@ function asType(type: Expected, v: unknown): { ok: true; value: unknown } | { ok
       return { ok: false };
     case 'number':
     case 'integer': {
-      const n = typeof v === 'number' ? v : typeof v === 'string' && NUMBER.test(v) ? Number(v) : NaN;
+      const n = typeof v === 'number' ? v : typeof v === 'string' && readsAsNumber(v) ? Number(v) : NaN;
       return Number.isFinite(n) && (type === 'number' || Number.isInteger(n)) ? { ok: true, value: n } : { ok: false };
     }
     case 'boolean':
@@ -65,7 +68,7 @@ function check(s: Schema | undefined, v: unknown, path: string): Result {
   // a list of values, or one
   const list = 'const' in s ? [s.const] : Array.isArray(s.enum) ? (s.enum as unknown[]) : undefined;
   if (list) {
-    const hit = list.find((x) => x === v || (typeof x === 'number' && typeof v === 'string' && NUMBER.test(v) && Number(v) === x));
+    const hit = list.find((x) => x === v || (typeof x === 'number' && typeof v === 'string' && readsAsNumber(v) && Number(v) === x));
     if (hit === undefined)
       return { ok: false, field: path, fault: { code: 'err.api.paramValue', allowed: list.map((x) => String(x)).join(', ') } };
     v = hit;

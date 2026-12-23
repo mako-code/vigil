@@ -1662,12 +1662,13 @@ POST /api/v1/MoveVolumeFile
 
 <div class="call-facts"><span>write</span></div>
 
-Set a server's volume backup rules and its S3 destination (needs Manage on the server).
+Set a server's volume backup rules and its S3 destination (needs Manage on the server). `rules` replaces every rule. With `was_rules`, the rules as you read them, only what you changed in them is saved: a rule somebody else added stays, and one you both changed is refused with 409.
 
 | Param | Type | |
 |---|---|---|
 | `server` | string | required |
 | `rules` | object[] |  |
+| `was_rules` | object[] |  |
 | `s3` | object \| null |  |
 
 Returns `VolumeBackupSettings`.
@@ -2408,7 +2409,7 @@ POST /api/v1/CreateSwarmSecret
 
 ### InitSwarm {#InitSwarm}
 
-<div class="call-facts"><span>execute</span><span>Operate on the server</span></div>
+<div class="call-facts"><span>execute</span><span>Manage on the server</span></div>
 
 Start a swarm on the server. Make the server the first manager of a new swarm.
 
@@ -2426,7 +2427,7 @@ POST /api/v1/InitSwarm
 
 ### LeaveSwarm {#LeaveSwarm}
 
-<div class="call-facts"><span>execute</span><span>Operate on the server</span><span>asks first in the app</span></div>
+<div class="call-facts"><span>execute</span><span>Manage on the server</span><span>asks first in the app</span></div>
 
 Leave the swarm on the server. Take the server out of its swarm.
 

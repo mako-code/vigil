@@ -23,7 +23,7 @@ build:
 
 staging:
   stage: staging
-  image: ghcr.io/mako-code/vigil-cli:1.1.0
+  image: ghcr.io/mako-code/vigil-cli:1.1.5
   environment: { name: staging, url: https://staging.api.example.com }
   variables: { VIGIL_URL: https://vigil.example.com }
   script:
@@ -31,7 +31,7 @@ staging:
 
 production:
   stage: production
-  image: ghcr.io/mako-code/vigil-cli:1.1.0
+  image: ghcr.io/mako-code/vigil-cli:1.1.5
   environment: { name: production, url: https://api.example.com }
   when: manual
   variables: { VIGIL_URL: https://vigil.example.com }
@@ -48,7 +48,7 @@ A protected environment with approvals (**Settings › CI/CD › Protected envir
 `vigil-cli` is built and signed with each Vigil release, next to `vigil-core` and `vigil-agent`, and comes from the same registry as they do. It has a shell and no entrypoint, so GitLab runs `script:` in it as it is, and it runs as the user `node`. Its version is the release's:
 
 ```sh
-docker run --rm ghcr.io/mako-code/vigil-cli:1.1.0 vigil --version
+docker run --rm ghcr.io/mako-code/vigil-cli:1.1.5 vigil --version
 ```
 
 Use the CLI of the release your Core runs, or a newer one.
@@ -69,7 +69,7 @@ With a [CI trust rule](./ci-trust) for the project, the job needs no key in CI v
 
 ```yaml
 deploy:
-  image: ghcr.io/mako-code/vigil-cli:1.1.0
+  image: ghcr.io/mako-code/vigil-cli:1.1.5
   environment: production
   id_tokens:
     VIGIL_ID_TOKEN:

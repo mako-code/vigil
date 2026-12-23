@@ -37,7 +37,9 @@ config:
 
 When a registry does not answer, or refuses the account, the app's service says why it could not be checked. An update found before stays, and so does its waiting time.
 
-When an update fails and is rolled back, or you roll it back yourself, Vigil does not bring that same image again by itself. It still shows as a newer image; the next one after it is deployed as usual, and **Deploy** brings this one whenever you want it.
+When an update fails and is rolled back, or you roll it back yourself, Vigil does not bring that same image (or tag, or build version) again by itself. It still shows as a newer image; the next one after it is deployed as usual, and **Deploy** brings this one whenever you want it.
+
+The service stays on the image it runs while Vigil updates the app's other services, also with **Redeploy every service** and when an updated service depends on it. The run says so: "web stays on the image it runs: it was rolled back from the newer one." Your own **Deploy** of the app or the service ends that. When Vigil cannot tell which image the app's files would start (a variable set by another env file or by the command wrapper, say), a service that was rolled back is left alone until you deploy it.
 
 An auto update runs as whoever last saved the app, with what they may do now. With a [vulnerability policy](/security/scans#policies), its new image is scanned first, and an image that breaks the policy is held up while what runs keeps running.
 
@@ -90,6 +92,8 @@ config:
 The picked tag keeps your tag's shape: `1.25.3-alpine` follows to `1.25.4-alpine`, never to `1.25.4`, and `v1.2` to `v1.3`. Numbers compare as numbers (1.9 is older than 1.10). Pre-releases (`-rc1`, `-beta.2`) count only with **Prereleases too** (`follow_prereleases`).
 
 A newer tag shows as `1.9.0 → 1.10.0` beside the service, with a link to the image's release notes when its labels name its source. Auto update applies it where Vigil can write the tag: an image app's image, a compose file written in the app, or a variable in the app's environment that holds the tag (`WEB_TAG=1.9.0`, used as `${WEB_TAG}`). A tag written in a compose file in git or on the server is reported and alerted, never applied: change the file.
+
+A newer tag that fails, or cannot be pulled or started, is tried once: it is taken back out of the app, which keeps naming the version it runs, and the next newer tag is deployed as usual. After you roll back by hand, the app's settings still name the version you left; following goes on from there: `1.0.0` runs, the compose file says `1.1.0`, and `1.2.0` is the next one deployed.
 
 ## Private registries {#private-registries}
 

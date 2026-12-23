@@ -336,6 +336,79 @@ test('a secret in an image app environment reaches the container and never a rea
   await v.write('DeleteApp', { app: a.id });
 });
 
+test('a secret reaches the container exactly from every field, whatever characters it holds; one that cannot is refused before anything starts', async () => {
+  const value = `it's #1 "$x"; \\`;
+  await v.write('CreateSecret', { name: 'IMG_NASTY', value });
+  await v.write('CreateSecret', { name: 'IMG_ZERO', value: '0123' });
+  const seen = (name: string) => {
+    const { Env, Cmd, Labels } = JSON.parse(docker('inspect', '-f', '{{json .Config}}', name));
+    return {
+      env: Object.fromEntries((Env as string[]).map((x) => [x.split('=')[0], x.slice(x.indexOf('=') + 1)])),
+      cmd: Cmd,
+      labels: Labels,
+    };
+  };
+  const image = await v.write('CreateApp', {
+    name: `${P}exact`,
+    config: {
+      ...sleeper({
+        command: 'sleep 3600 "${{ secrets.IMG_NASTY }}"',
+        labels: 'nasty=${{ secrets.IMG_NASTY }}\nzero=${{ secrets["IMG_ZERO"] }}',
+      }),
+      environment: 'A=${{ secrets.IMG_NASTY }}\nB="x ${{ secrets.IMG_NASTY }}"\nC=${{ secrets.IMG_ZERO }}\n',
+    },
+  });
+  // busybox's sleep takes no such word: the container ends, and holds what it was given
+  const u = await v.run('DeployApp', { app: image.id });
+  assert.match(v.logsOf(u), /Container \S+\s+Started/);
+  const a = seen(`${P}exact-web-1`);
+  assert.deepEqual([a.env.A, a.env.B, a.env.C], [value, `x ${value}`, '0123']);
+  assert.deepEqual(a.cmd, ['sleep', '3600', value]);
+  assert.deepEqual([a.labels.nasty, a.labels.zero], [value, '0123']);
+
+  const file = (more: string) =>
+    `services:\n  web:\n    image: busybox:1.37\n    command: ["sleep", "3600"]\n    network_mode: none\n    stop_grace_period: 0s\n${more}`;
+  const own = await v.write('CreateApp', {
+    name: `${P}exactc`,
+    config: {
+      server_id: 'local',
+      source: 'vigil',
+      pull: false,
+      verify_s: 0,
+      compose: file(
+        '    environment:\n      A: ${{ secrets.IMG_NASTY }}\n      C: ${{ secrets.IMG_ZERO }}\n    labels:\n    - l=${{ secrets.IMG_NASTY }}\n',
+      ),
+    },
+  });
+  const deployed = await v.run('DeployApp', { app: own.id });
+  assert.ok(deployed.success, v.logsOf(deployed));
+  const c = seen(`${P}exactc-web-1`);
+  assert.deepEqual([c.env.A, c.env.C, c.labels.l], [value, '0123', value]);
+  const inside = (name: string) =>
+    v.write('UpdateApp', { app: own.id, config: { compose: file(`    environment:\n      A: "\${NOPE:-\${{ secrets.${name} }}}"\n`) } });
+  await inside('IMG_NASTY');
+  const default_ = await v.run('DeployApp', { app: own.id });
+  assert.ok(default_.success, v.logsOf(default_));
+  assert.equal(seen(`${P}exactc-web-1`).env.A, value);
+  const id = docker('inspect', '-f', '{{.Id}}', `${P}exactc-web-1`);
+  // compose would end its own variable at this one's brace
+  const brace = 'open}and{shut';
+  await v.write('CreateSecret', { name: 'IMG_BRACE', value: brace });
+  await inside('IMG_BRACE');
+  const refused = await v
+    .execute('DeployApp', { app: own.id })
+    .then((x: any) => v.waitUpdate(x.id))
+    .catch((e: Error) => e);
+  const said = refused instanceof Error ? refused.message : v.logsOf(refused);
+  assert.match(said, /The secret \$\{\{ secrets\.IMG_BRACE \}\} contains a brace/);
+  assert.ok(!said.includes(brace));
+  assert.equal(docker('inspect', '-f', '{{.Id}}', `${P}exactc-web-1`), id, 'nothing was touched');
+  // it can still be stopped and taken down
+  const down = await v.run('DestroyApp', { app: own.id });
+  assert.ok(down.success, v.logsOf(down));
+  for (const x of [image.id, own.id]) await v.write('DeleteApp', { app: x });
+});
+
 test('DeployApp, CheckAppForUpdate and DestroyApp take several apps: by a pattern or by name, a run each', async () => {
   for (const n of ['many-a', 'many-b']) await v.write('CreateApp', { name: `${P}${n}`, config: sleeper() });
   const u = await v.run('DeployApp', { pattern: `${P}many-*` });

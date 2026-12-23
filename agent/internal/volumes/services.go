@@ -35,6 +35,22 @@ type serviceNow struct {
 	spec     swarm.M
 }
 
+// volumes are the ones its tasks mount.
+func (s *serviceNow) volumes() []string {
+	t, _ := s.spec["TaskTemplate"].(swarm.M)
+	c, _ := t["ContainerSpec"].(swarm.M)
+	mounts, _ := c["Mounts"].([]any)
+	var out []string
+	for _, m := range mounts {
+		if x, _ := m.(swarm.M); x["Type"] == "volume" {
+			if n, _ := x["Source"].(string); n != "" {
+				out = append(out, n)
+			}
+		}
+	}
+	return out
+}
+
 func (v *Volumes) service(ctx context.Context, id string) (*serviceNow, error) {
 	var raw swarm.M
 	if err := v.D.JSON(ctx, dockerx.Req{Path: "/services/" + dockerx.Esc(id), Kind: "service", Timeout: 20 * time.Second}, &raw); err != nil {
@@ -154,6 +170,10 @@ func (v *Volumes) scaleBack(ctx context.Context, x scaledService) (string, error
 	case !changed:
 		return x.Name + " was scaled by somebody else meanwhile: left as it is", nil
 	}
+	// Docker keeps one spec to roll back to, the one before the last update: with 0 replicas until it is sent once more
+	if err := (&swarm.Swarm{D: v.D}).Anchor(ctx, x.ID); err != nil {
+		return fmt.Sprintf("Scaled %s back to %d; a `docker service rollback` of it now would scale it to 0: %s", x.Name, x.Replicas, dockerx.Words(err)), nil
+	}
 	return fmt.Sprintf("Scaled %s back to %d", x.Name, x.Replicas), nil
 }
 
@@ -161,6 +181,9 @@ func (v *Volumes) scaleBack(ctx context.Context, x scaledService) (string, error
 func (v *Volumes) scaleOneLeft(ctx context.Context, log *slog.Logger, x scaledService) {
 	var giveUp time.Time
 	for {
+		if is, _, _ := v.judgeService(ctx, x, ""); is == kept {
+			return
+		}
 		said, err := v.scaleBack(ctx, x)
 		if err == nil {
 			if err := v.scaled.change(x.ID, nil); err != nil {
@@ -175,6 +198,7 @@ func (v *Volumes) scaleOneLeft(ctx context.Context, log *slog.Logger, x scaledSe
 				giveUp = time.Now().Add(2 * time.Minute)
 			}
 			if time.Now().After(giveUp) {
+				v.refuse(x.ID)
 				log.Error(x.Name + ", scaled to 0 for a backup or a restore, was not scaled back (the agent tries once more when it next starts): " + err.Error())
 				return
 			}

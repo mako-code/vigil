@@ -1,10 +1,16 @@
 /**
  * Core's settings from the environment (VIGIL_*). A setting that is a secret may instead come from a file:
  * VIGIL_<NAME>_FILE (SECRET_SETTINGS lists them; envOrFile reads them).
+ *
+ * A number, a time, a timezone, a proxy, an origin or a public address Core cannot use never stops it: it goes by the
+ * nearest value it takes, or the default, and says so in its log and in Settings › Diagnostics (`ignore`). What stops it
+ * at start, with one line that names the variable: a port nothing can listen on, a file or a security setting that
+ * cannot be read (a policy, a frame origin, a short metrics token), a push contact that is none, Tailscale set up wrong.
  */
+import { realpathSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { resolve } from 'node:path';
-import { runningVersion } from '@vigil/shared';
+import { cleanCidrs, runningVersion } from '@vigil/shared';
 import { envOrFile, prefixedWithFiles } from '@vigil/shared/node/env';
 import { tailscaleOrigin } from './tailscale.ts';
 import { log } from './log.ts';
@@ -23,7 +29,139 @@ const SECRET_SETTINGS = [
 ] as const;
 const secret = (k: (typeof SECRET_SETTINGS)[number]) => envOrFile(`VIGIL_${k}`);
 const bool = (v: string | undefined, d: boolean) => (v === undefined || v === '' ? d : /^(1|true|yes|on)$/i.test(v));
-const num = (v: string | undefined, d: number) => (v === undefined || v === '' || Number.isNaN(Number(v)) ? d : Number(v));
+const wrong = (name: string, value: string, takes: string) =>
+  new Error(`VIGIL_${name}: ${JSON.stringify(value.slice(0, 200))} is not ${takes}`);
+
+/** A setting whose value Core cannot use, and what it goes by instead ('' when the value is left out). */
+interface IgnoredSetting {
+  name: string;
+  value: string;
+  used: string;
+}
+const ignored = new Map<string, IgnoredSetting>();
+/** The settings Core started without, for Settings › Diagnostics. */
+export const ignoredSettings = () => [...ignored.values()];
+/** Core starts all the same, and says it once in its log: a typo in one setting takes nobody's Vigil down. */
+function ignore<T extends string | number>(name: string, value: string, takes: string, used: T): T {
+  const key = `${name}=${value}`;
+  if (!ignored.has(key)) {
+    ignored.set(key, { name: `VIGIL_${name}`, value: value.slice(0, 200), used: String(used) });
+    log.warn(`${wrong(name, value, takes).message}. ${used === '' ? 'It is left out' : `${used} is used`}`);
+  }
+  return used;
+}
+
+interface Bounds {
+  min?: number;
+  max?: number;
+}
+const between = (o: Bounds) =>
+  o.min !== undefined && o.max !== undefined
+    ? ` from ${o.min} to ${o.max}`
+    : o.min !== undefined
+      ? ` of at least ${o.min}`
+      : o.max !== undefined
+        ? ` of at most ${o.max}`
+        : '';
+/** the nearest one it takes, or the default when it is no number */
+const inside = (n: number, d: number, o: Bounds) => (Number.isFinite(n) ? Math.min(Math.max(n, o.min ?? -Infinity), o.max ?? Infinity) : d);
+/** A number, or the default when the variable is not set. */
+function num(name: string, d: number, o: Bounds & { raw?: string } = {}): number {
+  const v = (o.raw ?? env(name))?.trim();
+  if (!v) return d;
+  const n = inside(Number(v), d, o);
+  return n === Number(v) ? n : ignore(name, v, `a number${between(o)} (as ${d})`, n);
+}
+const UNIT_S: Record<string, number> = { s: 1, m: 60, h: 3600, d: 86_400 };
+/** A time in seconds: a number, or one with its unit (90s, 30m, 12h, 7d). */
+function seconds(name: string, d: number, o: Bounds = {}): number {
+  const v = env(name)?.trim();
+  if (!v) return d;
+  const m = /^(\d+(?:\.\d+)?)\s*([smhd])$/i.exec(v);
+  const given = m ? Number(m[1]) * UNIT_S[m[2]!.toLowerCase()]! : Number(v);
+  const n = inside(given, d, o);
+  return n === given ? n : ignore(name, v, `a time in seconds${between(o)} (as ${d}, or with a unit: 90s, 30m, 12h, 7d)`, n);
+}
+/** The longest a timer waits (2^31 ms, 24 days): one set longer fires at once. */
+const TIMER_MAX_S = 2_147_483;
+/** The longest a browser keeps a cookie. */
+const COOKIE_MAX_S = 400 * 86_400;
+
+/** How long an MCP session may sit idle (VIGIL_MCP_IDLE_S). */
+export const mcpIdleS = () => seconds('MCP_IDLE_S', 1800, { min: 1 });
+/** How often the directory is asked about everyone who signs in with it (VIGIL_LDAP_CHECK_INTERVAL_S). */
+export const ldapCheckS = () => seconds('LDAP_CHECK_INTERVAL_S', 300, { min: 5, max: TIMER_MAX_S });
+/** How long an auto update a scan held up waits (VIGIL_SCAN_HOLD_S). */
+export const scanHoldS = () => seconds('SCAN_HOLD_S', 86_400, { min: 1 });
+/** How long an upgraded agent has to connect again (VIGIL_UPGRADE_TIMEOUT_S). */
+export const upgradeTimeoutS = () => Math.min(Math.max(seconds('UPGRADE_TIMEOUT_S', 120), 10), 900);
+
+const isHttpUrl = (v: string) => /^https?:$/.test(URL.parse(v)?.protocol ?? '');
+
+/**
+ * The address people reach Core at, as VIGIL_PUBLIC_URL says it. One without http:// or https:// is taken as http: with
+ * https the session cookie would be lost to a browser that comes over http, and a proxy that speaks https in front works
+ * either way. (The Tailscale sidecar speaks nothing but https.) What names no host is as good as not set.
+ */
+function publicAddress(typed: string, port: number, serve: string): string {
+  const unset = `http://localhost:${port}`;
+  if (!typed || isHttpUrl(typed)) return typed || unset;
+  const rest = typed.replace(/^(?:[a-z][a-z0-9+.-]*:?)?\/\//i, '').replace(/^([^/:]+):443(?=\/|$)/, '$1');
+  const guess = `${serve === 'sidecar' ? 'https' : 'http'}://${rest}`;
+  const used = /^(?:\[[0-9a-f:.]+\]|[^\s/?#@:[\]]+)(?::\d+)?(?:\/\S*)?$/i.test(rest) && isHttpUrl(guess) ? guess : unset;
+  return ignore('PUBLIC_URL', typed, 'an http or https address (as https://vigil.example.com)', used);
+}
+
+const isZone = (z: string) => {
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: z });
+    return true;
+  } catch {
+    return false;
+  }
+};
+/**
+ * The timezone schedules run in: VIGIL_TIMEZONE, else TZ, else the host's. TZ is the system's, and may hold what only
+ * the C library reads (`:/etc/localtime`, `CET-1CEST`): the zone it means then, or UTC, and the log says which.
+ */
+export function timezone(): string {
+  const set = env('TIMEZONE')?.trim();
+  if (set) {
+    if (isZone(set)) return set;
+    return ignore('TIMEZONE', set, 'a timezone (as Europe/Berlin or UTC)', systemZone());
+  }
+  return systemZone();
+}
+function systemZone(): string {
+  const host = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const tz = process.env.TZ?.trim();
+  if (!tz) return host && isZone(host) ? host : 'UTC';
+  if (isZone(tz)) return tz;
+  const path = tz.replace(/^:/, '');
+  let file = path;
+  try {
+    if (path.startsWith('/')) file = realpathSync(path);
+  } catch {
+    // no such file: the name is looked at as it is
+  }
+  const zone = [file.replace(/^.*\/zoneinfo[^/]*\//, ''), host].find((z) => z && isZone(z)) ?? 'UTC';
+  log.warn(
+    `TZ is ${JSON.stringify(tz.slice(0, 200))}, which is no timezone's name: schedules use ${zone}. Set VIGIL_TIMEZONE to choose it`,
+  );
+  return zone;
+}
+
+/** Settings read where they are used, checked with the rest at start. */
+function checkOtherSettings() {
+  for (const read of [mcpIdleS, ldapCheckS, scanHoldS, upgradeTimeoutS]) read();
+  num('PING_SECONDS', 15);
+  for (const p of list(env('TRUSTED_PROXIES')))
+    if (p !== 'loopback' && cleanCidrs([p]).bad.length)
+      ignore('TRUSTED_PROXIES', p, 'an address, a range or loopback (as 172.30.84.1, 172.16.0.0/12)', '');
+  for (const o of list(env('ALLOWED_ORIGINS')))
+    if (!isHttpUrl(o) || URL.parse(o)!.origin !== o)
+      ignore('ALLOWED_ORIGINS', o, 'an origin (scheme://host[:port], as https://vigil.example.com)', '');
+}
 const list = (v?: string) =>
   (v ?? '')
     .split(/[,\n]/)
@@ -120,7 +258,7 @@ function metricsToken(v: string | undefined): string {
 
 /** VIGIL_PASSWORD_MIN_LENGTH: whole characters, never under 8 nor over 128 */
 export function passwordMinLength(raw: string | undefined): number {
-  const n = Math.floor(num(raw, 8));
+  const n = Math.floor(num('PASSWORD_MIN_LENGTH', 8, { raw: raw ?? '' }));
   return Math.min(128, Math.max(8, n));
 }
 
@@ -131,7 +269,7 @@ export function passwordMinLength(raw: string | undefined): number {
  */
 export function pushContact(v: string | undefined, publicUrl: string): string {
   const s = (v ?? '').trim();
-  if (!s) return /^https:\/\//i.test(publicUrl) ? publicUrl.replace(/\/+$/, '') : 'mailto:admin@localhost';
+  if (!s) return /^https:\/\//i.test(publicUrl) ? publicUrl.replace(/(?<!\/)\/+$/, '') : 'mailto:admin@localhost';
   if (/^mailto:[^\s@]+@[^\s@]+$/i.test(s) || /^https:\/\/[^\s/]+/i.test(s)) return s;
   if (/^[^\s@:]+@[^\s@]+$/.test(s)) return `mailto:${s}`;
   throw new Error(`VIGIL_PUSH_CONTACT: ${JSON.stringify(s.slice(0, 200))} is not an email address or an https: address`);
@@ -227,7 +365,10 @@ export interface CoreConfig {
 export function readCoreConfig(over: Partial<CoreConfig> = {}): CoreConfig {
   // VIGIL_SECRET_NAME=value, or VIGIL_SECRET_NAME_FILE=/run/secrets/name
   const secrets = prefixedWithFiles('VIGIL_SECRET_', process.env, { keepEmpty: true });
-  const port = num(env('PORT'), 8460);
+  const port = num('PORT', 8460);
+  if (!Number.isInteger(port) || port < 0 || port > 65_535) throw wrong('PORT', String(port), 'a port from 0 to 65535 (as 8460)');
+  const publicUrl = env('PUBLIC_URL')?.trim() ?? '';
+  checkOtherSettings();
   const serve = env('TAILSCALE_SERVE')?.trim() || 'off';
   if (!['off', 'sidecar'].includes(serve) && (!/^[1-9]\d{0,4}$/.test(serve) || Number(serve) > 65535))
     throw new Error('VIGIL_TAILSCALE_SERVE must be off, sidecar or an HTTPS port from 1 to 65535.');
@@ -238,17 +379,18 @@ export function readCoreConfig(over: Partial<CoreConfig> = {}): CoreConfig {
     tailscale_serve: serve === 'off' || serve === 'sidecar' ? serve : Number(serve),
     data_dir: resolve(env('DATA_DIR') ?? './data'),
     // an empty VIGIL_PUBLIC_URL (a compose file's `${VIGIL_PUBLIC_URL:-}`) is one that was not set
-    public_url: env('PUBLIC_URL')?.trim() || `http://localhost:${port}`,
-    ci_audience: (env('CI_AUDIENCE')?.trim() || env('PUBLIC_URL')?.trim() || '').replace(/\/+$/, ''),
+    public_url: publicAddress(publicUrl, port, serve),
+    // (as typed, also without its https://: CI jobs that work ask for exactly that)
+    ci_audience: (env('CI_AUDIENCE')?.trim() || publicUrl).replace(/(?<!\/)\/+$/, ''),
     web_dir: resolve(env('WEB_DIR') ?? fileURLToPath(new URL('../../web/dist', import.meta.url))),
     docs_dir: resolve(env('DOCS_DIR') ?? fileURLToPath(new URL('../../../docs/site/.vitepress/dist', import.meta.url))),
     local_agent: bool(env('LOCAL_AGENT'), true),
     local_server_name: env('LOCAL_SERVER_NAME') ?? 'local',
-    jwt_ttl_s: num(env('JWT_TTL_S'), 60 * 60 * 24 * 7),
+    jwt_ttl_s: seconds('JWT_TTL_S', 60 * 60 * 24 * 7, { min: 60, max: COOKIE_MAX_S }),
     disable_user_registration: bool(env('DISABLE_USER_REGISTRATION'), false),
     password_min_length: passwordMinLength(env('PASSWORD_MIN_LENGTH')),
     frame_ancestors: parseFrameAncestors(env('FRAME_ANCESTORS')),
-    push_contact: pushContact(env('PUSH_CONTACT'), env('PUBLIC_URL') ?? ''),
+    push_contact: pushContact(env('PUSH_CONTACT'), publicUrl),
     metrics_token: metricsToken(secret('METRICS_TOKEN')),
     admins_create_only: bool(env('ADMINS_CREATE_ONLY'), false),
     everyone_views: bool(env('EVERYONE_VIEWS'), false),
@@ -261,20 +403,21 @@ export function readCoreConfig(over: Partial<CoreConfig> = {}): CoreConfig {
     webhook_secret: secret('WEBHOOK_SECRET') ?? '',
     template_source_allow: list(env('TEMPLATE_SOURCE_ALLOW')).map((x) => x.toLowerCase()),
     registry_allow: list(env('REGISTRY_ALLOW')).map((x) => x.toLowerCase()),
-    monitoring_interval_s: num(env('MONITORING_INTERVAL_S'), 5),
-    resource_poll_interval_s: num(env('RESOURCE_POLL_INTERVAL_S'), 300),
-    keep_stats_for_days: num(env('KEEP_STATS_FOR_DAYS'), 14),
-    keep_alerts_for_days: num(env('KEEP_ALERTS_FOR_DAYS'), 30),
-    keep_runs_for_days: num(env('KEEP_RUNS_FOR_DAYS'), 0),
-    keep_audit_for_days: Math.max(0, num(env('KEEP_AUDIT_FOR_DAYS'), 365)),
-    audit_forward_alert_s: Math.max(1, num(env('AUDIT_FORWARD_ALERT_S'), 900)),
-    session_idle_s: Math.max(0, num(env('SESSION_IDLE_S'), 12 * 3600)),
+    monitoring_interval_s: seconds('MONITORING_INTERVAL_S', 5, { max: TIMER_MAX_S }),
+    resource_poll_interval_s: seconds('RESOURCE_POLL_INTERVAL_S', 300, { max: TIMER_MAX_S }),
+    keep_stats_for_days: num('KEEP_STATS_FOR_DAYS', 14, { min: 0 }),
+    keep_alerts_for_days: num('KEEP_ALERTS_FOR_DAYS', 30),
+    keep_runs_for_days: num('KEEP_RUNS_FOR_DAYS', 0),
+    keep_audit_for_days: num('KEEP_AUDIT_FOR_DAYS', 365, { min: 0 }),
+    audit_forward_alert_s: Math.max(1, seconds('AUDIT_FORWARD_ALERT_S', 900)),
+    session_idle_s: seconds('SESSION_IDLE_S', 12 * 3600, { min: 0 }),
     secrets,
     git_providers: providers('GIT_PROVIDERS', 'github.com'),
     image_registries: providers('IMAGE_REGISTRIES', 'docker.io'),
     logo_url: logoUrl(env('LOGO_URL') ?? ''),
     backup_s3: {
-      endpoint: (env('BACKUP_S3_ENDPOINT') ?? '').replace(/\/+$/, ''),
+      // (as typed, right or wrong: a backup is refused for one that is no address, and never goes to AWS in its place)
+      endpoint: (env('BACKUP_S3_ENDPOINT')?.trim() ?? '').replace(/(?<!\/)\/+$/, ''),
       bucket: env('BACKUP_S3_BUCKET') ?? '',
       region: env('BACKUP_S3_REGION') || 'us-east-1',
       prefix: env('BACKUP_S3_PREFIX') ?? 'vigil/',
@@ -283,7 +426,7 @@ export function readCoreConfig(over: Partial<CoreConfig> = {}): CoreConfig {
       // the whole database goes there; plain http only when someone says so (a MinIO on this host)
       allow_http: bool(env('BACKUP_S3_ALLOW_HTTP'), false),
     },
-    timezone: env('TIMEZONE') ?? process.env.TZ ?? Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timezone: timezone(),
     version: runningVersion(),
     ...over,
   };

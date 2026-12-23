@@ -3,10 +3,11 @@
  * its inputs, its schedules and its events (Core's WorkflowConfig, packages/shared/src/resources.ts). Pure: words, what
  * a step reaches, a blank step of a kind, a schedule's next run. No React here.
  */
-import { matchesPattern, nextRuns, type ResourceType, type WORKFLOW_EVENTS } from '@vigil/shared';
+import { matchesPattern, nextRuns, waitMs, type ResourceType, type WORKFLOW_EVENTS } from '@vigil/shared';
 import { store } from '../../lib/store';
 import { EXEC_META, kindName } from '../../lib/kinds';
 import { seeded } from '../../lib/seeded';
+import { cronInZone, zoneOf } from '../../lib/schedule-words';
 import { opWords } from '../../lib/format';
 import { ALERT_WORDS } from '../../lib/alert-words';
 import { stepTime } from '../../components/WorkflowRun';
@@ -92,9 +93,6 @@ export const kindWords = (k: StepKind) =>
 
 export const leavesOf = (steps: Step[]): Leaf[] => steps.flatMap((s) => (s.kind === 'parallel' ? s.steps : [s]));
 
-/** a schedule's zone: its own, else Core's, else this browser's */
-export const zoneOf = (tz: string | undefined) => tz || store.core()?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone;
-
 /** A step in words when it has no name, as Core says it: "Deploy web", "Prune images on web-*", "Checkout owner/repo". */
 export function stepWords(s: Step): string {
   if (s.name?.trim()) return seeded(s.name.trim());
@@ -105,7 +103,8 @@ export function stepWords(s: Step): string {
   const label = m ? opWords(s.call) : s.call;
   if (s.call === 'Sleep') {
     const v = s.params?.duration_ms;
-    return t('workflow.waitFor', { ms: typeof v === 'string' && v.includes('${{') ? `${v} ms` : stepTime(Number(v ?? 0)) });
+    const ms = waitMs(v ?? 0);
+    return t('workflow.waitFor', { ms: ms === undefined ? String(v) : stepTime(ms) });
   }
   if (s.targets) return t('workflow.onEveryMatch', { what: label, pattern: s.targets });
   const ref = m?.key ? String(s.params?.[m.key] ?? '') : '';
@@ -118,6 +117,10 @@ export function firstPlan(c: Partial<WorkflowConfig> | undefined) {
   const s = (c?.schedules ?? []).find((x) => x.schedule?.trim());
   return s ? { s, plan: nextRuns(s.format ?? 'English', s.schedule.trim(), zoneOf(s.timezone), 1) } : undefined;
 }
+
+/** Its schedule in words, with its zone where that is not the person's own. */
+export const planWords = ({ s, plan }: NonNullable<ReturnType<typeof firstPlan>>) =>
+  cronInZone(plan.cron!, zoneOf(s.timezone), plan.runs?.[0]?.getTime());
 
 export type Hit = { type: ResourceType; id: string; name: string; state?: string };
 

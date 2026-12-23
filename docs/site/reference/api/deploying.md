@@ -352,6 +352,7 @@ Returns a list of records.
 | `ref` | DeployRef | No |
 | `images` | object | No |
 | `ran` | object | No |
+| `part` | string[] | No |
 | `author_id` | string | No |
 | `id` | string | Yes |
 | `ts` | number | Yes |
@@ -1116,6 +1117,7 @@ Destroy the app. `docker compose down`; `remove_orphans` and volumes as asked.
 | `services` | string[] |  |
 | `remove_orphans` | boolean |  |
 | `timeout_s` | number |  |
+| `left_on` | string |  |
 
 Returns `Run`.
 
@@ -1174,8 +1176,8 @@ Roll back the app. Deploy the files, images and environment of an earlier deploy
 
 | Param | Type | |
 |---|---|---|
+| `history_id` | string | the deploy to go back to; left out after a deploy that failed, the last one before it that went well |
 | `app` | string | required |
-| `history_id` | string | required |
 
 Returns `Run`.
 
@@ -1183,7 +1185,7 @@ This operation can [wait for approval](./index#answers-and-errors) (HTTP 202).
 
 ```http
 POST /api/v1/RollbackApp
-{"app":"web","history_id":"…"}
+{"app":"web"}
 ```
 
 ### RunAppService {#RunAppService}

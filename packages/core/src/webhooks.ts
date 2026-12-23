@@ -66,7 +66,7 @@ import { HttpError } from './users.ts';
 import { composeFiles, composeText, writtenHere } from './modules/apps.ts';
 import { log } from './log.ts';
 import { getUpdate } from './updates.ts';
-import { queueAfter, type CommitReport } from './work-queue.ts';
+import { hasWaiting, queueAfter, type CommitReport } from './work-queue.ts';
 export { resumeWebhookQueue } from './work-queue.ts';
 import { coded } from './said.ts';
 import type { Coded } from '@vigil/shared/i18n/core';
@@ -792,7 +792,10 @@ async function handle(c: Context) {
   else {
     action ||= allowed[0];
     if (!allowed.includes(action))
-      return c.json({ error: `A ${slug} webhook does ${allowed.join(' or ')}, not ${action}`, usage: DOCS }, 400);
+      return c.json(
+        { error: `${slug === 'app' ? 'An' : 'A'} ${slug} webhook does ${allowed.join(' or ')}, not ${action}`, usage: DOCS },
+        400,
+      );
   }
   // the git host's own pings when a hook is saved
   const hostEvent =
@@ -1118,9 +1121,10 @@ export function runHook(slug: Slug, r: Hookable, action: string, ev: GitEvent, p
       });
       break;
   }
-  const start = () => startExecution(name, params, ctx);
   try {
-    const run = start();
+    // what waits already came first: this goes behind it, though the resource may be free for a moment
+    if (hasWaiting(target)) throw new HttpError(409, 'other work waits');
+    const run = startExecution(name, params, ctx);
     return { status: 202, body: { ok: true, operation: name, run_id: run.update.id, ...said }, started: run };
   } catch (e) {
     // approvals: a protected app starts nothing, a request waits for approval (never queued to run later by itself)
@@ -1328,7 +1332,7 @@ const repoPath = (repo: string) =>
     .replace(/^[a-z][a-z0-9+.-]*:\/\/[^/]*\//i, '')
     .replace(/^git@[^:]+:/, '')
     .replace(/\.git$/, '')
-    .replace(/^\/+|\/+$/g, '')
+    .replace(/^\/+|(?<!\/)\/+$/g, '')
     .toLowerCase();
 /** owner/name of what a resource deploys from, lowercased; '' when none */
 function resourceRepo(r: Hookable): string {

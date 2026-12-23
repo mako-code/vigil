@@ -381,16 +381,18 @@ func ComposeEscape(v string) string { return strings.ReplaceAll(v, "$", "$$") }
 
 const sp = `[ \t\v\f\r\x{85}\x{a0}]*`
 
+// envName is a variable's name in an env file, as compose takes it
+const envName = `[\p{L}\p{N}_.\-\[\]]+`
+
 var (
-	singleQuoted        = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `'`)
-	oneLineSingleQuoted = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `'[^'\n]*'[ \t]*$`)
-	assignment          = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp)
-	quotedValue         = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?[A-Za-z_][A-Za-z0-9_.-]*` + sp + `[=:]` + sp + `['"]`)
+	singleQuoted        = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?` + envName + sp + `[=:]` + sp + `'`)
+	oneLineSingleQuoted = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?` + envName + sp + `[=:]` + sp + `'[^'\n]*'[ \t]*$`)
+	oneLineDoubleQuoted = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?` + envName + sp + `[=:]` + sp + `"(?:[^"\\\n]|\\[^\n])*"[ \t]*$`)
+	assignment          = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?` + envName + sp + `[=:]` + sp)
+	quotedValue         = regexp.MustCompile(`^` + sp + `(?:export[ \t]+)?` + envName + sp + `[=:]` + sp + `['"]`)
 	blankOrComment      = regexp.MustCompile(`^` + sp + `(?:#.*)?$`)
 	afterQuote          = regexp.MustCompile(`^[ \t]*(?:#.*)?$`)
-	singleBad           = regexp.MustCompile(`['\n\r]`)
 	endsBackslashQuote  = regexp.MustCompile(`\\'\s*$`)
-	quoteBad            = regexp.MustCompile(`['"\\\n\r]`)
 )
 
 func isJSSpaceRune(r rune) bool {
@@ -452,13 +454,31 @@ func merge(rs []Interpolated) Interpolated {
 	return Interpolated{Text: b.String(), Used: used.list, Missing: missing.list, Secrets: secrets.list}
 }
 
+// envQuoted is a value inside an env file's double quotes. A backslash at its end is written by its number: before the
+// closing quote, compose releases of 2024 and earlier read `\\"` as a quote that does not close.
+func envQuoted(v string) string {
+	v = strings.NewReplacer(`"`, `\"`, `\`, `\\`).Replace(ComposeEscape(v))
+	if strings.HasSuffix(v, `\\`) {
+		v = v[:len(v)-2] + `\0134`
+	}
+	return v
+}
+
+func isEnvSpace(r rune) bool { return r == 0x85 || isJSSpaceRune(r) }
+
+// envReadsBare is whether an unquoted env value, quotes and backslashes aside, is read whole: no comment begins in it,
+// no end goes.
+func envReadsBare(v string) bool {
+	if strings.TrimFunc(v, isEnvSpace) != v {
+		return false
+	}
+	return !strings.Contains(v, " #")
+}
+
 // quotedForItsSecret is `KEY=${{ secrets.S }}` and nothing else on the line, where compose would cut the secret or change
-// it (a ` #` begins a comment, white space at its ends goes, quotes and backslashes are read): the same line with its
-// value in single quotes, which gives it back whole. A line no quotes help stays as it is, and is refused by what looks
-// at it next (as text.ts quotedForItsSecret).
+// it: the same line with its value in quotes, which give it back whole (as text.ts quotedForItsSecret).
 func quotedForItsSecret(line string, vars map[string]Var) string {
-	masked := maskRefs(line)
-	at := assignment.FindStringIndex(masked)
+	at := assignment.FindStringIndex(maskRefs(line))
 	if at == nil {
 		return line
 	}
@@ -471,11 +491,52 @@ func quotedForItsSecret(line string, vars map[string]Var) string {
 	if !v.IsSecret || r.Text != v.Value {
 		return line
 	}
-	changes := strings.Contains(v.Value, " #") || strings.TrimFunc(v.Value, isJSSpaceRune) != v.Value || strings.ContainsAny(v.Value, `"\`)
-	if !changes || strings.ContainsAny(v.Value, "'\n\r") || strings.HasSuffix(v.Value, `\`) {
+	if envReadsBare(v.Value) && !strings.ContainsAny(v.Value, `"'\`) {
 		return line
 	}
-	return line[:at[1]] + "'" + value + "'"
+	q := "'"
+	if strings.Contains(v.Value, "'") || strings.HasSuffix(v.Value, `\`) {
+		q = `"`
+	}
+	return line[:at[1]] + q + value + q
+}
+
+// unslotted is a text with the values of its slots written in.
+func unslotted(t string, slots []slot, mark string) string {
+	var b strings.Builder
+	for i, part := range strings.Split(t, mark) {
+		if i > 0 {
+			b.WriteString(slots[i-1].value)
+		}
+		b.WriteString(part)
+	}
+	return b.String()
+}
+
+// bareLineWhole is whether a line's unquoted value, with its own comment aside, is still whole once its references are
+// filled in.
+func bareLineWhole(line string, vars map[string]Var) bool {
+	if !strings.Contains(line, "${{") {
+		return true
+	}
+	t, slots, mark := slotted(line, vars)
+	if blankOrComment.MatchString(t) {
+		return true
+	}
+	at := assignment.FindStringIndex(t)
+	if at == nil {
+		// how a line that is no assignment is read nobody knows
+		for _, s := range slots {
+			if strings.Contains(s.value, " #") {
+				return false
+			}
+		}
+		return true
+	}
+	own := t[at[1]:]
+	own, _, _ = strings.Cut(own, " #")
+	own = strings.TrimRight(own, " \t\r")
+	return envReadsBare(unslotted(own, slots[strings.Count(t[:at[1]], mark):], mark))
 }
 
 func fillSingleQuotedLine(line string, vars, escaped map[string]Var) Interpolated {
@@ -498,87 +559,114 @@ type ComposeFillError struct{ Message string }
 
 func (e *ComposeFillError) Error() string { return e.Message }
 
-// InterpolateForCompose fills the references into a compose file (kind "compose") or an env file (kind "env"), secret
-// values with `$` written as `$$`, and reports the plain values.
+// InterpolateForCompose fills the references into a compose file (kind "compose") or an env file (kind "env"), so that
+// compose reads each secret's value back exactly, or answers an error that names the secret (as text.ts).
 func InterpolateForCompose(t string, vars map[string]Var, kind string) (Interpolated, error) {
-	escaped := map[string]Var{}
-	for k, v := range vars {
-		if v.IsSecret && strings.Contains(v.Value, "$") {
-			v.Value = ComposeEscape(v.Value)
-		}
-		escaped[k] = v
+	where := "an env file"
+	if kind == "compose" {
+		where = "a compose file"
 	}
-	plainSecrets := func(r Interpolated) Interpolated {
-		out := make([]string, len(r.Secrets))
-		for i, s := range r.Secrets {
-			out[i] = s
-			for _, v := range vars {
-				if v.IsSecret && ComposeEscape(v.Value) == s {
-					out[i] = v.Value
-					break
-				}
-			}
+	all := Interpolate(t, vars)
+	for _, name := range all.Used {
+		if strings.ContainsAny(vars[name].Value, "\n\r") {
+			return Interpolated{}, &ComposeFillError{"The value of " + SecretRef(name) + " contains a line break, which " + where + " cannot hold where a reference stands (it would add lines of its own there): keep the value to one line, or hand it over another way (base64 in one line, or a file the container reads)"}
 		}
-		r.Secrets = out
-		return r
 	}
 	if kind == "compose" {
-		return plainSecrets(Interpolate(t, escaped)), nil
+		return fillYaml(t, vars)
 	}
-	var used, missing, secrets ordered
+	escaped, inDouble := map[string]Var{}, map[string]Var{}
+	for k, v := range vars {
+		escaped[k], inDouble[k] = v, v
+		if v.IsSecret {
+			escaped[k], inDouble[k] = Var{ComposeEscape(v.Value), true}, Var{envQuoted(v.Value), true}
+		}
+	}
 	untrusted := false
-	lines := strings.Split(t, "\n")
+	// the quote that such a line left open: up to the line that closes it, everything is inside
+	open := ""
+	// compose takes a byte order mark off the file's start
+	bom := ""
+	if strings.HasPrefix(t, "\ufeff") {
+		bom = "\ufeff"
+	}
+	lines := strings.Split(t[len(bom):], "\n")
 	for i, line := range lines {
 		inside := untrusted
 		if !inside {
 			line = quotedForItsSecret(line, vars)
 		}
-		opensSingle := singleQuoted.MatchString(maskRefs(line))
+		masked := maskRefs(line)
+		opensSingle := singleQuoted.MatchString(masked)
+		single := !inside && opensSingle
 		var r Interpolated
-		if !inside && opensSingle {
+		switch {
+		case single:
 			r = fillSingleQuotedLine(line, vars, escaped)
-		} else {
+		case !inside && oneLineDoubleQuoted.MatchString(masked):
+			r = Interpolate(line, inDouble)
+		default:
 			r = Interpolate(line, escaped)
 		}
-		if inside && opensSingle {
-			for _, name := range r.Used {
-				if v, ok := vars[name]; ok && v.IsSecret && strings.Contains(v.Value, "$") {
-					return Interpolated{}, &ComposeFillError{"The secret " + SecretRef(name) + " contains a $, and an earlier line of this env file is not one Vigil reads exactly as compose does, so it cannot tell whether compose reads it literally: simplify the lines above it, or set it in the compose file's environment"}
-				}
+		inSingles := !inside && oneLineSingleQuoted.MatchString(masked) && oneLineSingleQuoted.MatchString(r.Text)
+		inDoubles := !inside && oneLineDoubleQuoted.MatchString(masked) && oneLineDoubleQuoted.MatchString(r.Text)
+		if open != "" && strings.Contains(r.Text, open) {
+			open = ""
+		}
+		bare := open != "" || quotedValue.MatchString(masked) || bareLineWhole(line, vars)
+		if !inside && !plainlyWhole(r.Text) {
+			if at := quotedValue.FindString(r.Text); at != "" && strings.IndexByte(r.Text[len(at):], at[len(at)-1]) < 0 {
+				open = at[len(at)-1:]
 			}
 		}
-		whole := !inside && oneLineSingleQuoted.MatchString(maskRefs(line)) && oneLineSingleQuoted.MatchString(r.Text)
 		for _, l := range strings.Split(r.Text, "\n") {
 			if !plainlyWhole(l) {
 				untrusted = true
 				break
 			}
 		}
+		if !single {
+			read, at := variableReader(), 0
+			refs, lastBrace := varRe.FindAllStringSubmatchIndex(line, -1), strings.LastIndex(masked, "${")
+			for _, m := range refs {
+				name := refName(varRe.FindStringSubmatch(line[m[0]:m[1]]))
+				inside := read(masked[at:m[0]])
+				at = m[0]
+				if v, ok := vars[name]; ok && v.IsSecret && inside > 0 && bentInVariable(v.Value, inside == 1 && m[0] > lastBrace && len(refs) == 1 && strings.HasPrefix(line[m[1]:], "}")) {
+					return Interpolated{}, variableRefusal(name)
+				}
+			}
+		}
 		for _, name := range r.Used {
 			v, ok := vars[name]
-			if !ok || !v.IsSecret {
+			if !ok || !v.IsSecret || inDoubles {
 				continue
 			}
-			if whole {
-				if singleBad.MatchString(v.Value) || endsBackslashQuote.MatchString(r.Text) {
-					return Interpolated{}, &ComposeFillError{"The secret " + SecretRef(name) + " contains a single quote or a line break, or ends with a backslash, which a single-quoted env value cannot hold: set it in the compose file's environment instead"}
-				}
-			} else if quoteBad.MatchString(v.Value) || (strings.Contains(v.Value, " #") && !quotedValue.MatchString(maskRefs(line))) {
-				return Interpolated{}, &ComposeFillError{"The secret " + SecretRef(name) + " contains a quote, a backslash, a # after a space or a line break, which this env file line cannot hold whole: write the line's value in single quotes (KEY='" + strings.ReplaceAll(SecretRef(name), "'", `"`) + "', nothing after it), or set it in the compose file's environment"}
+			ref := SecretRef(name)
+			var cannot bool
+			if inSingles {
+				cannot = strings.Contains(v.Value, "'") || endsBackslashQuote.MatchString(r.Text)
+			} else {
+				cannot = strings.ContainsAny(v.Value, `'"\`) || (!bare && (strings.Contains(v.Value, "#") || strings.TrimFunc(v.Value, isEnvSpace) != v.Value))
 			}
-		}
-		for _, x := range r.Used {
-			used.add(x)
-		}
-		for _, x := range r.Missing {
-			missing.add(x)
-		}
-		for _, x := range plainSecrets(r).Secrets {
-			secrets.add(x)
+			dollar := opensSingle && strings.Contains(v.Value, "$")
+			if inside && (cannot || dollar) {
+				what := "quote, a backslash or a # after a space"
+				if dollar {
+					what = "$"
+				}
+				return Interpolated{}, &ComposeFillError{"The secret " + ref + " contains a " + what + ", and an earlier line of this env file is not one Vigil reads exactly as compose does, so it cannot tell how compose reads this one: simplify the lines above it (one KEY=value a line, each quote closed)"}
+			}
+			if cannot && inSingles {
+				return Interpolated{}, &ComposeFillError{"The secret " + ref + " contains a single quote, or ends with a backslash, which a value in single quotes cannot hold: write the line's value in double quotes (KEY=\"" + ref + "\")"}
+			}
+			if cannot {
+				return Interpolated{}, &ComposeFillError{"The secret " + ref + " contains a quote, a backslash or a # after a space, or begins or ends with a space, which this env file line cannot hold whole: write the line's value in double quotes (KEY=\"" + ref + "\"), with nothing after it"}
+			}
 		}
 		lines[i] = r.Text
 	}
-	return Interpolated{Text: strings.Join(lines, "\n"), Used: used.list, Missing: missing.list, Secrets: secrets.list}, nil
+	return Interpolated{Text: bom + strings.Join(lines, "\n"), Used: all.Used, Missing: all.Missing, Secrets: all.Secrets}, nil
 }
 
 // GoQuoted is text as Go's %q prints it, without the quotes (compose names what it could not read so).
@@ -636,6 +724,7 @@ func SecretForms(v string) []string {
 		out.add(strings.ReplaceAll(x, "'", "''"))
 		out.add(JSONInner(x))
 		out.add(GoQuoted(x))
+		out.add(envQuoted(v))
 		for _, piece := range notPrintableASCII.Split(x, -1) {
 			if len(piece) < 3 || piece == x {
 				continue

@@ -28,6 +28,13 @@ type stoppedContainer struct {
 	StartedAt string `json:"started_at"`
 	// Paused is one that was paused: it is again, once it started
 	Paused bool `json:"paused,omitempty"`
+	// Restart is the restart policy it had, when it was given another so that Docker does not start it (freeze)
+	Restart *restartPolicy `json:"restart,omitempty"`
+}
+
+type restartPolicy struct {
+	Name              string `json:"Name"`
+	MaximumRetryCount int    `json:"MaximumRetryCount"`
 }
 
 func (c stoppedContainer) key() string { return c.ID }
@@ -37,6 +44,8 @@ func (c stoppedContainer) key() string { return c.ID }
 type journal[T interface{ key() string }] struct {
 	mu   sync.Mutex
 	path string
+	// most is how many it keeps, the newest (0: all)
+	most int
 }
 
 func (j *journal[T]) read() ([]T, error) {
@@ -105,17 +114,36 @@ func (j *journal[T]) change(id string, add *T) error {
 	if add != nil {
 		list = append(list, *add)
 	}
+	if j.most > 0 && len(list) > j.most {
+		list = list[len(list)-j.most:]
+	}
 	return j.write(list)
 }
 
 type containerNow struct {
 	State struct {
+		Status    string `json:"Status"`
 		Running   bool   `json:"Running"`
 		StartedAt string `json:"StartedAt"`
 	} `json:"State"`
 	Config struct {
 		StopTimeout *int `json:"StopTimeout"`
 	} `json:"Config"`
+	HostConfig struct {
+		AutoRemove    bool          `json:"AutoRemove"`
+		RestartPolicy restartPolicy `json:"RestartPolicy"`
+	} `json:"HostConfig"`
+	Mounts []dockerx.Mount `json:"Mounts"`
+}
+
+func (c containerNow) volumes() []string {
+	var out []string
+	for _, m := range c.Mounts {
+		if m.Type == "volume" {
+			out = append(out, m.Name)
+		}
+	}
+	return out
 }
 
 func (v *Volumes) look(ctx context.Context, id string) (containerNow, error) {
@@ -124,10 +152,13 @@ func (v *Volumes) look(ctx context.Context, id string) (containerNow, error) {
 	return now, err
 }
 
-// StartLeft starts, in the background, the containers an agent that was killed left stopped, once Docker answers.
+// StartLeft sees, in the background and once Docker answers, to what an agent that was killed left: a restore it was in
+// the middle of, what it had stopped (down.go says what is started), its helpers.
 // Backups and restores wait for it: it must not start a container one of them has just stopped. Call it before the
 // first call is served.
 func (v *Volumes) StartLeft(ctx context.Context, log *slog.Logger) {
+	v.life, v.log = ctx, log
+	safe.Go(func() { v.sweepHelpers(ctx) })
 	left, err := v.stopped.read()
 	if err != nil {
 		log.Warn("The note of the containers a backup or a restore had stopped cannot be read, so none is started again: " + err.Error())
@@ -136,7 +167,11 @@ func (v *Volumes) StartLeft(ctx context.Context, log *slog.Logger) {
 	if err != nil {
 		log.Warn("The note of the services a backup or a restore had scaled to 0 cannot be read, so none is scaled back: " + err.Error())
 	}
-	if len(left)+len(scaled) == 0 {
+	halves, err := v.halves.read()
+	if err != nil {
+		log.Warn("The note of the volumes a restore has not filled cannot be read: " + err.Error())
+	}
+	if len(left)+len(scaled)+len(halves) == 0 {
 		return
 	}
 	done := make(chan struct{})
@@ -144,6 +179,9 @@ func (v *Volumes) StartLeft(ctx context.Context, log *slog.Logger) {
 	safe.Go(func() {
 		defer close(done)
 		var wg sync.WaitGroup
+		for _, h := range halves {
+			wg.Go(func() { _ = safe.Do(func() { v.seeToHalf(ctx, log, h) }) })
+		}
 		for _, c := range left {
 			wg.Go(func() { _ = safe.Do(func() { v.startOneLeft(ctx, log, c) }) })
 		}
@@ -151,6 +189,11 @@ func (v *Volumes) StartLeft(ctx context.Context, log *slog.Logger) {
 			wg.Go(func() { _ = safe.Do(func() { v.scaleOneLeft(ctx, log, x) }) })
 		}
 		wg.Wait()
+		// what a restore that turned out to be through still kept down
+		if len(halves) > 0 {
+			v.lookAgain(ctx, log)
+		}
+		v.tend()
 	})
 }
 
@@ -164,28 +207,23 @@ func (v *Volumes) startOneLeft(ctx context.Context, log *slog.Logger, c stoppedC
 		}
 	}
 	forget := func() {
-		if err := v.stopped.change(c.ID, nil); err != nil {
+		if err := v.forget(ctx, c); err != nil {
 			log.Warn("Could not take " + c.Name + " off the note of stopped containers: " + err.Error())
 		}
 	}
 	var giveUp time.Time
 	for {
-		now, err := v.look(ctx, c.ID)
+		is, _, now := v.judge(ctx, c, "")
 		switch {
-		case dockerx.IsNotFound(err):
-			// a person removed it meanwhile
+		case is == forgotten:
 			forget()
 			return
-		case err != nil:
+		case is == unsure:
 			// Docker is not up yet
 			if !wait(2 * time.Second) {
 				return
 			}
 			continue
-		case now.State.StartedAt != c.StartedAt:
-			// somebody started it since (and may have stopped it again)
-			forget()
-			return
 		case now.State.Running:
 			// Docker goes on with a stop whose caller is gone, and a start asked meanwhile does nothing: see it end
 			if giveUp.IsZero() {
@@ -204,16 +242,18 @@ func (v *Volumes) startOneLeft(ctx context.Context, log *slog.Logger, c stoppedC
 				return
 			}
 			continue
+		case is == kept:
+			return
 		}
-		err = v.D.JSON(ctx, dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/start", Kind: "container"}, nil)
+		err, noted := v.startAgain(ctx, c)
 		switch {
-		case err == nil || dockerx.Status(err) == 304:
-			v.pauseAgain(ctx, c)
-			forget()
+		case err == nil:
+			if noted != nil {
+				log.Warn("Could not take " + c.Name + " off the note of stopped containers: " + noted.Error())
+			}
 			log.Info("Started " + c.Name + " again: the agent stopped in the middle of a backup or a restore that had stopped it")
 			return
 		case dockerx.IsNotFound(err):
-			forget()
 			return
 		case dockerx.Status(err) != 0:
 			log.Error(c.Name + ", stopped for a backup or a restore, did not start again (the agent tries once more when it next starts): " + err.Error())
@@ -273,6 +313,11 @@ func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, e
 			running = append(running, c)
 		}
 	}
+	for _, c := range running {
+		if now, err := v.look(ctx, c.ID); err == nil && now.HostConfig.AutoRemove {
+			return nil, fmt.Errorf("%s was started with --rm: Docker removes it as it stops, so it could not be started again. Nothing was stopped. Stop it yourself first", c.Name)
+		}
+	}
 	var scale []*scaledService
 	for _, id := range ids {
 		x, err := v.scalable(ctx, id)
@@ -303,6 +348,12 @@ func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, e
 		if err := ctx.Err(); err != nil {
 			return stopped, err
 		}
+		// one a person started since it was noted: what was changed on it is put right before it is noted anew
+		if old := v.stopped.of(c.ID); old != nil {
+			if err := v.forget(ctx, *old); err != nil {
+				return stopped, err
+			}
+		}
 		now, err := v.look(ctx, c.ID)
 		if err != nil {
 			return stopped, err
@@ -311,6 +362,10 @@ func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, e
 		if err := v.stopped.change(c.ID, note); err != nil {
 			return stopped, fmt.Errorf("%s was not stopped: the agent could not note that it has to be started again: %w", c.Name, err)
 		}
+		v.mu.Lock()
+		delete(v.refused, c.ID)
+		v.mu.Unlock()
+		c.startedAt = note.StartedAt
 		stopped = append(stopped, c)
 		// Docker goes on with a stop whose caller went away, and a start asked before it is through does nothing: a
 		// cancelled call sees the stop end, then starts the container again
@@ -320,6 +375,7 @@ func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, e
 		// one that restarts by itself can have started once more before the stop came
 		if now, err := v.look(context.WithoutCancel(ctx), c.ID); err == nil && now.State.StartedAt != note.StartedAt {
 			note.StartedAt = now.State.StartedAt
+			stopped[len(stopped)-1].startedAt = note.StartedAt
 			_ = v.stopped.change(c.ID, note)
 		}
 		L.Out("Stopped " + c.Name)
@@ -329,52 +385,4 @@ func (v *Volumes) stopAll(ctx context.Context, L *Steps, list []user) ([]user, e
 	}
 	L.End(true)
 	return stopped, nil
-}
-
-func (v *Volumes) startAll(L *Steps, list []user) {
-	var containers []user
-	for _, c := range list {
-		if c.scaled == nil {
-			containers = append(containers, c)
-		}
-	}
-	if len(containers) > 0 {
-		L.Stage("Start containers", "docker start "+namesOf(containers))
-		ok := true
-		for _, c := range containers {
-			err := v.D.JSON(context.Background(), dockerx.Req{Method: "POST", Path: "/containers/" + dockerx.Esc(c.ID) + "/start", Kind: "container"}, nil)
-			started := err == nil || dockerx.Status(err) == 304
-			if started {
-				v.pauseAgain(context.Background(), stoppedContainer{ID: c.ID, Paused: c.Paused})
-				L.Out("Started " + c.Name)
-			} else {
-				ok = false
-				L.Err(c.Name + " did not start: " + err.Error())
-			}
-			if started || dockerx.IsNotFound(err) {
-				if err := v.stopped.change(c.ID, nil); err != nil {
-					L.Err("Could not take " + c.Name + " off the note of stopped containers: " + err.Error())
-				}
-			}
-		}
-		L.End(ok)
-	}
-	for _, c := range list {
-		if c.scaled == nil {
-			continue
-		}
-		L.Stage("Scale back", fmt.Sprintf("docker service scale %s=%d", c.Name, c.scaled.Replicas))
-		said, err := v.scaleBack(context.Background(), *c.scaled)
-		if err != nil {
-			// the note stays: the agent tries once more when it next starts
-			L.Err(c.Name + " was not scaled back: " + err.Error())
-			L.End(false)
-			continue
-		}
-		L.Out(said)
-		if err := v.scaled.change(c.ID, nil); err != nil {
-			L.Err("Could not take " + c.Name + " off the note of scaled services: " + err.Error())
-		}
-		L.End(true)
-	}
 }

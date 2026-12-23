@@ -49,7 +49,7 @@ A check's address may use plain values as `${{ secrets.NAME }}`, never a secret:
 
 ## What it raises
 
-- **CheckFailing** (Critical) opens when a check fails more times in a row than its retries forgive. One alert per app names every check of it that is down, and resolves when the last one passes.
+- **CheckFailing** (Critical) opens when a check fails more times in a row than its retries forgive. One alert per app names every check of it that is down, and resolves when the last one passes; its end names every check that was down while it was open.
 - **CertificateExpiring** opens when an https check's certificate ends within `tls_warn_days` (Warning; Critical under three days, or past its end), and resolves once a fresh certificate is seen.
 
 An app's **Alert when its state changes** switch keeps both quiet, and its server's [maintenance windows](./maintenance) hold their sending.

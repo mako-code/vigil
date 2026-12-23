@@ -21,7 +21,7 @@ import { SLUG } from '../lib/paths';
 import { ago, dateTime, duration, tick } from '../lib/format';
 import { runOutcome, runState } from '../lib/runs';
 import { runLine } from '../lib/run-words';
-import { scheduleWords } from '../lib/schedule-words';
+import { scheduleWords, zoneOf } from '../lib/schedule-words';
 import { ALERT_WORDS } from '../lib/alert-words';
 import { alertSaid } from '../lib/alert-said';
 import { opWords } from '../lib/format';
@@ -191,7 +191,9 @@ function ComingUp({ type, items }: { type: ResourceType; items: ListItem[] }) {
                   <span className="truncate text-foreground">{r.name}</span>
                   <span className="shrink-0 text-muted-foreground tabular-nums">{ago(r.info.next_run)}</span>
                 </span>
-                <span className="truncate text-meta text-muted-foreground">{scheduleWords(r.info.schedule_format, r.info.schedule)}</span>
+                <span className="truncate text-meta text-muted-foreground">
+                  {scheduleWords(r.info.schedule_format, r.info.schedule, zoneOf(r.info.schedule_timezone), r.info.next_run)}
+                </span>
               </span>
               {/* its state, its mark and its word, at the row's end */}
               <StateMark state={r.state} type={type} className="shrink-0" />
@@ -279,11 +281,11 @@ export function LatestSends({ data }: { data: Pick<ListData, 'activity'> }) {
               href={`/alerts/channels/${d.alerter_id}`}
               morph={false}
               role="listitem"
-              // a row on a wide window; three short lines on a phone (what and when, the channel, how it went), never five
+              // a row on a wide window, its columns in line with the others' (each row is a grid of its own, so the time has one width); three short lines on a phone (what and when, the channel, how it went), never five
               // columns cut to a few letters each
               className={cn(
                 'grid min-w-0 grid-cols-[auto_minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 rounded-md px-2 py-2 text-ui outline-none hover:bg-accent focus-visible:focus-ring-inset',
-                'sm:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1fr)_auto] sm:gap-3',
+                'sm:grid-cols-[auto_minmax(0,1.4fr)_minmax(0,0.8fr)_minmax(0,1fr)_7.5rem] sm:gap-3',
               )}
             >
               <StateMark state={d.ok ? 'Ok' : 'Failed'} bare className="row-span-3 self-start sm:row-span-1 sm:self-center" />
@@ -305,7 +307,7 @@ export function LatestSends({ data }: { data: Pick<ListData, 'activity'> }) {
               >
                 {d.ok ? t('parts.sentInDuration', { duration: duration(d.ms) }) : (d.error ?? t('parts.failed2'))}
               </span>
-              <span className="col-start-3 row-start-1 text-right text-muted-foreground tabular-nums sm:col-start-auto sm:row-start-auto">
+              <span className="col-start-3 row-start-1 text-right whitespace-nowrap text-muted-foreground tabular-nums sm:col-start-auto sm:row-start-auto">
                 {ago(d.ts)}
               </span>
             </A>

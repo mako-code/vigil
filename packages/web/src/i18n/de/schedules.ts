@@ -2,6 +2,7 @@
 import type en from '../en/schedules';
 
 export default {
+  'schedules.changedMeanwhile': "Die Schedules dieses Workflows haben sich inzwischen geändert. Die Liste zeigt jetzt den aktuellen Stand.",
   'schedules.everyDayAt': "Jeden Tag um {time}",
   'schedules.everyDaysAt': "{days} um {time}",
   'schedules.everyHour': "Jede Stunde",
@@ -44,4 +45,5 @@ export default {
   'schedules.weekdaysAt': "Werktags um {time}",
   'schedules.whatRuns': "Workflow",
   'schedules.when': "Zeitpunkt",
+  'schedules.wordsInZone': "{words} ({zone})",
 } satisfies Partial<Record<keyof typeof en, string>>;

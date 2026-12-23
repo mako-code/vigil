@@ -39,7 +39,8 @@ import {
 import { connection, serverOfPeer } from './agents.ts';
 import { core } from './core.ts';
 import { canSecret } from './permissions.ts';
-import { findResource, onSave, runnerFor, savedLastByAdmin } from './resources.ts';
+import { keyRefusal, limitedKey } from './key-scope.ts';
+import { findResource, onSave, quietField, runnerFor, savedLastByAdmin } from './resources.ts';
 import { everyStoredSecretValue, findEnv, listEnvs, lookup, openVersion, usesOf, type Lookup, type SecretEnv } from './secret-store.ts';
 import { HttpError } from './users.ts';
 import { isSealedStored, openStored } from './vault.ts';
@@ -368,7 +369,8 @@ export class Interpolator {
       return `The secret environment "${this.ctx.env_missing}" does not exist, so nothing was deployed. Choose another one in the settings (Secrets), or make it again.`;
     if (!this.refused.size) return undefined;
     const names = [...this.refused].join(', ');
-    const who = this.runner ? this.runner.username : 'Whoever saved this last';
+    const ks = this.runner ? limitedKey(this.runner) : undefined;
+    const who = ks ? `The API key ${ks.name}, which saved this last,` : this.runner ? this.runner.username : 'Whoever saved this last';
     return `${who} may not use ${names}, so nothing was deployed. Someone who may use ${this.refused.size > 1 ? 'them' : 'it'} saves this again, or an admin gives Use on ${this.refused.size > 1 ? 'them' : 'it'} (Secrets › Access).`;
   }
   /** "3 from Production, 1 for this server, 2 base values": where the values came from, names and counts only. */
@@ -456,12 +458,21 @@ export function checkSecretUse(config: unknown, user: User) {
   for (const t of texts) ip.text(t);
   if (ip.context.env_missing && ip.missing.size)
     throw new HttpError(400, { code: 'err.secrets.noEnvironment', params: { env: ip.context.env_missing } });
+  const ks = limitedKey(user);
+  if (ip.refused.size && ks) throw keyRefusal(ks, `it may not use ${[...ip.refused].join(', ')}, which this names`);
   if (ip.refused.size)
     throw new HttpError(403, { code: 'err.secrets.mayNotUse', params: { names: [...ip.refused].join(', '), n: ip.refused.size } });
 }
+const quietChange = (prev: object, next: object) =>
+  Object.entries(next).every(([k, x]) => quietField(k) || JSON.stringify(x) === JSON.stringify((prev as Record<string, unknown>)[k]));
 /** Every type's save asks it (modules/index.ts registers this once). */
 export function registerSecretUseCheck() {
-  for (const type of RESOURCE_TYPES) onSave(type as ResourceType, (next, _prev, user) => checkSecretUse(next.config, user));
+  for (const type of RESOURCE_TYPES)
+    onSave(type as ResourceType, (next, prev, user) => {
+      // a limited key's change of what runs nothing leaves who the resource runs as (resources.ts updateConfig)
+      if (prev && limitedKey(user) && quietChange(prev.config as object, next.config as object)) return;
+      checkSecretUse(next.config, user);
+    });
 }
 
 /**
@@ -618,7 +629,7 @@ export function commitMessage(message: unknown, fallback: string): string {
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u2028\u2029]/g, '')
     .split('\n')
-    .map((l) => l.replace(/\s+$/, ''))
+    .map((l) => l.trimEnd())
     .join('\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()

@@ -7,12 +7,12 @@ title: Any shell
 Any pipeline, cron job or script with Node 20 or later can deploy with the CLI as one file. Each release carries it as `vigil-<version>.mjs`, signed with the project's key (`vigil-<version>.mjs.sigstore.json`; `cosign.pub` is in the repository) and with its SHA-256 beside it. Download the three files, check the signature, then install it:
 
 ```sh
-curl -fLO https://github.com/mako-code/vigil/releases/download/v1.1.0/vigil-1.1.0.mjs
-curl -fLO https://github.com/mako-code/vigil/releases/download/v1.1.0/vigil-1.1.0.mjs.sigstore.json
-curl -fLO https://raw.githubusercontent.com/mako-code/vigil/v1.1.0/cosign.pub
+curl -fLO https://github.com/mako-code/vigil/releases/download/v1.1.5/vigil-1.1.5.mjs
+curl -fLO https://github.com/mako-code/vigil/releases/download/v1.1.5/vigil-1.1.5.mjs.sigstore.json
+curl -fLO https://raw.githubusercontent.com/mako-code/vigil/v1.1.5/cosign.pub
 cosign verify-blob --key cosign.pub --insecure-ignore-tlog=true \
-  --bundle vigil-1.1.0.mjs.sigstore.json vigil-1.1.0.mjs
-install -m 0755 vigil-1.1.0.mjs /usr/local/bin/vigil
+  --bundle vigil-1.1.5.mjs.sigstore.json vigil-1.1.5.mjs
+install -m 0755 vigil-1.1.5.mjs /usr/local/bin/vigil
 vigil --version
 ```
 

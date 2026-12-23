@@ -7,8 +7,8 @@
  *   core    → { t:'event', e } | { t:'data', id, d } | { t:'end', id, error? } | { t:'pong' } | { t:'hello', user }
  */
 import type WebSocket from 'ws';
-import type { ResourceType, User } from '@vigil/shared';
-import type { CallHandle } from '@vigil/shared';
+import type { CallHandle, LeanVigilEvent, ResourceType, User } from '@vigil/shared';
+import { printed } from '@vigil/shared';
 import { alertAudienceAllows, hasAlertAudience } from './alert-audience.ts';
 import { bus, type BusEvent } from './bus.ts';
 import { agent } from './agents.ts';
@@ -30,6 +30,28 @@ function endError(e: unknown): { error: string; code?: string; params?: Record<s
 /** What may wait in memory for a browser to take it: past the first its streams end, past the second its socket does. */
 const STREAM_HELD_MAX = 4 * 1024 * 1024;
 const SOCKET_HELD_MAX = 32 * 1024 * 1024;
+
+/**
+ * An event as a socket is sent it: written out once, however many are open. A run goes whole, or without its steps'
+ * output to those that asked (Vigil's own pages and CLI: a run that prints much is otherwise sent again at every step).
+ */
+const frames = { whole: new WeakMap<BusEvent, string>(), lean: new WeakMap<BusEvent, string>() };
+function frameOf(e: BusEvent, lean: boolean): string {
+  const cache = frames[lean && e.type === 'run' ? 'lean' : 'whole'];
+  let frame = cache.get(e);
+  if (frame === undefined) {
+    frame = JSON.stringify({ t: 'event', e: lean && e.type === 'run' ? withoutOutput(e.run) : e });
+    cache.set(e, frame);
+  }
+  return frame;
+}
+function withoutOutput({ logs, ...run }: Extract<BusEvent, { type: 'run' }>['run']): LeanVigilEvent {
+  const steps = logs.map((l) => {
+    const { stdout: _out, stderr: _err, cut: _cut, ...step } = l;
+    return { ...step, out: printed(l, 'out'), err: printed(l, 'err') };
+  });
+  return { type: 'run', run, steps };
+}
 
 type StreamKind =
   | 'container_logs'
@@ -181,12 +203,15 @@ export function handleBrowserSocket(ws: WebSocket, initial: User, session?: stri
     openedWith.delete(id);
     h?.cancel();
   };
-  const send = (m: unknown) => {
+  const send = (m: unknown) => sendFrame(JSON.stringify(m));
+  const sendFrame = (frame: string) => {
     if (ws.readyState !== ws.OPEN) return;
     // a browser that no longer reads: what waits for it is held in Core's memory. It connects again and reads anew
     if (ws.bufferedAmount > SOCKET_HELD_MAX) return ws.terminate();
-    ws.send(JSON.stringify(m));
+    ws.send(frame);
   };
+  /** it asked for runs without output */
+  let lean = false;
   const seen = new Map<string, { ok: boolean; at: number }>();
   const visible = (type: string, id: string) => {
     const user = fresh();
@@ -244,7 +269,7 @@ export function handleBrowserSocket(ws: WebSocket, initial: User, session?: stri
       if (e.user_id === initial.id) ws.close(4401, 'signed out');
       return;
     }
-    if (filter(e)) send({ t: 'event', e });
+    if (filter(e)) sendFrame(frameOf(e, lean));
   });
   send({ t: 'hello', user: { id: user.id, username: user.username, admin: user.admin }, version: core.config.version });
 
@@ -258,7 +283,8 @@ export function handleBrowserSocket(ws: WebSocket, initial: User, session?: stri
     }
   });
   const onMessage = (raw: unknown) => {
-    let m: StreamReq | { t: 'input'; id: string; d: unknown } | { t: 'close'; id: string } | { t: 'ping' };
+    let m:
+      StreamReq | { t: 'input'; id: string; d: unknown } | { t: 'close'; id: string } | { t: 'runs'; output?: unknown } | { t: 'ping' };
     try {
       m = JSON.parse(String(raw));
     } catch {
@@ -268,6 +294,7 @@ export function handleBrowserSocket(ws: WebSocket, initial: User, session?: stri
     if (m.t === 'ping') return send({ t: 'pong' });
     if (m.t === 'input') return streams.get(m.id)?.input(m.d);
     if (m.t === 'close') return drop(m.id);
+    if (m.t === 'runs') return void (lean = m.output === false);
     if (m.t !== 'stream') return;
     const req = m;
     // an id is one stream: the one it named before ends, or it would run on in no list, past the re-check below and

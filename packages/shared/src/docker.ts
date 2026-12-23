@@ -199,6 +199,7 @@ export interface SystemStats {
   swap_total_gb: number;
   swap_used_gb: number;
   disks: DiskUsage[];
+  /** where the host has disks mounted that an agent in a container cannot read */ disks_unseen?: string[];
   disk_read_bps: number;
   disk_write_bps: number;
   network: NetworkUsage[];

@@ -198,7 +198,11 @@ that moves into whichever slot the shell draws, so it keeps its state when the w
 - **Leaving with a draft** asks once, "Leave without saving?" (`LeaveGuard`, `lib/drafts`), Keep editing the safe
   answer.
 - **A session that ends** asks for the sign-in over the window (`components/SignInOver.tsx`, `App.tsx`): the page under
-  it waits with its drafts for the same person. The shell is keyed by the person, so another one gets a window anew.
+  it waits with its drafts for the same person. The shell is keyed by the person, so another one gets a window anew. A
+  provider opens beside it (`lib/sign-in-window.ts`), never in its place; signing in again anywhere in the browser lets
+  the same person's other windows go on.
+- **A slow answer** belongs to the choice it was asked for (`lib/turn.ts` `useTurn`): where a choice can change while its
+  answer is on the way, a late one is dropped, never shown, downloaded or written under another.
 - **A resource someone else deleted** keeps its open page, to read only: `DeletedNotice` in the shell's notice slot says
   who deleted it, offers what was typed to copy, and the way back to its list.
 

@@ -279,7 +279,11 @@ test(
     // what an agent before this left behind: a service that names a copy which is gone is put right by the next rotation
     dind('config', 'create', `${P}short-vigil-rotate-abc`, '/etc/hosts');
     dind('config', 'create', `${P}short`, '/etc/hosts');
-    dind('service', 'update', '-d', '--config-rm', config, '--config-add', `source=${P}short-vigil-rotate-abc,target=/c`, svc);
+    // (its data is not good: the swarm is not to roll that back while the rotation runs)
+    dind(
+      ...['service', 'update', '-d', '--update-failure-action', 'continue', '--config-rm', config],
+      ...['--config-add', `source=${P}short-vigil-rotate-abc,target=/c`, svc],
+    );
     const healed = await v.run('RotateSwarmConfig', { swarm: sw.id, config: `${P}short`, data: 'good 3' }, 280_000);
     assert.ok(healed.success, v.logsOf(healed));
     await until('the healed service', () => reads() === 'good 3');

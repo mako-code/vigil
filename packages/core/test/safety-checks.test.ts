@@ -230,7 +230,15 @@ test('E: an HTTP and a TCP check of an nginx: CheckFailing opens after its retri
     15_000,
   );
   assert.equal(resolved[0].level, 'Ok');
-  assert.match(resolved[0].title, /passes again/);
+  // its end names every check the alert was about: web alone, or port too when that one went down with it
+  assert.match(
+    resolved[0].title,
+    new RegExp(
+      forward
+        ? `^web on ${P}nginx passes again$`
+        : `^(web on ${P}nginx passes again|The checks on ${P}nginx pass again: (web, port|port, web))$`,
+    ),
+  );
 
   // the history: raw results, and the hourly rollup
   const raw = await v.read('GetCheckHistory', { app: d.id, name: 'web', hours: 1 });

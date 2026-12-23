@@ -16,7 +16,7 @@
  */
 import { Document, isMap, isScalar } from 'yaml';
 import type { AppService } from './resources.ts';
-import { lines } from './text.ts';
+import { lines, replaceSecretRefs, secretRef } from './text.ts';
 
 /** host:container lines (also `- 8080:80` and quoted), comments dropped */
 export const specLines = (t: string) =>
@@ -48,8 +48,12 @@ export interface ImageComposeOptions {
   env_file?: string;
 }
 
-/** `$` as compose writes a literal one */
-const lit = (t: string) => t.replace(/\$/g, '$$$$');
+/** `$` as compose writes a literal one; a reference stays one, in the spelling no quoting of this file breaks */
+const lit = (t: string) => {
+  const refs: string[] = [];
+  const parts = replaceSecretRefs(t, (name) => `\0${refs.push(secretRef(name))}\0`).split('\0');
+  return parts.map((p, i) => (i % 2 ? refs[Number(p) - 1]! : p.replace(/\$/g, '$$$$'))).join('');
+};
 
 /** The compose text of an image app's one service. */
 export function imageAppCompose(svc: AppService, o: ImageComposeOptions): string {

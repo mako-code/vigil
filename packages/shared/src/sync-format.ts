@@ -57,6 +57,23 @@ export interface SyncProblem {
   code: string;
   params: Record<string, unknown>;
 }
+/** A file that was not read in full: text that did not parse, or something in it that declares nothing as it is. */
+export interface Unread {
+  file: string;
+  problems: SyncProblem[];
+  /** its text, when that did not parse or is no text: what it names may be declared there */
+  text?: string;
+  /** a declaration of Vigil's with a mistake in it, not a file of another tool */
+  ours?: true;
+}
+/** A secret's value for one environment, server or swarm that is not there, or not named as one. */
+export interface SkippedValue {
+  file: string;
+  line?: number;
+  col?: number;
+  path: string;
+  name: string;
+}
 export type DocKind = ResourceType | 'Secret' | 'UserGroup' | 'Role';
 export const DOC_KINDS: readonly DocKind[] = [...RESOURCE_TYPES, 'Secret', 'UserGroup', 'Role'];
 /** what is not a resource: a secret's value, a group, a role */
@@ -115,6 +132,13 @@ export interface ReadResult {
   groups: ReadGroup[];
   roles: ReadRole[];
   problems: SyncProblem[];
+  /**
+   * Files that were not read in full, another tool's among them. In a walked folder they are no problem by themselves:
+   * whoever takes something for left out asks whether one of them may declare it.
+   */
+  unread: Unread[];
+  /** values left out because what they say of their place is not one: declared all the same */
+  skipped: SkippedValue[];
   /** each file read and how many documents it declares */
   files: { path: string; declares: number }[];
 }
@@ -133,8 +157,10 @@ export interface ReadOptions {
 // ------------------------------------------------------------------ files
 /** The files a blueprint reads when it walks a folder. */
 export const isSyncFile = (name: string) => /\.(ya?ml|json)$/i.test(name);
+/** Whether a file it leaves out may be one of them under a wrong name (`db.yaml.bak`, `db.yamll`, `db.txt`). */
+export const maybeMisnamed = (name: string) => !isSyncFile(name) && /\.(ya?ml|json)[^a-z~]|\.(y[a-z]{1,4}|txt)$/i.test(name);
 /** The line that tells an editor (the YAML extension, yaml-language-server) which schema a file follows. */
-const schemaLine = (url: string) => `# yaml-language-server: $schema=${url.replace(/\/+$/, '')}/schema/vigil.json`;
+const schemaLine = (url: string) => `# yaml-language-server: $schema=${url.replace(/(?<!\/)\/+$/, '')}/schema/vigil.json`;
 /** Where export and commit-back put a resource: `apps/shop.yaml`, `secrets.yaml`, `groups/developers.yaml`, `roles/deployers.yaml`. */
 export function fileFor(kind: DocKind, name: string): string {
   const safe = name.replace(/[^\w.@-]+/g, '-').replace(/^\.+/, '') || 'unnamed';
@@ -698,17 +724,25 @@ interface Pending {
 /** Read a blueprint's files: every declaration with its place, and every problem at file:line:col. */
 export function readSyncFiles(files: SyncFile[], o: ReadOptions = {}): ReadResult {
   const problems: SyncProblem[] = [];
-  const out: ReadResult = { resources: [], secrets: [], groups: [], roles: [], problems, files: [] };
+  const out: ReadResult = { resources: [], secrets: [], groups: [], roles: [], problems, unread: [], skipped: [], files: [] };
   const pending: Pending[] = [];
   const unknownLevel = o.unknownKeys ?? 'warning';
   for (const f of files) {
-    if (!f.contents.trim()) continue;
+    if (!f.contents.trim()) {
+      // nothing at all in it (a write that was cut off): a document commented out is another thing
+      out.unread.push({ file: f.path, problems: [{ level: 'error', file: f.path, code: 'err.sync.emptyFile', params: {} }] });
+      continue;
+    }
     if (!isSyncFile(f.path) && f.path !== 'file_contents') {
       problems.push({ level: 'error', file: f.path, code: 'err.sync.notYaml', params: {} });
       continue;
     }
     const before = pending.length;
-    readYaml(f, pending, problems, o.walked?.(f.path) ?? false);
+    readYaml(f, pending, out, o.walked?.(f.path) ?? false);
+    // (checked by itself, as `vigil validate` does, a file of ours with a mistake in it is an error)
+    const last = out.unread.at(-1);
+    if (unknownLevel === 'error' && last?.ours && last.file === f.path)
+      problems.push(...last.problems.filter((p) => !problems.includes(p)));
     if (pending.length > before || !o.walked?.(f.path)) out.files.push({ path: f.path, declares: pending.length - before });
   }
 
@@ -887,17 +921,20 @@ function readSecret(
   }
   const e = r.data;
   const env = e.env === 'base' ? '' : e.env;
+  const skipped = () => void out.skipped.push({ file: place.file, line: place.line, col: place.col, path: e.path, name: e.name });
   let target: string | undefined;
   if (e.target) {
     const m = /^\s*(server|swarm)\s*:\s*(.+?)\s*$/i.exec(e.target);
     if (!m) {
       // never applied as the base value: that would overwrite it everywhere
       push('warning', ['target'], 'err.sync.badScope', { name: e.name });
+      skipped();
       return;
     }
     target = `${m[1].toLowerCase()}:${m[2]}`;
     if (env) {
       push('warning', ['target'], 'err.sync.envAndTarget', { name: e.name });
+      skipped();
       return;
     }
   }
@@ -925,13 +962,58 @@ const secretLabel = (v: Obj) => {
   return `${path === '/' ? String(v.name ?? '') : secretKey(path, String(v.name ?? ''))}${v.env ? ` (${v.env})` : ''}${v.target ? ` (${v.target})` : ''}`;
 };
 
-function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walked: boolean) {
+/** Text of another tool: Kubernetes (`apiVersion`), or a template's own lines and values (Helm, Jinja). */
+const otherTools = (text: string) =>
+  /^[ \t]*(?:-[ \t]+)?["']?apiVersion["']?[ \t]*:/m.test(text) || /^[ \t]*(?:-[ \t]+)?(?:[\w.-]+:[ \t]+)?\{[{%]/m.test(text);
+/** Text that does not parse and declares one of Vigil's kinds, at a document's top or as a list item's first key. */
+function saysKind(all: string): boolean {
+  const text = all.replace(/^\ufeff/, '');
+  if (otherTools(text)) return false;
+  const words = [
+    ...text.matchAll(/^(?:- +)?["']?kind["']?[ \t]*:[ \t]*["']?(\w+)["']?[ \t\r]*(?:#.*)?$/gm),
+    ...text.matchAll(/^\s*\{\s*(?:"(?:name|\$schema)"\s*:\s*"[^"]*"\s*,\s*)*"kind"\s*:\s*"(\w+)"/g),
+  ];
+  return words.some(([, word]) => (DOC_KINDS as readonly string[]).includes(word!));
+}
+/** Whether a name stands in a text by itself (`shop`, never the one in `shop-db` or `shop.example.com`). */
+export function namesIt(text: string, name: string): boolean {
+  if (!text.includes(name) && !text.includes('\0')) return false;
+  const word = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  return new RegExp(`(?<![\\p{L}\\p{N}_-]|[\\p{L}\\p{N}_]\\.)${word}(?![\\p{L}\\p{N}_-]|\\.[\\p{L}\\p{N}_])`, 'u').test(
+    text.replaceAll('\0', ''),
+  );
+}
+/** Whether a file Vigil does not read by its name declares something of this name, or means to and does not parse. */
+export const declaresIt = (text: string, name: string): boolean =>
+  !text.includes('\0') &&
+  namesIt(text, name) &&
+  documentsOf(text).some((d) => (d.broken ? saysKind(text) : d.name === name && !!kindOf(d.kind)));
+
+function readYaml(f: SyncFile, pending: Pending[], out: Pick<ReadResult, 'problems' | 'unread'>, walked: boolean) {
+  // UTF-16 or no text at all: YAML has no zero byte
+  const zero = f.contents.indexOf('\0');
+  if (zero >= 0) {
+    const before = f.contents.slice(0, zero).split('\n');
+    const at = { line: before.length, col: before[before.length - 1]!.length + 1 };
+    const p: SyncProblem = { level: 'error', file: f.path, ...at, code: 'err.sync.notUtf8', params: {} };
+    if (!walked) out.problems.push(p);
+    out.unread.push({
+      file: f.path,
+      problems: [p],
+      text: f.contents,
+      ...(saysKind(f.contents.replace(/[\ufffd\ufeff\0]/g, '')) ? { ours: true as const } : {}),
+    });
+    return;
+  }
   const { docs, lc, text } = parseYamlDocs(f.contents);
   const found: Pending[] = [];
   const local: SyncProblem[] = [];
+  /** what says that a document was not read at all, or declares nothing */
+  const unread: SyncProblem[] = [];
   let anyKind = false;
   const textLines = docs.some((d) => d.errors.length) ? text.split('\n') : [];
   docs.forEach((doc, di) => {
+    const first = local.length;
     const refLines = new Set<number>();
     for (const e of doc.errors) {
       const at = posOf(lc, e.pos[0]);
@@ -941,10 +1023,10 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
         .trim();
       const lineText = textLines[(at?.line ?? 1) - 1] ?? '';
       // `params: { url: ${{ secrets.HOOK }} }`: braces inside braces or brackets end the value; quoted, it is one
-      const ref = /(?<!["'])\$\{\{[^}\n]*\}\}/.exec(lineText)?.[0];
+      const ref = /(?<!["'])\$\{\{[^{}\n]*\}\}/.exec(lineText)?.[0];
       if (
         ref &&
-        /[{[][^{[]*\$\{\{/.test(lineText.replace(/\$\{\{[^}\n]*\}\}/g, (m, i: number) => (i === lineText.indexOf(ref) ? m : '')))
+        /[{[][^{[]*\$\{\{/.test(lineText.replace(/\$\{\{[^{}\n]*\}\}/g, (m, i: number) => (i === lineText.indexOf(ref) ? m : '')))
       ) {
         if (!refLines.has(at?.line ?? 0))
           local.push({
@@ -958,7 +1040,7 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
         refLines.add(at?.line ?? 0);
       } else if (e.code === 'BAD_ALIAS' || (e.code === 'MISSING_CHAR' && word.startsWith('*')) || word.startsWith('*')) {
         // `pattern: *` reads as an alias in YAML
-        const km = /^\s*-?\s*([\w.-]+)\s*:/.exec(lineText);
+        const km = /^\s*(?:-\s*)?([\w.-]+)\s*:/.exec(lineText);
         local.push({
           level: 'error',
           file: f.path,
@@ -968,7 +1050,7 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
           params: { key: km?.[1] ?? 'value', text: word || '*' },
         });
       } else if (e.code === 'DUPLICATE_KEY') {
-        const km = /^\s*-?\s*([\w.$-]+)\s*:/.exec(lineText);
+        const km = /^\s*(?:-\s*)?([\w.$-]+)\s*:/.exec(lineText);
         local.push({
           level: 'error',
           file: f.path,
@@ -987,22 +1069,42 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
           params: { message: e.message.split('\n')[0].replace(/ at line \d+, column \d+:?$/, '') },
         });
     }
-    if (doc.errors.length) return;
+    if (doc.errors.length) {
+      unread.push(...local.slice(first));
+      return;
+    }
     const contents = doc.contents as Ranged | null;
     if (contents === null || (isScalar(contents) && contents.value === null)) return;
     const at = posOf(lc, contents.range?.[0] ?? 0);
     if (!isMap(contents)) {
-      local.push({ level: 'error', file: f.path, ...at, code: 'err.sync.notADocument', params: {} });
+      const pointer = isScalar(contents) && /^version https:\/\/git-lfs\./.test(String(contents.value));
+      const code = pointer ? 'err.sync.lfsPointer' : 'err.sync.notADocument';
+      const p: SyncProblem = { level: 'error', file: f.path, ...at, code, params: {} };
+      local.push(p);
+      unread.push(p);
       return;
     }
     const kindNode = contents.items.find((it) => isScalar(it.key) && it.key.value === 'kind');
     const word = kindNode && isScalar(kindNode.value) ? kindNode.value.value : undefined;
     if (word === undefined) {
-      local.push({ level: 'error', file: f.path, ...at, code: 'err.sync.noKind', params: { kinds: DOC_KINDS.join(', ') } });
+      const p: SyncProblem = { level: 'error', file: f.path, ...at, code: 'err.sync.noKind', params: { kinds: DOC_KINDS.join(', ') } };
+      local.push(p);
+      unread.push(p);
+      return;
+    }
+    const kind = kindOf(word);
+    // Kubernetes has a Secret and a Role too, with their name under metadata
+    if (walked && contents.has('apiVersion') && !(kind && contents.has('name'))) {
+      unread.push({
+        level: 'error',
+        file: f.path,
+        ...at,
+        code: 'err.sync.unknownKind',
+        params: { kind: shown(word), kinds: DOC_KINDS.join(', ') },
+      });
       return;
     }
     anyKind = true;
-    const kind = kindOf(word);
     if (!kind) {
       const suggest = didYouMean(String(word), DOC_KINDS);
       const kp = kindNode?.value ? posOf(lc, (kindNode.value as Ranged).range?.[0] ?? 0) : at;
@@ -1029,12 +1131,24 @@ function readYaml(f: SyncFile, pending: Pending[], problems: SyncProblem[], walk
     };
     const before = local.length;
     const value = walk(w, contents, schema, []);
+    // a name with a letter that is not UTF-8 is not the name it was
+    if (isObj(value) && typeof value.name === 'string' && value.name.includes('\ufffd'))
+      unread.push({ level: 'error', file: f.path, ...pos.at(['name']), code: 'err.sync.notUtf8', params: {} });
     // a document with a value that does not read is not applied in part (its keys are still checked)
     if (isObj(value)) found.push({ kind, value, file: f.path, pos, doc: di, ...(local.length > before ? { broken: true } : {}) });
   });
-  // a file found by walking a folder that declares nothing at all is someone else's YAML (a compose file)
+  // a file found by walking a folder that declares nothing at all is someone else's YAML (a compose file), or one of
+  // ours with a mistake in it: whoever reads the folder decides what that means (`unread`)
+  const broken = docs.some((d) => d.errors.length);
+  if (unread.length)
+    out.unread.push({
+      file: f.path,
+      problems: unread,
+      ...(broken ? { text } : {}),
+      ...(broken && saysKind(text) ? { ours: true } : {}),
+    });
   if (walked && !anyKind) return;
-  problems.push(...local);
+  out.problems.push(...local);
   pending.push(...found);
 }
 
@@ -1171,11 +1285,134 @@ function flowText(v: unknown): string {
  */
 export const editYamlDocument = (text: string, index: number, want: Obj, defaults: Obj = {}): string =>
   editYamlDocuments(text, [{ index, want, defaults }]);
-/** Several documents of one file at once (each at most once): the file is read and written once, whatever it holds. */
-export function editYamlDocuments(text: string, edits: { index: number; want: Obj; defaults?: Obj }[]): string {
+export interface DocumentEdit {
+  index: number;
+  want: Obj;
+  defaults?: Obj;
+}
+/**
+ * Several documents of one file at once (each at most once): the file is read and written once, whatever it holds. What
+ * comes out is read back before it is handed over: a document that does not say what it was asked to is written whole,
+ * and when that does not either, this throws (EditRefused) and the file stays as it is.
+ */
+export function editYamlDocuments(text: string, edits: DocumentEdit[]): string {
+  const careful = spliceDocuments(text, edits);
+  const before = valuesOf(text);
+  // a document that does not read is left alone
+  if (careful === text && edits.every((e) => !before[e.index] || readsBack(before[e.index], e))) return text;
+  const wrong = (out: string) => {
+    const after = valuesOf(out);
+    if (after.length !== before.length) return edits;
+    const asked = new Map(edits.map((e) => [e.index, e]));
+    // a document beside that reads otherwise was reached by an edit of the ones around it
+    if (after.some((v, i) => !asked.has(i) && canonical(v) !== canonical(before[i]))) return edits;
+    return edits.filter((e) => !readsBack(after[e.index], e));
+  };
+  let bad = wrong(careful);
+  if (!bad.length) return careful;
+  const whole = new Set(bad.map((e) => e.index));
+  const out = spliceDocuments(text, edits, whole);
+  bad = wrong(out);
+  if (bad.length) throw new EditRefused(String(bad[0]!.want.name ?? ''));
+  return out;
+}
+/** A document that cannot be written so that it reads back as asked. */
+export class EditRefused extends Error {
+  resource: string;
+  constructor(resource: string) {
+    super(`${resource} cannot be written so that it reads back the same`);
+    this.resource = resource;
+  }
+}
+/** Whether a file's documents say already what is asked of them (the file is read once). */
+export function saysAlready(text: string): (edit: DocumentEdit) => boolean {
+  const values = valuesOf(text);
+  return (edit) => readsBack(values[edit.index], edit);
+}
+/** One document as YAML text that reads back as asked, or none at all (EditRefused). */
+export function checkedDocument(want: Obj): string {
+  const text = yamlDocument(want);
+  if (!readsBack(valuesOf(text)[0], { index: 0, want })) throw new EditRefused(String(want.name ?? ''));
+  return text;
+}
+/** A `.json` file rewritten to say `want`: JSON still, its keys in their order, its layout and byte order mark kept. */
+export function editJsonDocument(text: string, edit: DocumentEdit): string {
+  if (readsBack(valuesOf(text)[0], edit)) return text;
+  const arrange = (cur: unknown, want: unknown, key = ''): unknown => {
+    if (key === 'environment' && isObj(cur) && typeof want === 'string') {
+      const lines = Object.entries(cur).map(([k, v]) => composeEnvLine(k, String(v ?? '')));
+      return lines.join('\n') === want.replace(/\n$/, '') ? cur : want;
+    }
+    if (Array.isArray(cur) && Array.isArray(want)) return want.map((x, i) => arrange(cur[i], x));
+    if (!isObj(cur) || !isObj(want)) return want;
+    const out: Obj = {};
+    for (const [k, v] of Object.entries(cur)) {
+      if (k in want) out[k] = arrange(v, want[k], k);
+      else if (!key && (k.startsWith('x-') || k === '$schema') && 'kind' in want) out[k] = v;
+    }
+    return { ...out, ...Object.fromEntries(Object.entries(want).filter(([k]) => !(k in out))) };
+  };
+  const mark = text.startsWith('\ufeff') ? '\ufeff' : '';
+  const body = text.slice(mark.length);
+  let cur: unknown;
+  try {
+    cur = JSON.parse(body);
+  } catch {
+    // what Vigil reads and JSON does not have (a comma after the last key)
+    cur = parseYamlDocs(body).docs[0]?.toJS();
+  }
+  const indent = body.trim().includes('\n') ? (/^[ \t]+(?=")/m.exec(body)?.[0] ?? '  ') : undefined;
+  const out = `${mark}${JSON.stringify(arrange(cur, edit.want), null, indent)}${body.slice(body.trimEnd().length).includes('\n') ? '\n' : ''}`;
+  if (!readsBack(valuesOf(out)[0], edit)) throw new EditRefused(String(edit.want.name ?? ''));
+  return out;
+}
+/** Each document of a file as its reader has it, before any default is filled in (undefined: it does not read). */
+function valuesOf(text: string): (Obj | undefined)[] {
+  const pending: Pending[] = [];
+  readYaml({ path: 'x.yaml', contents: text }, pending, { problems: [], unread: [] }, false);
+  const out: (Obj | undefined)[] = parseYamlDocs(text).docs.map(() => undefined);
+  for (const p of pending) if (!p.broken) out[p.doc] = p.value;
+  return out;
+}
+/** Whether a document as read says what was asked: no more than that, but for a default written out. */
+function readsBack(got: Obj | undefined, { want, defaults }: DocumentEdit): boolean {
+  if (!got) return false;
+  // a map in which every key says its default says nothing
+  const isDefault = (g: unknown, d: unknown): boolean =>
+    canonical(g) === canonical(d) || (isObj(g) && isObj(d) && Object.keys(g).every((k) => k in d && isDefault(g[k], d[k])));
+  const same = (g: unknown, w: unknown, defs: unknown, key: string): boolean => {
+    if (isObj(g) && isObj(w)) {
+      const d = isObj(defs) ? defs : {};
+      return [...new Set([...Object.keys(g), ...Object.keys(w)])].every((k) => {
+        if (key === '' && k === '$schema') return true;
+        if (w[k] === undefined || w[k] === null) return g[k] === undefined || (k in d && isDefault(g[k], d[k]));
+        return same(g[k], w[k], d[k], k);
+      });
+    }
+    if (Array.isArray(g) && Array.isArray(w)) return g.length === w.length && g.every((x, i) => same(x, w[i], undefined, key));
+    if (key === 'environment' && typeof g === 'string' && typeof w === 'string') return g.replace(/\n$/, '') === w.replace(/\n$/, '');
+    return canonical(g) === canonical(w);
+  };
+  return same(got, want, defaults, '');
+}
+/** The file with its documents edited in place, the ones of `whole` written from their first line to their last. */
+function spliceDocuments(text: string, edits: DocumentEdit[], whole?: Set<number>): string {
   const { docs, text: src } = parseYamlDocs(text);
   const splices: Splice[] = [];
-  for (const e of edits) editDocument(docs[e.index], src, e.want, e.defaults ?? {}, splices);
+  for (const e of edits) {
+    const doc = docs[e.index];
+    const at = (doc?.contents as Ranged | null | undefined)?.range;
+    if (whole?.has(e.index) && doc && at) {
+      const from = at[0];
+      const onItsLine = !src.slice(lineStart(src, from), from).trim();
+      const end = docs[e.index + 1] ? src.lastIndexOf('\n---', docs[e.index + 1]!.range![0]) + 1 : src.length;
+      splices.push({
+        from: onItsLine ? lineStart(src, from) : from,
+        to: Math.max(at[1], end),
+        text: `${onItsLine ? '' : '\n'}${yamlDocument(e.want)}`,
+      });
+    } else editDocument(doc, src, e.want, e.defaults ?? {}, splices);
+  }
   if (!splices.length) return text;
   // two put in at one place stay in the order they were found (a map's last key before its parent's next one)
   const at = new Map(splices.map((s, i) => [s, i]));
@@ -1195,6 +1432,8 @@ function editDocument(doc: Document | undefined, src: string, want: Obj, default
   const range = (n: unknown) => (n as Ranged | null)?.range;
   /** text in lines of its own (`|`, `>`): its range takes in the line end after it, so it is never replaced in its place alone */
   const isBlockText = (n: unknown) => isScalar(n) && (n.type === 'BLOCK_LITERAL' || n.type === 'BLOCK_FOLDED');
+  /** a map or a list in lines of its own: the same holds for it */
+  const isBlock = (n: unknown) => isBlockText(n) || ((isMap(n) || isSeq(n)) && !n.flow);
 
   const scalarText = (n: Scalar, v: unknown, flow: boolean): string | undefined => {
     if (typeof v === 'number' || typeof v === 'boolean') return String(v);
@@ -1207,6 +1446,8 @@ function editDocument(doc: Document | undefined, src: string, want: Obj, default
       /^[A-Za-z_./~^$-][\w ./:@+~^=$*,()'-]*$/.test(v) &&
       !/[: ]$|: | #|^-(?:$| |--)|^\.\.\./.test(v) &&
       !/^(true|false|null|~)$/i.test(v) &&
+      // a number to YAML: -1, .5, -.inf
+      !/^-?\.?(?:\d|inf$|nan$)/i.test(v) &&
       !(flow && /[,[\]{}]/.test(v));
     return plain ? v : JSON.stringify(v);
   };
@@ -1237,7 +1478,7 @@ function editDocument(doc: Document | undefined, src: string, want: Obj, default
     return Object.fromEntries(read.map((x) => [x.key, x.value]));
   };
 
-  /** the lines of a block map's pair: from its key (or the line's start) to the end of its value's last line */
+  /** a block map's pair: from its key to the end of its value's last line; `alone`: nothing but its indentation stands before it */
   const pairSpan = (pair: Pair): { from: number; to: number; indent: number; alone: boolean } => {
     const kr = range(pair.key)!;
     const ls = lineStart(src, kr[0]);
@@ -1247,7 +1488,7 @@ function editDocument(doc: Document | undefined, src: string, want: Obj, default
     // a block value's range ends where its last content ends: the rest of that line goes with it
     let to = lineEnd(src, Math.max(end - 1, kr[1]));
     if (vr && vr[1] > 0 && src[vr[1] - 1] === '\n') to = vr[1];
-    return { from: alone ? ls : kr[0], to, indent: kr[0] - ls, alone };
+    return { from: kr[0], to, indent: kr[0] - ls, alone };
   };
 
   const reconcile = (node: YAMLMap, wantMap: Obj, defs: Obj, top: boolean): boolean => {
@@ -1305,7 +1546,8 @@ function editDocument(doc: Document | undefined, src: string, want: Obj, default
           if (isMap(it) && isObj(want) && !it.flow) reconcileInto(it, want, {}, local);
           else if (isScalar(it) && scalarText(it, want, false) !== undefined)
             local.push({ from: range(it)![0], to: range(it)![1], text: scalarText(it, want, false)! });
-          else local.push({ from: range(it)![0], to: range(it)![1], text: flowText(want) });
+          else
+            local.push({ from: range(it)![0], to: range(it)![1], text: `${flowText(want)}${src[range(it)![1] - 1] === '\n' ? '\n' : ''}` });
         });
         continue;
       }
@@ -1319,20 +1561,36 @@ function editDocument(doc: Document | undefined, src: string, want: Obj, default
       replaceValue(pair, v, node.flow ?? false, local);
     }
     for (const [k, pair] of own) {
-      if (k in wantMap || (top && k.startsWith('x-'))) continue;
+      if (k in wantMap || (top && (k.startsWith('x-') || k === '$schema'))) continue;
       // a key the merge also supplies keeps its own key, now saying the default
       if (merged.has(k) && k in defs && !same(merged.get(k), defs[k])) replaceValue(pair, defs[k], node.flow ?? false, local);
       else removes.push(pair);
     }
     for (const [k, mv] of merged) if (!(k in wantMap) && !own.has(k) && k in defs && !same(mv, defs[k])) adds.push([k, defs[k]]);
     if (node.flow && (adds.length || removes.length)) return false;
+    const kept = (node.items as Pair[]).filter((p) => !removes.includes(p));
+    if (removes.length && !kept.length && !node.flow) {
+      // none of its keys is left: the new ones in the place of all of them
+      const s = pairSpan(removes[0]!);
+      const text = adds.map(([k, v], i) => `${i ? ' '.repeat(s.indent) : ''}${pairText(k, v, s.indent)}\n`).join('');
+      splicesOut.push({ from: s.from, to: pairSpan(removes[removes.length - 1]!).to, text: text || '{}\n' });
+      return true;
+    }
+    const covered = new Set<Pair>();
     for (const pair of removes) {
+      if (covered.has(pair)) continue;
       const s = pairSpan(pair);
-      local.push({ from: s.from, to: s.to, text: '' });
+      if (s.alone) local.push({ from: s.from - s.indent, to: s.to, text: '' });
+      else {
+        // it stands after a list item's dash: the next key that stays takes its place, and any removed between go with it
+        const next = kept.find((p) => (range(p.key)?.[0] ?? 0) > s.from);
+        const to = next ? range(next.key)![0] : s.to;
+        for (const p of removes) if (range(p.key)![0] > s.from && range(p.key)![0] < to) covered.add(p);
+        local.push({ from: s.from, to, text: '' });
+      }
     }
     if (adds.length) {
-      const items = (node.items as Pair[]).filter((p) => !removes.includes(p));
-      const last = items[items.length - 1] ?? (node.items as Pair[])[node.items.length - 1];
+      const last = kept[kept.length - 1];
       if (last) {
         const s = pairSpan(last);
         const ind = (range(last.key)?.[0] ?? 0) - lineStart(src, range(last.key)?.[0] ?? 0);
@@ -1361,7 +1619,7 @@ function editDocument(doc: Document | undefined, src: string, want: Obj, default
     const k = String(isScalar(pair.key) ? pair.key.value : '');
     const vr = cur && !isAlias(cur) ? cur.range : (cur as Ranged | null)?.range;
     const blockish = (Array.isArray(v) || isObj(v) || (typeof v === 'string' && v.includes('\n'))) && !inFlow;
-    if (!blockish && vr && !isBlockText(cur)) {
+    if (!blockish && vr && !isBlock(cur)) {
       into.push({
         from: vr[0],
         to: vr[1],
@@ -1379,7 +1637,7 @@ function editDocument(doc: Document | undefined, src: string, want: Obj, default
       return;
     }
     const s = pairSpan(pair);
-    into.push({ from: s.from, to: s.to, text: `${s.alone ? ' '.repeat(s.indent) : ''}${pairText(k, v, s.indent)}\n` });
+    into.push({ from: s.from, to: s.to, text: `${pairText(k, v, s.indent)}\n` });
   };
 
   reconcile(doc.contents as YAMLMap, want, defaults, true);
@@ -1417,17 +1675,24 @@ export function canonical(v: unknown): string {
 }
 
 /** The documents a file holds as read (merges resolved): their kind and name, for finding where a resource lives. */
-export function documentsOf(text: string): { kind?: string; name?: string; key?: string; config?: Obj; index: number }[] {
+export function documentsOf(
+  text: string,
+): { kind?: string; name?: string; key?: string; config?: Obj; value?: Obj; broken?: true; index: number }[] {
   const { docs } = parseYamlDocs(text);
   return docs.map((d, index) => {
-    if (d.errors.length || !isMap(d.contents)) return { index };
+    if (d.errors.length) return { index, broken: true as const };
+    if (!isMap(d.contents)) return { index };
     const v = d.toJS() as Obj;
+    // a name is its text as written, as the reader has it (1.10, 007)
+    const name = d.contents.get('name', true);
+    if (isScalar(name) && name.type === 'PLAIN' && name.value !== null) v.name = String(name.source ?? name.value);
     const kind = typeof v.kind === 'string' ? v.kind : undefined;
     return {
       kind,
       name: typeof v.name === 'string' ? v.name : undefined,
       key: kind ? identityOf(kind, v) : undefined,
       ...(isObj(v.config) ? { config: v.config } : {}),
+      value: v,
       index,
     };
   });

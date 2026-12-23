@@ -53,14 +53,15 @@ A key never does more than you: on each resource it gets the lower of your level
 **Where**
 
 - **All resources**: everything you reach.
-- **Only chosen ones**: the resources you pick, and every resource with one of the tags you pick. A resource tagged later is covered from then on. Outside them, the key sees nothing: lists leave them out, and a read, write or run is refused as if you had no access. That holds for a run you started yourself on something outside the key: the key reads its log only where it reaches.
+- **Only chosen ones**: the resources you pick, and every resource with one of the tags you pick. A resource tagged later is covered from then on. Outside them, the key sees nothing: lists leave them out, and a read, write or run is refused as if you had no access. That holds for a run you started yourself on something outside the key: the key reads its log only where it reaches. The same goes for an approval request you made: the key neither sees it nor takes it back.
 
 A key below Manage, or one that reaches only chosen resources, is refused:
 
 - the admin calls (users and groups, Core's settings, the secrets password, the vault, other people's keys), even when its person is an admin;
 - making resources;
 - making or revoking API keys (it may revoke itself), and changing its person's name, password, second step, passkeys or linked sign-ins;
-- secrets as typed: it cannot unlock them, and reads a stored secret only inside its own [reveal paths](/secrets/access#api-keys) when it was given any. A View only key, and a key that reaches only chosen resources, are not even told which secrets exist: `ListStoredSecrets` leaves them out, but for those inside its reveal paths, and the names of the secrets in Core's or an agent's environment (`VIGIL_SECRET_<NAME>`) are left out of `GetCoreInfo` and `ListSecrets`.
+- secrets as typed: it cannot unlock them, and reads a stored secret only inside its own [reveal paths](/secrets/access#api-keys) when it was given any. A View only key, and a key that reaches only chosen resources, are not even told which secrets exist: `ListStoredSecrets` leaves them out, but for those inside its reveal paths, and the names of the secrets in Core's or an agent's environment (`VIGIL_SECRET_<NAME>`) are left out of `GetCoreInfo` and `ListSecrets`. The history of secrets, share links and approval requests leave them out too;
+- for a key that reaches only chosen resources: changing any secret, also with **Manage**. See [A key for chosen resources](/secrets/access#key-for-chosen-resources).
 
 What such a key saves (a workflow's steps, an app's files) runs later, on a schedule or a webhook, as that key: with its access and where it reaches. Revoke the key and those runs stop until someone saves the resource again.
 

@@ -317,7 +317,7 @@ sealing):
 | Calls | One answer at most |
 |---|---|
 | most | 8 MiB |
-| `compose.deploy`, `compose.run*` (`compose.run_service` with it), `build.run`, `docker.container.run`, `git.ensure/commit`, `command.run`, `image.scan`, `volume.backup*` (`volume.backup.extract` with it), `volume.restore*`, `msb.*` (a prefix match: runs that answer with logs) | 32 MiB |
+| `compose.deploy`, `compose.run*` (`compose.run_service` with it), `build.run`, `docker.container.run`, `git.ensure/commit`, `command.run`, `image.scan`, `volume.backup*` (`volume.backup.extract` with it), `volume.restore*`, `volume.outcome`, `msb.*` (a prefix match: runs that answer with logs) | 32 MiB |
 | `docker.container.logs`, `compose.logs`, `swarm.service.logs` (log tails; a search is made in Core, after secrets are hidden) | 32 MiB |
 | `files.read`, `files.compose_folders`, `compose.files`, `compose.config` | 16 MiB |
 | one event (`evt`), any call | 2 MiB |
@@ -427,7 +427,7 @@ the handlers).
 
 <!-- methods:begin (scripts/agent-protocol-doc.mjs) -->
 
-135 calls. With Docker off the agent answers every call the "Docker off" column marks `docker_off` with that refusal; anything else is `unknown_method`.
+136 calls. With Docker off the agent answers every call the "Docker off" column marks `docker_off` with that refusal; anything else is `unknown_method`.
 
 | Call | Docker off | Params (`p`) | Result (`r`) |
 |---|---|---|---|
@@ -481,7 +481,7 @@ the handlers).
 | `docker.volume.write` | `docker_off` | `{ name: string; path: string; contents: string }` | `{ size: number }` |
 | `docker.volumes` | `docker_off` | `{ sizes?: boolean }` | `VolumeListItem[]` |
 | `files.compose_folders` | works | `{ dir: string }` | `ComposeFolders` |
-| `files.list` | works | `{ dir: string }` | `{ entries: { name: string; dir: boolean; size: number }[] }` |
+| `files.list` | works | `{ dir: string }` | `{ entries: { name: string; dir: boolean; size: number; link?: boolean }[] }` |
 | `files.read` | works | `{ dir: string; paths: string[] }` | `{ files: FileContents[]; errors: FileContents[] }` |
 | `files.remove` | works | `{ dir: string; path?: string }` | `Log` |
 | `files.write` | works | `{ dir: string; path: string; contents: string }` | `Log` |
@@ -557,15 +557,16 @@ the handlers).
 | `upgrade.how` | works | `{ kind?: 'agent' \| 'core' }` | `import('./upgrade.ts').UpgradeHow` |
 | `upgrade.pull` | `docker_off` | `{ image: string; kind: 'agent' \| 'core'; registry?: RegistryAuth }` | `{ id: string; version?: string; title?: string }` |
 | `upgrade.start` | `docker_off` | `{ image: string; version: string; from?: string; kind: 'agent' \| 'core'; timeout_s: number }` | `{ helper: string; container: string; plan: Record<string, unknown> }` |
-| `volume.backup` | `docker_off` | `{ name: string; server: { id: string; name: string }; stamp: string; destination: VolumeBackupDestination; s3?: VolumeBackupS3; stop?: boolean; rule?: string; by?: string; encrypt?: { key_id: string; public: string; file_key?: string } }` | `{ backup?: VolumeBackup; logs: Log[] }` |
+| `volume.backup` | `docker_off` | `{ name: string; server: { id: string; name: string }; stamp: string; destination: VolumeBackupDestination; s3?: VolumeBackupS3; stop?: boolean; rule?: string; by?: string; encrypt?: { key_id: string; public: string; file_key?: string }; run?: string }` | `{ backup?: VolumeBackup; logs: Log[]; half?: HalfVolume }` |
 | `volume.backup.delete` | `docker_off` | `BackupRef` | `{ ok: true }` |
 | `volume.backup.dir` | `docker_off` | `Record<string, never>` | `{ dir: string }` |
-| `volume.backup.extract` | `docker_off` | `BackupRef & { sha256: string; archive_size?: number; paths: string[]; into: string; target: string; overwrite: boolean }` | `{ logs: Log[] }` |
+| `volume.backup.extract` | `docker_off` | `BackupRef & { sha256: string; archive_size?: number; paths: string[]; into: string; target: string; overwrite: boolean; run?: string }` | `{ logs: Log[] }` |
 | `volume.backup.file` | `docker_off` | `BackupRef & { path: string }` | `{ size: number }` |
 | `volume.backup.files` | `docker_off` | `BackupRef & { path: string }` | `{ entries: BackupFolderEntry[]; total: number; from: 'manifest' \| 'archive'; here?: number }` |
 | `volume.backup.plan` | `docker_off` | `BackupRef & { paths: string[]; into: string; target: string }` | `{ files: number; dirs: number; links: number; bytes: number; existing: string[]; existing_count: number; links_in_the_way: string[] }` |
 | `volume.backup.read` | `docker_off` | `BackupRef` | `{ size: number }` |
-| `volume.restore` | `docker_off` | `BackupRef & { sha256: string; target: string; create: boolean; labels?: Record<string, string>; stop?: boolean; archive_size?: number }` | `{ logs: Log[] }` |
+| `volume.outcome` | `docker_off` | `{ run: string; keep?: boolean }` | `{ found: boolean; backup?: VolumeBackup; logs?: Log[]; incomplete?: boolean; left_stopped?: boolean; new?: boolean; half?: HalfVolume; after?: boolean }` |
+| `volume.restore` | `docker_off` | `BackupRef & { sha256: string; target: string; create: boolean; labels?: Record<string, string>; stop?: boolean; archive_size?: number; run?: string }` | `{ logs: Log[]; incomplete?: boolean; left_stopped?: boolean; new?: boolean }` |
 
 <!-- methods:end -->
 

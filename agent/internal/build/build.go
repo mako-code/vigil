@@ -125,20 +125,19 @@ func Run(ctx context.Context, g *paths.Guard, spec Spec, emit proc.Emit) (Result
 	if err != nil {
 		return Result{}, err
 	}
-	written := ""
 	if strings.TrimSpace(spec.DockerfileContents) != "" {
-		dockerfile = filepath.Join(buildCtx, "Dockerfile.vigil")
-		if err := writeNew(dockerfile, spec.DockerfileContents); err != nil {
+		// in a folder of this run's own: a cancelled build still cleans up while the next one has started
+		own, err := os.MkdirTemp("", "vigil-dockerfile-")
+		if err != nil {
 			return Result{}, err
 		}
-		written = dockerfile
+		defer os.RemoveAll(own)
+		dockerfile = filepath.Join(own, "Dockerfile")
+		if err := os.WriteFile(dockerfile, []byte(spec.DockerfileContents), 0o600); err != nil {
+			return Result{}, err
+		}
 		logs = append(logs, proc.Note("Write Dockerfile", "Wrote the Dockerfile from the build config", true))
 	}
-	defer func() {
-		if written != "" {
-			_ = os.Remove(written)
-		}
-	}()
 	text, err := os.ReadFile(dockerfile)
 	if err != nil {
 		logs = append(logs, proc.Note("Find Dockerfile", "No Dockerfile at "+spec.DockerfilePath, false))
@@ -232,21 +231,4 @@ func Push(ctx context.Context, tags []string, registry *dockerx.RegistryAuth, re
 		logs = append(logs, proc.Note("Push", err.Error(), false))
 	}
 	return logs
-}
-
-// writeNew writes a file of Vigil's own into a build's folder, private to the agent. Whatever a checkout left under
-// that name goes first: a link there would have the contents written over the file it points to.
-func writeNew(p, contents string) error {
-	if err := os.Remove(p); err != nil && !os.IsNotExist(err) {
-		return err
-	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o600)
-	if err != nil {
-		return err
-	}
-	if _, err := f.WriteString(contents); err != nil {
-		_ = f.Close()
-		return err
-	}
-	return f.Close()
 }

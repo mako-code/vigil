@@ -29,7 +29,7 @@ Core carries an agent of its own and manages its own host with no extra containe
 
 A server's page has these tabs:
 
-- **Overview**: an **Agent upgrade** section while a newer agent is out (see [Upgrading Vigil](/operations/upgrading)), what runs on it (each row opens its page; a compose project or a container Vigil does not manage has **Adopt**), the busiest containers while something works, what has no server yet with **Place it here**, its **Usage** (CPU, memory and each disk now, then CPU and memory over the last 10 minutes, 1 h, 6 h, 24 h or 7 d, and the network in a line), and its **Processes**, folded until you open them (with the **Processes** permission). Beside them: its open alerts, its **Details** (address, connection, system, kernel, architecture, CPU, memory, Docker and Compose versions, agent, how long it has been up) and its recent runs.
+- **Overview**: an **Agent upgrade** section while a newer agent is out (see [Upgrading Vigil](/operations/upgrading)), what runs on it (each row opens its page; a compose project or a container Vigil does not manage has **Adopt**), the busiest containers while something works, what has no server yet with **Place it here**, its **Usage** (CPU, memory and each disk now, with the disks its agent's container [cannot read](./connecting#every-disk) named under them, then CPU and memory over the last 10 minutes, 1 h, 6 h, 24 h or 7 d, and the network in a line), and its **Processes**, folded until you open them (with the **Processes** permission). Beside them: its open alerts, its **Details** (address, connection, system, kernel, architecture, CPU, memory, Docker and Compose versions, agent, how long it has been up) and its recent runs.
 - **Containers**: every container on it, with its app; start, stop, restart, and a shell. Under them, its **Compose projects**, the ones Vigil does not manage marked, with **Adopt as an app**.
 - **Images**, **Networks** and **Volumes**, each a tab of its own: see [Containers, images and networks](./docker) and [Volumes](./volumes). **Networks** shows its networks, a **Map** of which ports reach which containers, or every published **Port**, as you choose at its top.
 - **Sandboxes** lists the [sandboxes](/deploying/sandboxes) on this server. Open it before you create your first one to see whether the server is ready and what you need to set up.
@@ -82,6 +82,8 @@ A server raises alerts for what it sees, each one a switch under **Alerts**:
 | When memory crosses a line | `alert_memory` | **ServerMem** | Warning at 75%, Critical at 95% |
 | When a disk fills | `alert_disk` | **ServerDisk** | Warning at 75%, Critical at 95% |
 | When its agent's version differs from Core's | `alert_version` | **ServerVersionMismatch** | |
+
+**ServerDisk** opens for each disk under **Usage**. One named there as **Not measured** raises none until the agent's container [can read it](./connecting#every-disk).
 
 [Maintenance windows](/observability/maintenance) on a server keep its alerts quiet during planned work.
 

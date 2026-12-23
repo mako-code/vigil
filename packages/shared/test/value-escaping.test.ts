@@ -48,7 +48,9 @@ test('a secret alone on its env line arrives whole, whatever compose reads in it
   assert.equal(fill('S="${{ secrets.S }}"', 'pass #word'), 'S="pass #word"');
   // beside other text the line is not Vigil's to change
   assert.throws(() => fill('URL=postgres://u:${{ secrets.S }}@db', 'pass #word'), /secrets\.S.*# after a space/s);
-  assert.throws(() => fill('S=${{ secrets.S }}', "it's #1"), /secrets\.S/);
+  // single quotes hold no single quote: double ones, with what compose reads in them escaped
+  assert.equal(fill('S=${{ secrets.S }}', `it's #1 "$x"`), 'S="it\'s #1 \\"$$x\\""');
+  // (secrets-in-compose.test.ts reads every value back with compose itself)
   // a plain value is the text's own: it may carry a comment on purpose
   assert.equal(interpolateForCompose('S=${{ secrets.S }}', vars({ S: ['a # b', false] }), 'env').text, 'S=a # b');
 });

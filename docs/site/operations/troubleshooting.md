@@ -11,11 +11,12 @@ Vigil tries to say what went wrong in plain words, where it went wrong, and what
 | Message | Means | Do |
 |---|---|---|
 | That username and password do not match | | check both; usernames are case-sensitive |
-| Too many attempts. Try again in 900 s | five wrong passwords for this account from your address within 15 minutes, twenty wrong sign-ins from your address whatever the account, or a hundred wrong passwords for this account from many addresses (the [security policy's lockout](/security/policies#lockout)) | wait, or ask an admin to **Unlock** the account; each lock that follows doubles, up to a day. A passkey or single sign-on still signs in. If everyone sees it at once, Core is behind a proxy it was not told about: set `VIGIL_TRUSTED_PROXIES` |
+| Too many attempts. Try again in 900 s | five wrong passwords for this account from your address within 15 minutes, twenty wrong sign-ins from your address whatever the account, or a hundred wrong passwords for this account from many addresses (the [security policy's lockout](/security/policies#lockout)) | wait, or ask an admin to **Unlock** the account; each lock that follows doubles, up to a day. A passkey or single sign-on still signs in. If everyone sees it at once, Core is behind a proxy it does not trust: **Settings › Diagnostics** and Core's log name its address, to be set in [`VIGIL_TRUSTED_PROXIES`](/start/installation#behind-a-reverse-proxy) |
 | This account is not enabled yet. Ask an admin. | the account waits for an admin (a first sign-up or sign-in through a provider), or was turned off | an admin approves it, or turns it on, in **Settings › Users** |
 | Sign-ups are closed. Ask an admin for an account. | sign-up is turned off | an admin adds you |
 | Password sign-in is turned off: sign in through a provider | an admin turned it off in **Settings › Sign-in** | sign in with the provider's button; if the provider is down, [turn it back on from Core's host](/security/sso#locked-out) |
 | This account's credentials are locked | the account is in `VIGIL_LOCKED_LOGINS` | its password cannot be changed here |
+| Vigil cannot check your authenticator app or recovery codes | a backup was restored without the `keys/` folder they were made with | an admin resets your two-step sign-in in **Settings › Users**, or on Core's host: `docker exec -it vigil vigil reset-two-step ada`. See [Without the old vault key](/operations/backups#without-the-vault-key) |
 | Choose your password | the first sign-in of `admin` with the password Core made | choose one; the password file is deleted then |
 
 Forgot the only admin's password? Reset it from Core's host: see [Users › Locked out](/security/users#locked-out). Lost the only admin's security key or phone, with no recovery code left? Reset their two-step sign-in from Core's host: see [Locked out of your second step](/security/users#reset-two-step).
@@ -38,6 +39,7 @@ Forgot the only admin's password? Reset it from Core's host: see [Users › Lock
 | Message | Means | Do |
 |---|---|---|
 | DB_PASSWORD is not defined, so nothing was deployed | the config uses `${{ secrets.DB_PASSWORD }}` and no such secret exists | make it in **Secrets** (in the sidebar), in the environment the app uses or as a base value |
+| The value of /WEB_PW does not open: the vault key that sealed it is not here | a backup was restored without its vault key, or `keys/` was lost | enter the value again in **Secrets**; **Settings › Diagnostics** lists every one. With the old key at hand, see [Without the old vault key](/operations/backups#without-the-vault-key) |
 | Port 8080 is already in use on web-1 (app could not start) | another container or process holds the port | change the published port, or stop what holds it |
 | The image acme/app:1.4 could not be pulled on web-1: it does not exist, or its registry wants a sign-in | | check the name and tag; add a registry account for a private registry |
 | The image nginx:9.99 does not exist in its registry (no such tag) | | fix the tag |
@@ -66,7 +68,7 @@ Forgot the only admin's password? Reset it from Core's host: see [Users › Lock
 **Settings › Diagnostics** shows each server's connection, engine and versions, and whether Core reaches the outside addresses it needs (git hosts, registries).
 
 - **The checks**, the worst first: each server's connection, its agent, its engine and Docker Compose, the engine's own
-  warnings, and (for admins) Core's reach to the git hosts and registries it has accounts for, and to docker.io. Each
+  warnings, and (for admins) Core's reach to github.com, docker.io and the git hosts and registries it has accounts for. Each
   says **Passed**, **To look at**, **Failed** or **Skipped**, what it found, and, when it did not pass, what to do:
   "Core reaches web-1 · Nothing answers at 10.0.0.5:8461 → Check that the agent on web-1 runs and that it and Core can
   reach each other." A git host or registry at a link-local or cloud metadata address is not asked: its check fails
@@ -94,12 +96,25 @@ Core stops at start, saying why, rather than run with a setting it cannot honour
 
 | Message | Do |
 |---|---|
+| VIGIL_SIGN_UPS is "on": it is off or approval | choose one of the two |
+| it cannot listen on VIGIL_BIND 0.0.0.0, VIGIL_PORT 8460: listen EADDRINUSE … | another program has the port: stop it, or set another `VIGIL_PORT` |
 | VIGIL_METRICS_TOKEN is 12 characters: give one of at least 24 | make a longer token: `openssl rand -hex 32` |
 | VIGIL_FRAME_ANCESTORS: "*" is not an origin | name each origin (`https://dash.example.com`) |
 | VIGIL_VAULT_KEY must be 32 bytes, as base64 or 64 hex digits | make one: `openssl rand -base64 32` |
 | keys/vault.key is not a vault key | restore `keys/` from a backup; Core never replaces it, as what it sealed would be lost |
 | VIGIL_SECRET_X and VIGIL_SECRET_X_FILE are both set: set only one of them | keep one |
 | VIGIL_INIT_ADMIN_PASSWORD_FILE names /run/secrets/x, which cannot be read (ENOENT) | mount the file, or fix the path |
+
+## Core does not use a setting
+
+A number, a time, a timezone, a proxy, an origin or a public address Core cannot use does not stop it. Core goes by the default, or the nearest value the setting takes, and says so once in its log at start and in **Settings › Diagnostics**. Correct the value where Core's environment is set, then restart Core.
+
+| In the log | Do |
+|---|---|
+| VIGIL_SESSION_IDLE_S: "half an hour" is not a time in seconds of at least 0 (as 43200, or with a unit: 90s, 30m, 12h, 7d). 43200 is used | write the time as the message shows: `30m` |
+| VIGIL_TIMEZONE: "Berlin" is not a timezone (as Europe/Berlin or UTC). UTC is used | use the zone's name from the [tz database](https://en.wikipedia.org/wiki/List_of_tz_database_time_zones) |
+| VIGIL_PUBLIC_URL: "vigil.example.com" is not an http or https address (as https://vigil.example.com). http://vigil.example.com is used | write the whole address, with its `https://` (or `http://`). Until then you can sign in, and the links Vigil sends start with `http://` |
+| VIGIL_TRUSTED_PROXIES: "localhost" is not an address, a range or loopback (as 172.30.84.1, 172.16.0.0/12). It is left out | name the proxy's address: see [Behind a reverse proxy](/start/installation#behind-a-reverse-proxy) |
 
 ## Sandboxes
 

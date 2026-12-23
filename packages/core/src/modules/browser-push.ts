@@ -14,6 +14,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { User } from '@vigil/shared';
+import { coreText } from '@vigil/shared/i18n/core';
 import { guardHost } from '../probe.ts';
 import { GuardRefused, GuardUnresolved, guardedRequest } from '../guarded-request.ts';
 import { read, write } from '../api.ts';
@@ -146,6 +147,8 @@ async function pushTo(
   return r.status;
 }
 
+/** Vigil's own reason for sending nothing: in English, and as the code the page says in its reader's language. */
+const refusal = (code: string) => Object.assign(new Error(coreText(code)), { refused: true, said: { code } });
 /**
  * Send one alert to every browser of a Browser notification channel whose person may see it (`canSee`). Resolves with how it went;
  * throws (a sentence) when nothing arrived: no browser, none allowed, or every send failed.
@@ -157,11 +160,7 @@ export async function pushToNotificationChannel(
   urgency: 'high' | 'normal' | 'low',
 ): Promise<{ status: number; sent: number; failed: string[] }> {
   const subs = rows(alerterId);
-  if (!subs.length)
-    throw Object.assign(
-      new Error('No browser has turned these notifications on yet: open this alerter in a browser and press Turn on beside This browser'),
-      { refused: true },
-    );
+  if (!subs.length) throw refusal('err.push.noBrowserYet');
   let sent = 0;
   let status = 0;
   const failed: string[] = [];
@@ -202,8 +201,7 @@ export async function pushToNotificationChannel(
       }
     }),
   );
-  if (!allowed)
-    throw Object.assign(new Error('None of the browsers turned on here belongs to someone who may read this alert'), { refused: true });
+  if (!allowed) throw refusal('err.push.noneMayRead');
   if (!sent) throw new Error(failed.join('; '));
   return { status, sent, failed };
 }

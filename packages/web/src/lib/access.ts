@@ -64,22 +64,29 @@ export function useCanChange(): boolean {
 }
 
 /**
- * Whether the person lacks what an execution on the page's own resource needs (Operate or Manage). An execution on
- * another resource (a container on a server's page is the server's) is left to Core.
+ * Whether the person lacks what an execution needs on its target (Operate or Manage): the page's own resource by the
+ * level the page read, another one (a server, from its swarm's page) by its row in the lists. One neither knows is left
+ * to Core.
  */
 export function useLacksExecute(): (name: string, params: unknown) => boolean {
   const c = usePageClaim();
   const user = useValue(store.user);
+  const loaded = useValue(store.loaded);
   const admin = !!(user?.admin || user?.super_admin);
   return (name, params) => {
-    const l = c?.level;
     const meta = (EXECUTIONS as Record<string, { target: string; key?: string; level?: 'Manage'; admin?: boolean }>)[name];
     // what only an admin may start (Core's upgrade, its keys, its backups), wherever its button is
     if (meta?.admin && user && !admin) return true;
-    if (!c || l === undefined || !meta || meta.target !== c.type || !meta.key) return false;
+    if (!meta?.key) return false;
     const ref = (params as Record<string, unknown>)[meta.key];
-    if (typeof ref !== 'string' || !c.ids.includes(ref)) return false;
-    return meta.level === 'Manage' ? l !== 'Manage' : l !== 'Operate' && l !== 'Manage';
+    if (typeof ref !== 'string') return false;
+    const own = c?.type === meta.target && c.ids.includes(ref);
+    const have = own
+      ? c.level
+      : loaded && !admin && meta.target !== 'System'
+        ? store.find(meta.target as ResourceType, ref)?.permission_level
+        : undefined;
+    return have !== undefined && !levelHolds(have, meta.level ?? 'Operate');
   };
 }
 

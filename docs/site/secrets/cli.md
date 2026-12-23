@@ -15,6 +15,8 @@ printf %s "$NEW_PASSWORD" | vigil secrets set DB_PASSWORD --env production
 vigil secrets set DB_PASSWORD --env production
 # a plain value
 vigil secrets set WEB_DOMAIN --plain <<< web.example.com
+# another value for it: it stays plain
+vigil secrets set WEB_DOMAIN <<< www.example.com
 ```
 
 `set` never takes the value as an argument. An argument stays in your shell history and shows in `ps` to everyone on the machine. One line end at the end of piped input is dropped; a value of several lines keeps them.
@@ -66,7 +68,7 @@ vigil secrets import .env --env staging --path /shop
 NAME          IN STAGING
 DB_PASSWORD   changed
 STRIPE_KEY    new
-WEB_DOMAIN    same
+WEB_DOMAIN    same, stays plain
 Set 2 values in staging under /shop? [y/N]
 ```
 
@@ -76,7 +78,23 @@ Values are kept as they are written: `PIN: 0123` in a YAML file is `0123`, not `
 Not read, and not imported (no NAME=value): lines 5, 9
 ```
 
-`--yes` does not ask. `--plain` imports plain values. An import is one change, so one `RevertSecretChange` undoes it.
+With `set` and `import`, a new name is a secret, or a plain value with `--plain`. A name that is there stays what it is, and the command says which ones are plain:
+
+```txt
+Set STRIPE_KEY in staging.
+/STRIPE_KEY is a plain value and stays one: everyone who may see the name reads it. To make it a secret, earlier versions too: vigil secrets set STRIPE_KEY --as-secret --env staging
+```
+
+`--as-secret` makes a plain name a secret, with every earlier version of it:
+
+```txt
+Set STRIPE_KEY in staging.
+STRIPE_KEY was a plain value, shown to everyone who may read it. It is a secret now, earlier versions too. If one of those was meant to be secret, replace it: it could be read until now.
+```
+
+On a name that is a secret, `--plain` changes nothing: it stays one.
+
+`--yes` does not ask. An import is one change, so one `RevertSecretChange` undoes it.
 
 ## Share
 

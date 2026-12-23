@@ -96,7 +96,7 @@ async function confirmed(h: ToolHelpers, a: Args, what: string) {
 
 // ------------------------------------------------------------------ runs
 const tailLines = (s: string, n: number) => {
-  const lines = s.replace(/\n+$/, '').split('\n');
+  const lines = s.replace(/(?<!\n)\n+$/, '').split('\n');
   return lines.length > n ? [`… (${lines.length - n} earlier lines)`, ...lines.slice(-n)].join('\n') : lines.join('\n');
 };
 

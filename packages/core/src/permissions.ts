@@ -11,11 +11,11 @@
  * below Manage never Terminal or Attach). This is the one place a key's limits apply to a target.
  */
 import type { PermissionLevel, PermissionLevelAndSpecifics, ResourceType, SpecificPermission, User, UserGroup } from '@vigil/shared';
-import { PERMISSION_LEVELS, SECRETS_TYPE, parseSecretPattern, secretPatternMatches } from '@vigil/shared';
+import { PERMISSION_LEVELS, SECRETS_TYPE, parseSecretPattern, secretKey, secretPatternMatches } from '@vigil/shared';
 import { core } from './core.ts';
 import { json } from './db.ts';
 import { HttpError } from './users.ts';
-import { inKeyWhere, keyRefusal, limitedKey } from './key-scope.ts';
+import { inKeyWhere, keyRefusal, limitedKey, secretNamesHidden, whereLimited } from './key-scope.ts';
 import { rolesHeldBy } from './roles.ts';
 
 const rank = (l: PermissionLevel) => PERMISSION_LEVELS.indexOf(l);
@@ -127,7 +127,7 @@ function matchesTarget(pattern: string, id: string, name: string): boolean {
   if (pattern === id || pattern === name) return true;
   if (pattern.length > 2 && pattern.startsWith('\\') && pattern.endsWith('\\')) {
     try {
-      return new RegExp(pattern.replace(/^\\+|\\+$/g, '')).test(name);
+      return new RegExp(pattern.replace(/^\\+|(?<!\\)\\+$/g, '')).test(name);
     } catch {
       return false;
     }
@@ -193,7 +193,8 @@ export function require_(user: User, target: { type: ResourceType; id: string },
  * Grants add up over the person, their groups and `Everyone` (a row whose subject type is Everyone: every signed-in
  * person). `*` as the environment covers every environment that is not protected; a protected one only a pattern
  * that names it. Admins hold Manage and Reveal everywhere. An API key is capped by its access, and reveals only inside
- * its own `reveal_paths` (below Manage it otherwise never does).
+ * its own `reveal_paths` (below Manage it otherwise never does). One that reaches only chosen resources has at most Use,
+ * also with Manage: a secret feeds every app that names it, also those it does not reach.
  */
 export interface SecretsEffective {
   level: PermissionLevel;
@@ -261,7 +262,7 @@ function effectiveSecretPermission(user: User, env: GrantEnvironment, key: strin
   const e = personSecretsPermission(user, env, key, grants);
   const ks = user.key_scope;
   if (!ks) return e;
-  if (ks.access !== 'Manage') e.level = minLevel(e.level, ks.access === 'View' ? 'View' : 'Operate');
+  if (ks.access !== 'Manage' || whereLimited(ks.where)) e.level = minLevel(e.level, ks.access === 'View' ? 'View' : 'Operate');
   // a key reveals inside its own reveal paths, and never more than its person may. One without any reveals nothing
   // but an admin's whole key (Manage, on all resources), which is that admin and needs the secrets password as the
   // admin does; a non-admin's whole key keeps Reveal here but never reads a value (secrets-lock.ts
@@ -282,15 +283,55 @@ export function secretsPermission(user: User, env: GrantEnvironment, key: string
   return effectiveSecretPermission(user, env, key);
 }
 
+/**
+ * Whether the caller may know that a name exists in an environment: View on it, and for a key that is not told which
+ * secrets exist (key-scope.ts), a secret's only inside its reveal paths. Every read that names secrets asks this.
+ */
+export function maySeeSecret(
+  user: User,
+  env: GrantEnvironment,
+  key: string,
+  is_secret: boolean,
+  permission: (env: GrantEnvironment, key: string) => SecretsEffective = (e, k) => effectiveSecretPermission(user, e, k),
+): boolean {
+  const p = permission(env, key);
+  if (rank(p.level) < rank('View')) return false;
+  return !is_secret || !secretNamesHidden(user) || (!!user.key_scope?.reveal_paths?.length && p.reveal);
+}
+
+/** The same for one line of a change: its name, and the server or swarm where the value is for one alone. */
+export function maySeeLine(
+  user: User,
+  env: GrantEnvironment,
+  line: { secret_id: string; path: string; name: string; target_type: string; target_id: string },
+  permission?: (env: GrantEnvironment, key: string) => SecretsEffective,
+): boolean {
+  // (asked only for whoever it matters to; a name that is not made yet, or is gone, counts as a secret)
+  const is_secret =
+    !secretNamesHidden(user) ||
+    core.db.get<{ is_secret: number }>('SELECT is_secret FROM secrets WHERE id = ?', line.secret_id)?.is_secret !== 0;
+  return (
+    maySeeSecret(user, env, secretKey(line.path, line.name), is_secret, permission) &&
+    (!line.target_type || can(user, { type: line.target_type as ResourceType, id: line.target_id }, 'View'))
+  );
+}
+
 export function canSecret(user: User, env: { slug: string; protected: boolean }, key: string, level: PermissionLevel): boolean {
   return rank(secretsPermission(user, env, key).level) >= rank(level);
 }
-export function requireSecret(user: User, env: { slug: string; name?: string; protected: boolean }, key: string, level: PermissionLevel) {
+/** `said`: the name the refusal gives (the key asked for, unless the caller may not know of it). */
+export function requireSecret(
+  user: User,
+  env: { slug: string; name?: string; protected: boolean },
+  key: string,
+  level: PermissionLevel,
+  said = key,
+) {
   if (canSecret(user, env, key, level)) return;
   const ks = user.key_scope;
   if (ks && rank(personSecretsPermission(user, env, key).level) >= rank(level))
     throw keyRefusal(ks, `it cannot do what needs ${level} on secrets`);
-  throw new HttpError(403, { code: 'err.secrets.youNeedLevel', params: { level, key, env: env.name ?? env.slug } });
+  throw new HttpError(403, { code: 'err.secrets.youNeedLevel', params: { level, key: said, env: env.name ?? env.slug } });
 }
 /** Whether the person holds Reveal on anything at all (who may unlock secrets with the secrets password). */
 export function holdsRevealSomewhere(user: User): boolean {

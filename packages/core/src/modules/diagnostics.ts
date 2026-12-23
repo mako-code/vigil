@@ -9,6 +9,7 @@
 import type { AgentDiagnostics, Resource } from '@vigil/shared';
 import { read } from '../api.ts';
 import { agent, connectionSummary, isConnected, localServerId } from '../agents.ts';
+import { ignoredSettings } from '../config.ts';
 import { core } from '../core.ts';
 import { GuardRefused, guardedRequest } from '../guarded-request.ts';
 import { snapshot } from '../monitor.ts';
@@ -16,8 +17,10 @@ import { can, isAdmin, require_ } from '../permissions.ts';
 import { allResources, findResource } from '../resources.ts';
 import { HttpError } from '../users.ts';
 import { secretNamesHidden } from '../key-scope.ts';
+import { unopened } from '../lost-keys.ts';
 import { agentSecretNames } from './servers.ts';
 import { registerScans } from './scans.ts';
+import { untrustedForwarders } from '../server.ts';
 
 interface ServerDiagnostics {
   id: string;
@@ -103,7 +106,7 @@ async function serverDiagnostics(s: Resource<'Server'>): Promise<ServerDiagnosti
 }
 
 /** A URL's `user:password@` taken out, wherever one appears in a text. */
-const withoutUserinfo = (t: string) => t.replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s/@]*@/gi, '$1');
+const withoutUserinfo = (t: string) => t.replace(/:\/\/[^\s/@]*@/g, '://');
 
 /** DOCKER_HOST as a Read user may see it: the scheme and host (a unix socket's path), no user, password, query. */
 function socketShown(h: string): string {
@@ -120,7 +123,7 @@ function socketShown(h: string): string {
 let reachCache: { at: number; list: Reach[] } | null = null;
 
 /** VIGIL_REACH_PROBE_URL (tests): every probe goes there instead, its path naming what it stands for (/git/github.com/) */
-const probeBase = () => (process.env.VIGIL_REACH_PROBE_URL ?? '').replace(/\/+$/, '');
+const probeBase = () => (process.env.VIGIL_REACH_PROBE_URL ?? '').replace(/(?<!\/)\/+$/, '');
 
 async function probe(kind: Reach['kind'], domain: string, accounts: string[], https: boolean): Promise<Reach> {
   const host = domain === 'docker.io' || domain === 'index.docker.io' ? 'registry-1.docker.io' : domain;
@@ -191,7 +194,17 @@ export function registerDiagnostics() {
         version: core.config.version,
         uptime_s: Math.round((Date.now() - core.started_at) / 1000),
         ...(admin
-          ? { node: process.version, platform: `${process.platform} ${process.arch}`, secrets: Object.keys(core.config.secrets).length }
+          ? {
+              node: process.version,
+              platform: `${process.platform} ${process.arch}`,
+              secrets: Object.keys(core.config.secrets).length,
+              // what no vault key here opens, by name (nobody is told which secrets exist whom a key hides them from)
+              unopened: secretNamesHidden(ctx.user) ? undefined : unopened(),
+              // addresses that name clients in X-Forwarded-For and are not among VIGIL_TRUSTED_PROXIES
+              untrusted_forwarders: untrustedForwarders(),
+              // settings whose value Core could not use, and what it goes by
+              ignored_settings: ignoredSettings(),
+            }
           : {}),
       },
       servers: rows.sort((a, b) => Number(b.connection.connected) - Number(a.connection.connected) || a.name.localeCompare(b.name)),

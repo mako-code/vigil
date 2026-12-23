@@ -21,9 +21,11 @@ import { METHODS } from './agent-methods.ts';
 export interface Recorder {
   url: string;
   seen: { method: string; params: unknown }[];
-  override: Record<string, (p: any) => unknown>;
+  override: Record<string, (p: any, ctx: HandlerContext) => unknown>;
   real: Record<string, (p: any) => Promise<any>>;
   dir: string;
+  /** Core loses its connection, and dials again */
+  cut: () => void;
   close: () => void;
 }
 
@@ -75,14 +77,14 @@ export async function recordingAgent(
     ctx?.onInput((d) => h.input(d));
     return h.result;
   };
-  const rec: Recorder = { url: '', seen: [], override: {}, real: {}, dir, close: () => {} };
+  const rec: Recorder = { url: '', seen: [], override: {}, real: {}, dir, cut: () => {}, close: () => {} };
   for (const m of METHODS) rec.real[m] = (p) => forward(m, p);
   const handlers = Object.fromEntries(
     METHODS.map((m) => [
       m,
       (p: unknown, ctx: HandlerContext) => {
         rec.seen.push({ method: m, params: JSON.parse(JSON.stringify(p ?? null)) });
-        return rec.override[m] ? rec.override[m](p) : forward(m, p, ctx);
+        return rec.override[m] ? rec.override[m](p, ctx) : forward(m, p, ctx);
       },
     ]),
   );
@@ -103,6 +105,9 @@ export async function recordingAgent(
     }
   });
   rec.url = `ws://127.0.0.1:${(wss.address() as AddressInfo).port}`;
+  rec.cut = () => {
+    for (const c of wss.clients) c.terminate();
+  };
   rec.close = () => {
     for (const c of wss.clients) c.terminate();
     wss.close();

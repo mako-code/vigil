@@ -17,6 +17,10 @@
  * Nothing is ever rewritten: a rollback, a revert and a restore write new versions. Rotating the vault key seals the
  * data keys again and touches no version; RotateEnvironmentKey seals one environment's versions under a new data key;
  * deleting an environment destroys its data key, and what it sealed with it.
+ *
+ * A data key no vault key here opens (a backup restored without its vault key) is replaced at start and kept beside
+ * the new one, still sealed (`secret_keys_kept`): what it sealed is named until it is entered again, and opens again
+ * once the vault key is back.
  */
 import { createCipheriv, createDecipheriv, createHmac, randomBytes, randomInt, randomUUID, timingSafeEqual } from 'node:crypto';
 import type { ResourceType, SecretGenerator, SecretRotation, User } from '@vigil/shared';
@@ -33,7 +37,7 @@ import {
 import { core } from './core.ts';
 import { json, newId } from './db.ts';
 import { HttpError } from './users.ts';
-import { openStored as vaultOpen, sealStored as vaultSeal } from './vault.ts';
+import { openStored as vaultOpen, sealStored as vaultSeal, storedOpens } from './vault.ts';
 import { log } from './log.ts';
 
 // ------------------------------------------------------------------ rows
@@ -95,6 +99,8 @@ export interface ChangeMeta {
   prev_version: number;
   /** the keyed digest of what it wrote ('' for a removal, and while it waits) */
   digest: string;
+  /** the name was a plain value and this change makes it a secret, its earlier versions with it */
+  made_secret?: boolean;
   /** what Core's own change does, by its code (the same on every line of the change): see ChangeNote */
   note?: ChangeNote;
 }
@@ -128,9 +134,14 @@ export interface ChangeItem {
   target?: { type: 'Server' | 'Swarm'; id: string };
   value?: string;
   remove?: boolean;
-  /** for a name that does not exist yet (default: secret) */
+  /**
+   * `true`: the value is a secret, so a name that is plain is made one first. `false` keeps a new name plain (it never
+   * opens one that is a secret). Left out: a new name is a secret, any other stays what it is.
+   */
   is_secret?: boolean;
   description?: string;
+  /** for a name this change makes: how its later values are generated */
+  generator?: Partial<SecretGenerator>;
 }
 
 /** A value at most this long (a certificate chain or a key file fits; a database dump does not). */
@@ -170,9 +181,98 @@ function dekOf(env_id: string): Dek {
   return dek;
 }
 
+/** The keys that were replaced because no vault key opened them, as they were sealed. */
+interface KeptKeys {
+  data: { env_id: string; key_id: string; sealed: string }[];
+  digest: string[];
+}
+const KEPT_KV = 'secret_keys_kept';
+const keptKeys = (): KeptKeys => core.db.kvGet<KeptKeys>(KEPT_KV) ?? { data: [], digest: [] };
+/** Kept data keys that opened, by environment and key id. */
+const keptDeks = new Map<string, Dek>();
+const keyIdOf = (stored: string) => /^v2\.([0-9a-f]+)\./.exec(stored)?.[1] ?? '';
+
+/** The data key that sealed this value: the environment's, or a kept one that opens again. Undefined when it is gone. */
+function dekFor(env_id: string, stored: string): Dek | undefined {
+  const cur = dekOf(env_id);
+  const key_id = keyIdOf(stored);
+  if (!key_id || key_id === cur.key_id) return cur;
+  const hit = keptDeks.get(`${env_id}:${key_id}`);
+  if (hit) return hit;
+  const kept = keptKeys().data.find((k) => k.env_id === env_id && k.key_id === key_id);
+  // (a blob moved here from another environment names a key this one never had: it does not open, as before)
+  if (!kept) return cur;
+  if (!storedOpens(kept.sealed, dekPurpose(env_id))) return undefined;
+  const dek = { key: Buffer.from(vaultOpen(kept.sealed, dekPurpose(env_id)), 'base64'), key_id };
+  keptDeks.set(`${env_id}:${key_id}`, dek);
+  return dek;
+}
+
+/**
+ * At start: every data key and the digest key that no vault key here opens is replaced, so values can be entered again.
+ * The old one is kept as it was sealed; one kept before that opens now takes its place again. How many were replaced.
+ */
+export function replaceLostSecretKeys(): number {
+  const envs = core.db.all<{ id: string; data_key: string; data_key_id: string }>(
+    'SELECT id, data_key, data_key_id FROM secret_environments',
+  );
+  const lost = envs.filter((e) => !storedOpens(e.data_key, dekPurpose(e.id)));
+  const digest = core.db.kvGet<string>(DIGEST_KV);
+  const digestLost = !!digest && !storedOpens(digest, DIGEST_PURPOSE);
+  if (!lost.length && !digestLost) return 0;
+  const kept = keptKeys();
+  core.db.tx(() => {
+    for (const e of lost) {
+      const back = kept.data.find((k) => k.env_id === e.id && storedOpens(k.sealed, dekPurpose(e.id)));
+      const { sealed, dek } = newDek(e.id);
+      const next = back ?? { sealed, key_id: dek.key_id };
+      kept.data = [...kept.data.filter((k) => k !== back), { env_id: e.id, key_id: e.data_key_id, sealed: e.data_key }];
+      core.db.run('UPDATE secret_environments SET data_key = ?, data_key_id = ? WHERE id = ?', next.sealed, next.key_id, e.id);
+    }
+    if (digestLost) {
+      const back = kept.digest.find((d) => storedOpens(d, DIGEST_PURPOSE));
+      kept.digest = [...kept.digest.filter((d) => d !== back), digest];
+      core.db.kvSet(DIGEST_KV, back ?? vaultSeal(randomBytes(32).toString('base64'), DIGEST_PURPOSE));
+    }
+    core.db.kvSet(KEPT_KV, kept);
+  });
+  forgetSecretKeys();
+  return lost.length + (digestLost ? 1 : 0);
+}
+
+/** A secret whose current value does not open: its key, the environment, and the server or swarm of an override. */
+export interface UnopenedSecret {
+  key: string;
+  env: string;
+  target?: string;
+}
+/**
+ * Every current value no vault key here opens, by name. `all` reads another store than Core's own (a backup about to be
+ * restored: modules/core-backup.ts).
+ */
+export function unopenedSecrets(all: <T>(q: string) => T[] = (q) => core.db.all(q)): UnopenedSecret[] {
+  const sealed = new Map<string, boolean>();
+  const add = (env_id: string, key_id: string, blob: string) => sealed.set(`${env_id}:${key_id}`, storedOpens(blob, dekPurpose(env_id)));
+  for (const e of all<{ id: string; data_key: string; data_key_id: string }>('SELECT id, data_key, data_key_id FROM secret_environments'))
+    add(e.id, e.data_key_id, e.data_key);
+  for (const r of all<{ value: string }>(`SELECT value FROM kv WHERE key = '${KEPT_KV}'`))
+    for (const k of json<Partial<KeptKeys>>(r.value, {}).data ?? []) add(k.env_id, k.key_id, k.sealed);
+  if (![...sealed.values()].includes(false)) return [];
+  return all<{ path: string; name: string; env_id: string; slug: string; target: string | null; value: string }>(
+    `SELECT s.path, s.name, v.env_id, e.slug, COALESCE(r.name, v.target_id) AS target, v.value
+       FROM secret_versions v JOIN secrets s ON s.id = v.secret_id JOIN secret_environments e ON e.id = v.env_id
+       LEFT JOIN resources r ON r.id = v.target_id
+      WHERE v.superseded_at IS NULL AND v.removed = 0 AND v.sealed = 1 AND s.deleted_at IS NULL
+      ORDER BY s.path, s.name COLLATE NOCASE, e.position`,
+  )
+    .filter((v) => sealed.get(`${v.env_id}:${keyIdOf(v.value)}`) === false)
+    .map((v) => ({ key: secretKey(v.path, v.name), env: v.slug, ...(v.target ? { target: v.target } : {}) }));
+}
+
 /** For tests, and after anything that replaces keys under this process: every data key is read again when next needed. */
 export function forgetSecretKeys() {
   deks.clear();
+  keptDeks.clear();
   digestKey = null;
 }
 /** How many data keys this process holds now (for tests: a deleted environment's is not among them). */
@@ -194,8 +294,15 @@ function digestKeyNow(): Buffer {
  */
 export const digestOf = (secret_id: string, value: string) =>
   createHmac('sha256', digestKeyNow()).update(`${secret_id}\u0000${value}`).digest('hex');
-const draftDigest = (change_id: string, text: string) =>
-  createHmac('sha256', digestKeyNow()).update(`draft\u0000${change_id}\u0000${text}`).digest('hex');
+const draftDigest = (change_id: string, text: string, key = digestKeyNow()) =>
+  createHmac('sha256', key).update(`draft\u0000${change_id}\u0000${text}`).digest('hex');
+/** The digest key, and those kept from before that open again (a draft that waited since then is checked with its own). */
+const digestKeys = () => [
+  digestKeyNow(),
+  ...keptKeys()
+    .digest.filter((d) => storedOpens(d, DIGEST_PURPOSE))
+    .map((d) => Buffer.from(vaultOpen(d, DIGEST_PURPOSE), 'base64')),
+];
 
 function sealWith(dek: Dek, plain: string, aad: string): string {
   const iv = randomBytes(12);
@@ -224,8 +331,16 @@ const versionAad = (v: Pick<VersionRow, 'secret_id' | 'env_id' | 'target_type' |
 /** A version's value as typed: opened with its environment's data key for this one use (nothing keeps it). */
 export function openVersion(v: VersionRow): string {
   if (v.removed) return '';
-  return v.sealed ? openWith(dekOf(v.env_id), v.value, versionAad(v)) : v.value;
+  if (!v.sealed) return v.value;
+  const dek = dekFor(v.env_id, v.value);
+  if (!dek) {
+    const s = secretById(v.secret_id);
+    throw new HttpError(409, { code: 'err.secrets.valueKeyIsGone', params: { key: s ? secretKey(s.path, s.name) : v.secret_id } });
+  }
+  return openWith(dek, v.value, versionAad(v));
 }
+/** Whether a version's data key is here. One that is not is entered again; it never stands in the way of the others. */
+export const versionOpens = (v: VersionRow) => !v.sealed || !!v.removed || !!dekFor(v.env_id, v.value);
 
 /**
  * Rotating the vault key (modules/vault-rotate.ts): the data keys and the digest key sealed again, in the caller's
@@ -245,6 +360,12 @@ export function resealSecretKeys(re: (stored: string, purpose: string) => string
     const next = re(dk, DIGEST_PURPOSE);
     if (next !== dk) core.db.kvSet(DIGEST_KV, next);
   }
+  const kept = keptKeys();
+  if (kept.data.length || kept.digest.length)
+    core.db.kvSet(KEPT_KV, {
+      data: kept.data.map((k) => ({ ...k, sealed: re(k.sealed, dekPurpose(k.env_id)) })),
+      digest: kept.digest.map((d) => re(d, DIGEST_PURPOSE)),
+    } satisfies KeptKeys);
   return n;
 }
 
@@ -306,7 +427,7 @@ const slugOf = (name: string) =>
     .toLowerCase()
     .normalize('NFKD')
     .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-+|-+$/g, '')
+    .replace(/^-+|(?<!-)-+$/g, '')
     .slice(0, 40);
 
 export function createEnv(o: { name?: string; slug?: string; protected?: boolean; position?: number }): SecretEnv {
@@ -368,6 +489,7 @@ export function deleteEnv(env: SecretEnv): { versions: number; secrets: number }
   ) ?? { v: 0, s: 0 };
   core.db.tx(() => {
     core.db.run('DELETE FROM secret_environments WHERE id = ?', env.id);
+    dropKeptKeys(env.id);
     core.db.run('DELETE FROM secret_versions WHERE env_id = ?', env.id);
     // every value it held is gone: so is what was handed out from one of them
     for (const f of valueEndedListeners) f({ env_id: env.id, why: 'environment_deleted', at: now() });
@@ -393,6 +515,7 @@ export function deleteEnv(env: SecretEnv): { versions: number; secrets: number }
   const held = deks.get(env.id);
   if (held) held.key.fill(0);
   deks.delete(env.id);
+  keptDeks.clear();
   core.db.checkpoint();
   return { versions: counts.v, secrets: counts.s };
 }
@@ -412,9 +535,28 @@ export function dropGoneRotationEnvs() {
   }
 }
 
+/** The kept data keys of an environment that seal nothing any more go (all of them once the environment is gone). */
+function dropKeptKeys(env_id: string) {
+  const kept = keptKeys();
+  if (!kept.data.some((k) => k.env_id === env_id)) return;
+  const used = new Set(
+    core.db.get('SELECT 1 AS x FROM secret_environments WHERE id = ?', env_id)
+      ? core.db
+          .all<{ value: string }>(
+            "SELECT value FROM secret_versions WHERE env_id = ? AND sealed = 1 UNION ALL SELECT draft AS value FROM secret_changes WHERE env_id = ? AND draft != ''",
+            env_id,
+            env_id,
+          )
+          .map((v) => keyIdOf(v.value))
+      : [],
+  );
+  core.db.kvSet(KEPT_KV, { ...kept, data: kept.data.filter((k) => k.env_id !== env_id || used.has(k.key_id)) } satisfies KeptKeys);
+}
+
 /**
  * One environment's values sealed again under a new data key (after its key may have leaked): every version, in one
- * transaction, each still bound to its own row. The old key is gone with the transaction.
+ * transaction, each still bound to its own row. The old key is gone with the transaction. A version whose data key is
+ * not here (openVersion) stays as it is.
  */
 export function rotateEnvKey(env: SecretEnv): number {
   const old = dekOf(env.id);
@@ -422,17 +564,19 @@ export function rotateEnvKey(env: SecretEnv): number {
   let n = 0;
   core.db.tx(() => {
     for (const v of core.db.all<VersionRow>('SELECT * FROM secret_versions WHERE env_id = ? AND sealed = 1 AND removed = 0', env.id)) {
-      const aad = versionAad(v);
-      core.db.run('UPDATE secret_versions SET value = ? WHERE id = ?', sealWith(next.dek, openWith(old, v.value, aad), aad), v.id);
+      if (!versionOpens(v)) continue;
+      core.db.run('UPDATE secret_versions SET value = ? WHERE id = ?', sealWith(next.dek, openVersion(v), versionAad(v)), v.id);
       n++;
     }
     for (const c of core.db.all<{ id: string; draft: string }>(
       "SELECT id, draft FROM secret_changes WHERE env_id = ? AND draft != ''",
       env.id,
     )) {
+      const dek = dekFor(env.id, c.draft);
+      if (!dek) continue;
       core.db.run(
         'UPDATE secret_changes SET draft = ? WHERE id = ?',
-        sealWith(next.dek, openWith(old, c.draft, `draft:${c.id}`), `draft:${c.id}`),
+        sealWith(next.dek, openWith(dek, c.draft, `draft:${c.id}`), `draft:${c.id}`),
         c.id,
       );
     }
@@ -443,8 +587,10 @@ export function rotateEnvKey(env: SecretEnv): number {
       now(),
       env.id,
     );
+    dropKeptKeys(env.id);
   });
   old.key.fill(0);
+  keptDeks.clear();
   deks.set(env.id, next.dek);
   // the old sealed key and the old blobs leave both files (secure_delete is on)
   core.db.compact();
@@ -561,6 +707,13 @@ export function listVersions(secret_id: string, env_id?: string, target?: { type
     ...args,
   );
 }
+
+/** The environments that hold a value of a secret, now or in its history. */
+export const envsWithValues = (s: SecretRow): SecretEnv[] => {
+  const ids = new Set(listVersions(s.id).flatMap((v) => (v.removed ? [] : [v.env_id])));
+  return listEnvs().filter((e) => ids.has(e.id));
+};
+
 export function versionOf(secret_id: string, env_id: string, version: number, target_type = '', target_id = ''): VersionRow | undefined {
   return core.db.get<VersionRow>(
     'SELECT * FROM secret_versions WHERE secret_id = ? AND env_id = ? AND target_type = ? AND target_id = ? AND version = ?',
@@ -663,7 +816,15 @@ export function getChange(id: string): ChangeRow | undefined {
   return r ? toChange(r) : undefined;
 }
 export function listChanges(
-  o: { env_id?: string; status?: ChangeStatus; secret_id?: string; limit?: number; before?: number } = {},
+  o: {
+    env_id?: string;
+    status?: ChangeStatus;
+    secret_id?: string;
+    limit?: number;
+    before?: number;
+    /** only those it holds for: read on past the others until the limit is filled */
+    only?: (c: ChangeRow) => boolean;
+  } = {},
 ): ChangeRow[] {
   const where: string[] = [];
   const args: unknown[] = [];
@@ -680,13 +841,17 @@ export function listChanges(
     args.push(o.before);
   }
   const limit = Math.min(Math.max(Number(o.limit) || 100, 1), 500);
-  const rows = core.db
-    .all<ChangeDbRow>(
-      `SELECT ${CHANGE_COLS} FROM secret_changes ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ts DESC, id DESC LIMIT ${o.secret_id ? 5000 : limit}`,
-      ...args,
-    )
-    .map(toChange);
-  return o.secret_id ? rows.filter((c) => c.items.some((i) => i.secret_id === o.secret_id)).slice(0, limit) : rows;
+  const out: ChangeRow[] = [];
+  for (const r of core.db.iterate<ChangeDbRow>(
+    `SELECT ${CHANGE_COLS} FROM secret_changes ${where.length ? `WHERE ${where.join(' AND ')}` : ''} ORDER BY ts DESC, id DESC`,
+    ...args,
+  )) {
+    const c = toChange(r);
+    if (o.secret_id && !c.items.some((i) => i.secret_id === o.secret_id)) continue;
+    if (o.only && !o.only(c)) continue;
+    if (out.push(c) >= limit) break;
+  }
+  return out;
 }
 
 /**
@@ -727,6 +892,8 @@ const PUTS_BACK: ReadonlySet<ChangeSource> = new Set(['rollback', 'revert', 'res
 interface Normal extends ChangeItem {
   target_type: StoredTarget;
   target_id: string;
+  /** in a waiting change: whether its name was a plain value when it was asked for (Vigil 1.1.4 and older did not say) */
+  was_plain?: boolean;
 }
 function normalise(env: SecretEnv, items: ChangeItem[]): Normal[] {
   if (!Array.isArray(items) || !items.length) throw new HttpError(400, { code: 'err.secrets.nothingToChange' });
@@ -747,9 +914,29 @@ function normalise(env: SecretEnv, items: ChangeItem[]): Normal[] {
     const k = `${path}\u0000${name}\u0000${target_type}\u0000${target_id}`;
     if (seen.has(k)) throw new HttpError(400, { code: 'err.secrets.twiceInOneChange', params: { key: secretKey(path, name) } });
     seen.add(k);
-    return { path, name, value: i.value, remove: !!i.remove, is_secret: i.is_secret, description: i.description, target_type, target_id };
+    return {
+      path,
+      name,
+      value: i.value,
+      remove: !!i.remove,
+      is_secret: i.is_secret,
+      description: i.description,
+      generator: i.generator,
+      target_type,
+      target_id,
+    };
   });
 }
+
+const isPlain = (i: Pick<ChangeItem, 'path' | 'name'>) => findSecret(i.path, i.name)?.is_secret === false;
+
+/** The names of a change that hold a plain value and go on doing so, because nobody said otherwise: whoever has View reads them. */
+export const stayPlain = (items: ChangeItem[]): string[] =>
+  items.filter((i) => !i.remove && i.is_secret === undefined && isPlain(i)).map((i) => secretKey(i.path, i.name));
+
+/** Whether a value set as a secret goes to a name that is plain now: the name is made a secret with it. */
+export const makesSecret = (s: SecretRow | undefined, i: Pick<ChangeItem, 'is_secret' | 'remove'>) =>
+  !!s && !s.is_secret && !i.remove && i.is_secret === true;
 
 /** What a change would do, by line, without doing it; lines that change nothing are left out. */
 function plan(env: SecretEnv, items: Normal[]): { item: Normal; meta: ChangeMeta }[] {
@@ -760,7 +947,7 @@ function plan(env: SecretEnv, items: Normal[]): { item: Normal; meta: ChangeMeta
     const has = !!cur && !cur.removed;
     if (item.remove) {
       if (!has) continue;
-    } else if (has && s && cur!.digest === digestOf(s.id, item.value!)) continue;
+    } else if (has && s && cur!.digest === digestOf(s.id, item.value!) && !makesSecret(s, item)) continue;
     out.push({
       item,
       meta: {
@@ -773,6 +960,7 @@ function plan(env: SecretEnv, items: Normal[]): { item: Normal; meta: ChangeMeta
         version: 0,
         prev_version: cur?.version ?? 0,
         digest: '',
+        ...(makesSecret(s, item) ? { made_secret: true } : {}),
       },
     });
   }
@@ -786,7 +974,14 @@ export const summaryOf = (env: SecretEnv, metas: ChangeMeta[], source: ChangeSou
     const keys = l.map((m) => secretKey(m.path, m.name));
     return keys.length > 6 ? `${keys.slice(0, 6).join(', ')} and ${keys.length - 6} more` : keys.join(', ');
   };
-  const parts = [sets.length ? `set ${names(sets)}` : '', removes.length ? `removed ${names(removes)}` : ''].filter(Boolean).join('; ');
+  const made = metas.filter((m) => m.made_secret);
+  const parts = [
+    sets.length ? `set ${names(sets)}` : '',
+    removes.length ? `removed ${names(removes)}` : '',
+    made.length ? `${names(made)} ${made.length === 1 ? 'is a secret' : 'are secrets'} now` : '',
+  ]
+    .filter(Boolean)
+    .join('; ');
   const how: Partial<Record<ChangeSource, string>> = {
     rollback: 'Rolled back',
     revert: 'Reverted',
@@ -805,12 +1000,13 @@ function writeItem(env: SecretEnv, item: Normal, by: string, change_id: string, 
   if (!s) {
     const id = newId();
     core.db.run(
-      'INSERT INTO secrets (id, path, name, is_secret, description, created_at, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+      'INSERT INTO secrets (id, path, name, is_secret, description, generator, created_at, created_by, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id,
       item.path,
       item.name,
       item.is_secret === false ? 0 : 1,
       String(item.description ?? '').slice(0, 2000),
+      JSON.stringify(item.generator ?? {}),
       at,
       by,
       at,
@@ -823,15 +1019,21 @@ function writeItem(env: SecretEnv, item: Normal, by: string, change_id: string, 
     // value, it has none of the old one's settings: a schedule due since would replace that value within a minute
     const back = PUTS_BACK.has(source);
     core.db.run(
-      'UPDATE secrets SET deleted_at = NULL, is_secret = ?, description = ?, generator = ?, rotation = ?, rotated_at = ?, updated_at = ? WHERE id = ?',
-      s.is_secret || item.is_secret ? 1 : 0,
+      'UPDATE secrets SET deleted_at = NULL, description = ?, generator = ?, rotation = ?, rotated_at = ?, updated_at = ? WHERE id = ?',
       back ? s.description : String(item.description ?? '').slice(0, 2000),
-      JSON.stringify(back ? s.generator : {}),
+      JSON.stringify(back ? s.generator : (item.generator ?? {})),
       JSON.stringify(back ? s.rotation : {}),
       at,
       at,
       s.id,
     );
+    // a name made anew is a secret unless it was said to be plain, whatever the deleted one was
+    if (!s.is_secret && !back && item.is_secret !== false) kindChanged(s, true);
+    s = secretById(s.id)!;
+  }
+  const made_secret = makesSecret(s, item);
+  if (made_secret) {
+    kindChanged(s, true);
     s = secretById(s.id)!;
   }
   const cur = currentVersion(s.id, env.id, item.target_type, item.target_id);
@@ -878,6 +1080,7 @@ function writeItem(env: SecretEnv, item: Normal, by: string, change_id: string, 
     version,
     prev_version: cur?.version ?? 0,
     digest,
+    ...(made_secret ? { made_secret } : {}),
   };
 }
 
@@ -908,7 +1111,7 @@ export function submitChange(o: {
   const noted = (m: ChangeMeta): ChangeMeta => (o.note ? { ...m, note: o.note } : m);
   const metas = planned.map((p) => noted(p.meta));
   if (!o.apply && gate({ env: o.env, user: o.user, source: o.source, items: metas }) === 'pending') {
-    const text = JSON.stringify(planned.map((p) => p.item));
+    const text = JSON.stringify(planned.map((p) => ({ ...p.item, was_plain: isPlain(p.item) })));
     core.db.run(
       'INSERT INTO secret_changes (id, ts, user_id, env_id, summary, status, draft, draft_digest, items, comment, source) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       id,
@@ -950,6 +1153,7 @@ export function submitChange(o: {
       o.source,
     );
   });
+  emptyLogOfPlain();
   return { status: 'applied', change: applied(id, o.user) };
 }
 
@@ -968,11 +1172,50 @@ function applied(id: string, by: User): ChangeRow {
 /** A waiting change's lines as they were asked for, values and all (for whoever applies it; never sent anywhere). */
 function openDraft(c: { id: string; env_id: string; draft: string; draft_digest: string }): Normal[] {
   if (!c.draft) throw new HttpError(409, { code: 'err.secrets.changeHasNoDraft' });
-  const text = openWith(dekOf(c.env_id), c.draft, `draft:${c.id}`);
-  const a = Buffer.from(draftDigest(c.id, text), 'hex');
+  const dek = dekFor(c.env_id, c.draft);
+  if (!dek) throw new HttpError(409, { code: 'err.secrets.draftKeyIsGone' });
+  const text = openWith(dek, c.draft, `draft:${c.id}`);
   const b = Buffer.from(c.draft_digest, 'hex');
-  if (a.length !== b.length || !timingSafeEqual(a, b)) throw new HttpError(409, { code: 'err.secrets.draftChanged' });
+  const same = digestKeys().some((k) => {
+    const a = Buffer.from(draftDigest(c.id, text, k), 'hex');
+    return a.length === b.length && timingSafeEqual(a, b);
+  });
+  if (!same) throw new HttpError(409, { code: 'err.secrets.draftChanged' });
   return json<Normal[]>(text, []);
+}
+
+/**
+ * Whether the ground under one line of a waiting change moved: the value it would replace is another now, or the name is
+ * another secret's (the one it was asked for was deleted, or moved away).
+ */
+function movedSince(m: ChangeMeta, env_id: string): boolean {
+  const s = findSecret(m.path, m.name);
+  if (m.secret_id && s && s.id !== m.secret_id) return true;
+  return ((s ? currentVersion(s.id, env_id, m.target_type, m.target_id) : undefined)?.version ?? 0) !== m.prev_version;
+}
+/**
+ * Whether a waiting line would now do to its name what its change did not say: make a plain value a secret in every
+ * environment, or show a value that was entered for a secret because the name was made plain since.
+ */
+function kindMoved(i: Normal, metas: ChangeMeta[]): boolean {
+  if (i.remove || i.is_secret === false || !isPlain(i)) return false;
+  if (i.is_secret) return !metas.some((m) => m.made_secret && m.path === i.path && m.name === i.name);
+  return i.was_plain === false;
+}
+/** Whether the ground under a waiting change moved, in any of its lines. */
+export function pendingChangeMoved(id: string): boolean {
+  const row = core.db.get<ChangeDbRow>('SELECT * FROM secret_changes WHERE id = ?', id);
+  if (!row || row.status !== 'pending') return true;
+  const metas = json<ChangeMeta[]>(row.items, []);
+  if (metas.some((m) => movedSince(m, row.env_id))) return true;
+  // (a draft that does not open says so itself when it is applied)
+  let items: Normal[];
+  try {
+    items = openDraft(row);
+  } catch {
+    return false;
+  }
+  return items.some((i) => kindMoved(i, metas));
 }
 
 /**
@@ -988,11 +1231,10 @@ export function applyPendingChange(id: string, by: User, o: { expect_digest?: st
   const items = openDraft(row);
   const metas = json<ChangeMeta[]>(row.items, []);
   for (const m of metas) {
-    const s = findSecret(m.path, m.name);
-    const cur = s ? currentVersion(s.id, env.id, m.target_type, m.target_id) : undefined;
-    if ((cur?.version ?? 0) !== m.prev_version)
-      throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(m.path, m.name) } });
+    if (movedSince(m, env.id)) throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(m.path, m.name) } });
   }
+  const other = items.find((i) => kindMoved(i, metas));
+  if (other) throw new HttpError(409, { code: 'err.secrets.changeIsStale', params: { key: secretKey(other.path, other.name) } });
   const at = now();
   // the note it was asked with stays on the lines it writes
   const note = metas.find((m) => m.note)?.note;
@@ -1007,6 +1249,7 @@ export function applyPendingChange(id: string, by: User, o: { expect_digest?: st
       id,
     );
   });
+  emptyLogOfPlain();
   return applied(id, by);
 }
 
@@ -1027,19 +1270,26 @@ export function closePendingChange(id: string, status: 'rejected' | 'withdrawn')
  */
 export function setSecretKind(s: SecretRow, is_secret: boolean) {
   if (s.is_secret === is_secret) return;
-  core.db.tx(() => {
-    for (const v of core.db.all<VersionRow>('SELECT * FROM secret_versions WHERE secret_id = ? AND removed = 0', s.id)) {
-      if (is_secret && !v.sealed)
-        core.db.run(
-          'UPDATE secret_versions SET value = ?, sealed = 1 WHERE id = ?',
-          sealWith(dekOf(v.env_id), v.value, versionAad(v)),
-          v.id,
-        );
-      else if (!is_secret && v.sealed) core.db.run('UPDATE secret_versions SET value = ?, sealed = 0 WHERE id = ?', openVersion(v), v.id);
-    }
-    core.db.run('UPDATE secrets SET is_secret = ?, updated_at = ? WHERE id = ?', is_secret ? 1 : 0, now(), s.id);
-  });
-  if (is_secret) core.db.checkpoint();
+  core.db.tx(() => kindChanged(s, is_secret));
+  emptyLogOfPlain();
+}
+let plainInLog = false;
+/** After a transaction that sealed plain values: they leave the write-ahead log too. */
+function emptyLogOfPlain() {
+  if (plainInLog) core.db.checkpoint();
+  plainInLog = false;
+}
+/** The same inside the caller's transaction (`emptyLogOfPlain` follows it). */
+function kindChanged(s: SecretRow, is_secret: boolean) {
+  if (is_secret) plainInLog = true;
+  for (const v of core.db.all<VersionRow>('SELECT * FROM secret_versions WHERE secret_id = ? AND removed = 0', s.id)) {
+    if (is_secret && !v.sealed)
+      core.db.run('UPDATE secret_versions SET value = ?, sealed = 1 WHERE id = ?', sealWith(dekOf(v.env_id), v.value, versionAad(v)), v.id);
+    // (one that does not open stays sealed: a sealed version is shown to nobody without Reveal, whatever its name is now)
+    else if (!is_secret && v.sealed && versionOpens(v))
+      core.db.run('UPDATE secret_versions SET value = ?, sealed = 0 WHERE id = ?', openVersion(v), v.id);
+  }
+  core.db.run('UPDATE secrets SET is_secret = ?, updated_at = ? WHERE id = ?', is_secret ? 1 : 0, now(), s.id);
 }
 
 export function updateSecretMeta(

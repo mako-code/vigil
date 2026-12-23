@@ -5,11 +5,15 @@
  * again here.
  */
 @import 'tailwindcss/theme' theme(reference);
-@import 'tailwindcss/utilities' source(none);
 @reference '../../etro/etro.css';
 
 @source '../../etro/ui/iso.tsx';
 @source './';
+
+/* only inside a scene, and in no layer: anywhere else they would win over every responsive utility of the app */
+:where([data-scene]) {
+  @tailwind utilities source(none);
+}
 
 /*
  * A part that arrives (iso's `arrives`) shows once the scene plays: here `data-arrives:opacity-0` is written after the

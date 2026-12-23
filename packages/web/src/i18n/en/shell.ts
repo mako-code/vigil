@@ -104,6 +104,7 @@ export default {
   'shell.showTheNightSky': "Show the night sky",
   'shell.signOut': "Sign out",
   'shell.startName': "Start {name}",
+  'shell.stillSignedIn': "You are still signed in",
   'shell.stopName': "Stop {name}…",
   'shell.switchDarkAndLight': "Switch dark and light",
   'shell.switchToDark': "Switch to dark",

@@ -1,7 +1,7 @@
 /** Why someone may not make a thing, said as its page opens (lib/may-make.ts; components/NewFlow FlowGate). */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { makeRefusal } from '../src/lib/may-make.ts';
+import { makeRefusal, seesAll } from '../src/lib/may-make.ts';
 
 const member = { may_create: ['App', 'Workflow', 'Sandbox'], may_deploy_app: false };
 
@@ -23,4 +23,11 @@ test('an admin is never refused, and nothing is said before it is known', () => 
   assert.equal(makeRefusal('Blueprint', { super_admin: true, may_create: [] }), undefined);
   assert.equal(makeRefusal('App', null), undefined);
   assert.equal(makeRefusal('App', {}), undefined, 'a sign-in’s own answer does not list what they may make');
+});
+
+test('only an admin’s empty list says there is nothing', () => {
+  assert.equal(seesAll({ admin: true }), true);
+  assert.equal(seesAll({ super_admin: true }), true);
+  assert.equal(seesAll({ may_create: ['NotificationChannel'] }), false);
+  assert.equal(seesAll(undefined), false);
 });

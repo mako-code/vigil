@@ -29,6 +29,8 @@ Setting both forms, or naming a file that cannot be read, stops Core (or the age
 
 Switches read `1`, `true`, `yes` or `on` as on, anything else as off.
 
+Core's times in seconds (the names that end in `_S`) take a number, `1800`, or one with its unit: `90s`, `30m`, `12h`, `7d`. A number, a time, a timezone or a public address Core cannot read is not used as it is: Core goes by the default, or the nearest value the setting takes, and says so in its log at start and in **Settings › Diagnostics**. See [Core does not use a setting](/operations/troubleshooting#core-does-not-use-a-setting).
+
 ## Core {#core}
 
 Core reads these at start. Set them in its container's environment (compose.yaml) or the shell that runs it.
@@ -40,14 +42,14 @@ Core reads these at start. Set them in its container's environment (compose.yaml
 | `VIGIL_PORT` | 8460 | The port Core listens on, for the web app, the API, webhooks and agents. |
 | `VIGIL_BIND` | 0.0.0.0 | The address Core listens on. Defaults to 127.0.0.1 with Tailscale Serve enabled. |
 | `VIGIL_TAILSCALE_SERVE` | off | An HTTPS port (usually 443) for [Tailscale Serve](/start/installation#tailscale) on the host: Core starts Serve and trusts loopback as a proxy, so it sees each device’s address. Use `sidecar` with the Tailscale Compose file. Both keep Vigil sign-in. |
-| `VIGIL_PUBLIC_URL` | http://localhost:&lt;port&gt; | The address people, git hosts and agents reach Core at. Webhook addresses, sign-in redirects, passkeys and the GitHub App are built from it. Set it to your https address in production. CI trust needs it set: it is the audience a CI job's token must carry. |
+| `VIGIL_PUBLIC_URL` | http://localhost:&lt;port&gt; | The address people, git hosts and agents reach Core at. Webhook addresses, sign-in redirects, passkeys and the GitHub App are built from it. Set it to your https address in production, with its `https://`: an address without one is taken as `http://`, and Core's log and **Settings › Diagnostics** say so. CI trust needs it set: it is the audience a CI job's token must carry. |
 | `VIGIL_CI_AUDIENCE` | `VIGIL_PUBLIC_URL`, when that is set | The audience a CI job's token must carry for CI trust, when it is not the public URL. With neither set, no CI trust rule is saved and no token is taken. |
 | `VIGIL_DATA_DIR` | ./data (/var/lib/vigil in the image) | Where Core keeps its database, keys, backups, apps' folders and git checkouts. Mount it at the same path inside and outside Core's container. |
 | `VIGIL_WEB_DIR` | packages/web/dist | The built web app Core serves. |
 | `VIGIL_DOCS_DIR` | docs/site/.vitepress/dist | The built documentation Core serves at /docs. |
 | `VIGIL_TITLE` | Vigil | The name in the browser tab, the sign-in page and the window's corner. |
 | `VIGIL_LOGO_URL` | none | The logo on sign-in and in the sidebar. Use an HTTPS URL, a `data:image/` URL or a path on Core. If the image cannot load, Vigil shows its own mark. An HTTPS URL's host is added to the page's [Content-Security-Policy](/security/hardening#content-security-policy) as a host images may come from. |
-| `VIGIL_TIMEZONE` | TZ, else the host's | The timezone schedules and maintenance windows use when they name none. |
+| `VIGIL_TIMEZONE` | TZ, else the host's | The timezone schedules and maintenance windows use when they name none, by name (`Europe/Berlin`). |
 | `VIGIL_DEFAULT_LANGUAGE` | en | Core's default language (en or de) until an admin sets one on Settings › Core: what notification channels with no language of their own write in, and what the web app speaks to a browser whose languages it does not speak. See [Language](/start/language). |
 | `VIGIL_LOCAL_AGENT` | true | Run an agent for Core's own host, so Core manages its own Docker with no extra container. Core starts the agent program as a child, talks to it over a private socket and restarts it when it stops. The agent gets Core's environment without Vigil's own settings and without a cloud's credentials (`AWS_*`, `AZURE_*`, `GOOGLE_*` and the like, `GITHUB_TOKEN`): what an app's commands run with on that host never includes them. |
 | `VIGIL_AGENT_BIN` | agent/bin/vigil-agent in a checkout, else /usr/local/bin/vigil-agent, else on PATH | The agent program Core runs for its own host. |
@@ -64,11 +66,11 @@ Core reads these at start. Set them in its container's environment (compose.yaml
 | `VIGIL_SECURITY_POLICY_LOCKED` | false | The environment's security policy is the policy: Settings shows it read-only. |
 | `VIGIL_DISABLE_USER_REGISTRATION` | false | No new accounts from the sign-up form or a first sign-in through a provider, whatever else is set (a provider's own first sign-in rule then makes no account). Invitations and provisioning still make accounts. |
 | `VIGIL_PASSWORD_MIN_LENGTH` | 8 | The shortest password Core takes, in characters (8 to 128): sign-up, a password change, one an admin sets, a reset, the secrets password. |
-| `VIGIL_JWT_TTL_S` | 604800 (7 days) | How long a session lasts at most, in seconds, however much it is used. |
+| `VIGIL_JWT_TTL_S` | 604800 (7 days) | How long a session lasts at most, in seconds, however much it is used: from a minute to 400 days, the longest a browser keeps a cookie. |
 | `VIGIL_SESSION_IDLE_S` | 43200 (12 hours) | A session with no request for this long ends, in seconds. 0 turns the idle limit off. |
 | `VIGIL_LOCKED_LOGINS` | none | Usernames, comma separated, whose password and username cannot be changed (a shared demo account). |
 | `VIGIL_ALLOWED_ORIGINS` | none | Other origins, comma separated, that may use a session cookie and run a passkey ceremony (Vigil reached under a second address). |
-| `VIGIL_TRUSTED_PROXIES` | none | Addresses of reverse proxies, comma separated (or `loopback`), whose X-Forwarded-For Core believes. Rate limits then count each client, not the proxy. With `VIGIL_TAILSCALE_SERVE` set to a port, loopback is trusted as well. |
+| `VIGIL_TRUSTED_PROXIES` | none | Addresses of reverse proxies, comma separated (addresses, ranges such as `172.16.0.0/12`, or `loopback`), whose X-Forwarded-For Core believes. Rate limits then count each client, not the proxy. For Core in a container, a proxy on the host is the gateway of the container's network, not loopback: see [Behind a reverse proxy](/start/installation#behind-a-reverse-proxy). With `VIGIL_TAILSCALE_SERVE` set to a port, loopback is trusted as well. |
 
 ### Directory sign-in {#core-directory-sign-in}
 

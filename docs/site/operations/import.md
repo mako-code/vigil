@@ -108,7 +108,7 @@ docker run -d --name vigil-agent --restart unless-stopped \
   -e VIGIL_CONNECT_AS=edge-1 \
   -e VIGIL_CORE_PUBLIC_KEYS=MCowBQYDK2VwAyEA… \
   -e VIGIL_PROC_DIR=/host/proc -e VIGIL_PORT=0 \
-  ghcr.io/mako-code/vigil-agent:1.1.0
+  ghcr.io/mako-code/vigil-agent:1.1.5
 ```
 
 Choose **Show the install command** to get it: that makes one onboarding key, good for a day, which the command holds. The image is the agent of your Core's own version, from the registry your Core takes its releases from (the same command as **Servers › Connect a server**).

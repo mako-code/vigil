@@ -276,7 +276,7 @@ func (a *Agent) withProviders(h rpc.Handlers) rpc.Handlers {
 
 type fills struct {
 	plain   func(string) string
-	compose func(string) string
+	compose func(string) (string, error)
 	env     func(string) (string, error)
 	// own is one of this agent's own secrets by name
 	own func(string) (string, bool)
@@ -355,12 +355,11 @@ func composeFields(p map[string]any, fs fills, deploy bool) error {
 				continue
 			}
 			path, _ := m["path"].(string)
-			if !envFiles[path] {
-				m["contents"] = fs.compose(contents)
-				keep = append(keep, m)
-				continue
+			fill := fs.compose
+			if envFiles[path] {
+				fill = envFill
 			}
-			filled, err := envFill(contents)
+			filled, err := fill(contents)
 			if err != nil {
 				if deploy {
 					return err
@@ -557,12 +556,12 @@ func (a *Agent) withSecrets(h rpc.Handlers) rpc.Handlers {
 			}
 			return text.Interpolate(s, vars).Text
 		},
-		compose: func(s string) string {
+		compose: func(s string) (string, error) {
 			if !strings.Contains(s, "${{") {
-				return s
+				return s, nil
 			}
-			r, _ := text.InterpolateForCompose(s, vars, "compose")
-			return r.Text
+			r, err := text.InterpolateForCompose(s, vars, "compose")
+			return r.Text, err
 		},
 		own: func(name string) (string, bool) {
 			v, ok := vars[name]

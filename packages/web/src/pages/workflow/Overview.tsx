@@ -14,7 +14,6 @@ import { hrefOf } from '../../lib/paths';
 import { opWords } from '../../lib/format';
 import { seeded } from '../../lib/seeded';
 import { useCanChange } from '../../lib/access';
-import { cronWords } from '../../lib/schedule-words';
 import { TYPE_ICON, type Icon } from '../../lib/icons';
 import { Columns, Facts, Section } from '../../components/page';
 import { Empty } from '../../components/app-parts';
@@ -28,6 +27,7 @@ import { useValue } from '../../lib/signal';
 import {
   eventWords,
   firstPlan,
+  planWords,
   hitsOf,
   hookVerbs,
   kindWords,
@@ -230,7 +230,7 @@ export function Overview(p: { wf: { id: string; name: string }; c: WorkflowConfi
               t('workflow.schedules'),
               first && !first.plan.error ? (
                 <span className="inline-flex flex-wrap items-center gap-1.5">
-                  {cronWords(first.plan.cron!)}
+                  {planWords(first)}
                   {scheds.length > 1 ? ` ${t('workflow.andNMore', { n: scheds.length - 1 })}` : ''}
                   {!on ? <Badge variant="outline">{t('workflow.paused')}</Badge> : null}
                 </span>

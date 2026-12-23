@@ -5,10 +5,12 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 for (const k of ['VIGIL_UPDATE_REGISTRY', 'VIGIL_UPDATE_CORE_IMAGE', 'VIGIL_UPDATE_AGENT_IMAGE', 'VIGIL_UPDATE_PULL_REGISTRY'])
   delete process.env[k];
-const { trustChannel, pulledVersionRefusal, composeAdvice } = await import('../src/modules/upgrades.ts');
+const { trustChannel, pulledVersionRefusal, composeAdvice, HAND_CORE_COMMANDS } = await import('../src/modules/upgrades.ts');
 const { registryTrust, trustOf } = await import('../src/registry.ts');
 
 test('the default channel host is never trusted as an allowed registry', () => {
@@ -50,7 +52,7 @@ test('Core run by docker compose: the image line to change, before and after an 
   assert.equal(before.before!.line, 'image: ghcr.io/mako-code/vigil-core:1.3.0');
   assert.match(
     before.before!.text,
-    /^Core runs from \/srv\/vigil\/compose\.yaml, service core; after the upgrade, change its image line to ghcr\.io\/mako-code\/vigil-core@<digest>.*the new tag \(the line below\), or the next docker compose up brings back 1\.2\.0\.$/,
+    /^Core runs from \/srv\/vigil\/compose\.yaml, service core; after the upgrade, change its image line to ghcr\.io\/mako-code\/vigil-core@<digest>.*the new tag \(the line below\), or 1\.2\.0 comes back the next time compose makes the container again \(.*--force-recreate\)\.$/,
   );
   assert.equal(before.after, undefined);
   const digest = `sha256:${'a'.repeat(64)}`;
@@ -62,11 +64,17 @@ test('Core run by docker compose: the image line to change, before and after an 
   assert.equal(after.after!.tag_line, 'image: ghcr.io/mako-code/vigil-core:1.3.0');
   assert.match(
     after.after!.text,
-    /upgraded from 1\.2\.0 to 1\.3\.0 here; change its image line to the one below \(or the new tag, image: ghcr\.io\/mako-code\/vigil-core:1\.3\.0\), or the next docker compose up brings back 1\.2\.0\.$/,
+    /upgraded from 1\.2\.0 to 1\.3\.0 here; change its image line to the one below \(or the new tag, image: ghcr\.io\/mako-code\/vigil-core:1\.3\.0\), or 1\.2\.0 comes back the next time compose makes the container again \(.*--force-recreate\)\.$/,
   );
   // compose made it again from its file (no mark of the helper): nothing after to say
   assert.equal(
     composeAdvice({ kind: 'container', container: 'vigil-core', image: `ghcr.io/mako-code/vigil-core@${digest}`, compose }, '1.3.0')!.after,
     undefined,
   );
+});
+
+test('a Core from a checkout: Settings › Core gives the commands Upgrading Vigil lists, the agent among them', () => {
+  const page = readFileSync(join(import.meta.dirname, '../../../docs/site/operations/upgrading.md'), 'utf8');
+  const listed = /### Core from a checkout\n[\s\S]*?```sh\n([\s\S]*?)```/.exec(page)?.[1];
+  assert.deepEqual(HAND_CORE_COMMANDS, listed?.trim().split('\n'));
 });

@@ -19,7 +19,7 @@ const T = "${{ secrets.WE2_TOKEN }}"
 
 func echo(seen map[string]map[string]any) rpc.Handlers {
 	h := rpc.Handlers{}
-	for _, m := range []string{"compose.deploy", "compose.run_service", "build.run", "git.ensure", "command.run", "msb.create", "msb.exec", "files.write", "swarm.secret.create", "terminal.execute", "docker.container.create", "system.info", "fails"} {
+	for _, m := range []string{"compose.deploy", "compose.run", "compose.run_service", "build.run", "git.ensure", "command.run", "msb.create", "msb.exec", "files.write", "swarm.secret.create", "terminal.execute", "docker.container.create", "system.info", "fails"} {
 		h[m] = func(c *rpc.Call) (any, error) {
 			var p map[string]any
 			_ = json.Unmarshal(c.Params, &p)
@@ -175,14 +175,23 @@ func TestOwnSecretsAreACommandsVariablesNeverItsText(t *testing.T) {
 	}
 }
 
-// An env file line a secret cannot be written whole into refuses the deploy, naming the variable, never the value.
+// A line a secret cannot be written whole into, of an env file or a compose file, refuses the deploy, naming the variable,
+// never the value; any other call goes on without the file (the last deploy's is there).
 func TestLocalSecretsRefuseWhatComposeMisreads(t *testing.T) {
 	t.Setenv("VIGIL_SECRET_Q", `it's "q"`)
 	a := newAgent(t, map[string]string{"VIGIL_SECRET_Q": `it's "q"`})
 	h := a.withSecrets(echo(map[string]map[string]any{}))
-	_, _, err := run(t, h, "compose.deploy", map[string]any{"env_files": []string{".env"}, "write": []map[string]string{{"path": ".env", "contents": "A=${{ secrets.Q }}"}}})
-	if err == nil || !strings.Contains(err.Error(), "The secret ${{ secrets.Q }} contains a quote") || strings.Contains(err.Error(), `it's`) {
-		t.Fatalf("%v", err)
+	for path, contents := range map[string]string{".env": "A=x${{ secrets.Q }}", "compose.yaml": "services: !t${{ secrets.Q }} {}"} {
+		p := func() map[string]any {
+			return map[string]any{"env_files": []string{".env"}, "write": []map[string]string{{"path": path, "contents": contents}}}
+		}
+		_, _, err := run(t, h, "compose.deploy", p())
+		if err == nil || !strings.Contains(err.Error(), "The secret ${{ secrets.Q }} ") || strings.Contains(err.Error(), `it's`) {
+			t.Fatalf("%s: %v", path, err)
+		}
+		if _, _, err := run(t, h, "compose.run", p()); err != nil {
+			t.Fatalf("%s: a stop is refused: %v", path, err)
+		}
 	}
 }
 

@@ -16,7 +16,7 @@ import { core } from '../core.ts';
 import { leakFields, leakFindings, leakMatches, withoutLeaks } from '../leaks.ts';
 import { require_, requireSecret } from '../permissions.ts';
 import { getResource, updateConfig } from '../resources.ts';
-import { findSecret, submitChange, valueIn } from '../secret-store.ts';
+import { envsWithValues, findSecret, submitChange, valueIn } from '../secret-store.ts';
 import { secretContext, secretPlace } from '../secrets.ts';
 import { recordWrite } from '../updates.ts';
 import { HttpError } from '../users.ts';
@@ -54,6 +54,8 @@ export function registerLeaks() {
       const taken = findSecret(place.path, name);
       if (taken && valueIn(taken, secretContext(cur.config as { secret_environment?: string })))
         throw new HttpError(409, { code: 'err.usersAdmin.nameExists', params: { name } });
+      // plain where it has a value in another environment: it becomes a secret there too
+      if (taken && !taken.is_secret) for (const e of envsWithValues(taken)) requireSecret(ctx.user, e, key, 'Manage');
       const text = leakFields(cur).find((f) => f.field === m.field)!.text;
       const where = `${m.field === 'compose' ? 'the compose file' : 'the environment'} of ${type.toLowerCase()} ${cur.name}, line ${m.line}`;
       // the text first: a text that does not save (its saver may not use the name, a key's limits) makes no secret.

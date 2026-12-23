@@ -278,14 +278,17 @@ test('an auto update waits for each service from its own newer image; the ones i
     x.exec('PRAGMA busy_timeout = 5000');
     x.prepare(`UPDATE resources SET info = ${sql} WHERE id = ?`).run(id);
     x.close();
+    // Core keeps the apps it read: a write of another one has it read them again
+    return app(`nudge${++nudges}`, { source: 'vigil' });
   };
+  let nudges = 0;
   const hours = Date.now() - 2 * 3_600_000;
   // as an earlier Vigil left it: one time for the whole app, from db's newer image
-  edit(`json_set(json_remove(info, '$.update_seen'), '$.first_seen_update', ${hours})`);
+  await edit(`json_set(json_remove(info, '$.update_seen'), '$.first_seen_update', ${hours})`);
   pushed(web);
   assert.deepEqual(await autoUpdate(id), [], "web's hour starts now");
   assert.equal((await info(id)).update_seen.db.at, hours);
-  edit(`json_set(info, '$.update_seen.web.at', ${hours})`);
+  await edit(`json_set(info, '$.update_seen.web.at', ${hours})`);
   const [u] = await autoUpdate(id);
   ok(u);
   assert.equal(runs('wait-db-1'), `running ${d1}`, 'redeploying every service leaves db alone');
@@ -489,6 +492,92 @@ test('a tag list longer than Vigil reads is not "no newer tag"', async () => {
   const id = await app('long', { ...one(`${long.host}/exi/long:1.0.19`), follow_tags: '*=stable' });
   await v.write('CheckAppForUpdate', { app: id });
   assert.match((await info(id)).tag_errors.app, /more tags of exi\/long than Vigil reads/);
+});
+
+/** an app whose every deploy is scanned */
+const strict = { scan_policy_own: true, scan_block_severity: 'CRITICAL', scan_every_deploy: true };
+
+test('a service behind a profile is scanned before it starts, however it is named', { timeout: 180_000 }, async () => {
+  image(`${P}clean:1`);
+  image(`${P}jobs:1`, GOOD, true);
+  const compose = `services:\n${service('web', `${P}clean:1`)}${service('jobs', `${P}jobs:1`, '    profiles: [ops]\n')}`;
+  const id = await app('ops', { source: 'vigil', compose, pull: false, ...strict });
+  ok(await v.run('DeployApp', { app: id }));
+  const u = await v.run('DeployApp', { app: id, services: ['jobs'] });
+  assert.equal(u.success, false, v.logsOf(u));
+  assert.match(v.logsOf(u), /jobs:1 has 1 critical/);
+  assert.equal(runs('ops-jobs-1'), '');
+  // named in the extra arguments instead
+  await v.write('UpdateApp', { app: id, config: { up_args: ['jobs'] } });
+  const extra = await v.run('DeployApp', { app: id });
+  assert.equal(extra.success, false, v.logsOf(extra));
+  assert.equal(runs('ops-jobs-1'), '');
+});
+
+test(
+  'a roll back works with arguments that pull or build, and with a wrapper around some commands only',
+  { timeout: 300_000 },
+  async () => {
+    for (const [name, config, env] of [
+      ['pullarg', { up_args: ['--pull=always'] }, ''],
+      ['pullargs', { up_args: ['--pull', 'always', '--build'] }, ''],
+      [
+        'wrapped',
+        { command_wrapper: 'DB_PASSWORD=x [[COMPOSE_COMMAND]]', command_wrapper_for: ['up', 'ps', 'pull'] },
+        '    environment:\n      PW: ${DB_PASSWORD:?missing}\n',
+      ],
+      // one that has words of its own
+      ['says', { command_wrapper: 'echo "{ bringing it up"; [[COMPOSE_COMMAND]]', command_wrapper_for: ['up'] }, ''],
+    ] as const) {
+      const at = `${PUB}/exi/${name}:latest`;
+      const good = pushed(at);
+      const id = await app(name, { source: 'vigil', auto_update: true, compose: `services:\n${service('web', at, env)}`, ...config });
+      ok(await v.run('DeployApp', { app: id }));
+      pushed(at, 'exit 3');
+      const failed = await v.run('DeployApp', { app: id });
+      assert.equal(failed.success, false);
+      assert.equal(JSON.parse(failed.other_data).rolled_back.ok, true, v.logsOf(failed));
+      assert.equal(runs(`${name}-web-1`), `running ${good}`);
+    }
+    // and where the files are read through it alone (nothing is watched: `ps` is read as it prints)
+    const at = `${PUB}/exi/saysmore:latest`;
+    const good = pushed(at);
+    const id = await app('saysmore', {
+      source: 'vigil',
+      verify_s: 0,
+      compose: `services:\n${service('web', at, '    environment:\n      PW: ${DB_PASSWORD:?missing}\n')}`,
+      command_wrapper: 'echo "{ bringing it up"; DB_PASSWORD=x [[COMPOSE_COMMAND]]; echo done',
+      command_wrapper_for: ['up', 'pull'],
+    });
+    ok(await v.run('DeployApp', { app: id }));
+    pushed(at);
+    ok(await v.run('DeployApp', { app: id }));
+    assert.notEqual(runs('saysmore-web-1'), `running ${good}`);
+    const h = await v.read<any[]>('ListAppDeployHistory', { app: id });
+    ok(await v.run('RollbackApp', { app: id, history_id: h[1].id }));
+    assert.equal(runs('saysmore-web-1'), `running ${good}`);
+  },
+);
+
+test('one service behind a profile is rolled back to the image it ran', { timeout: 180_000 }, async () => {
+  const at = `${PUB}/exi/prof:latest`;
+  const good = pushed(at);
+  const web = `${PUB}/exi/profweb:1`;
+  pushed(web);
+  const id = await app('prof', {
+    source: 'vigil',
+    compose: `services:\n${service('web', web)}${service('jobs', at, '    profiles: [ops]\n')}`,
+  });
+  ok(await v.run('DeployApp', { app: id }));
+  ok(await v.run('DeployApp', { app: id, services: ['jobs'] }));
+  pushed(at, 'exit 3');
+  const failed = await v.run('DeployApp', { app: id, services: ['jobs'] });
+  assert.equal(failed.success, false);
+  assert.equal(JSON.parse(failed.other_data).rolled_back.ok, true, v.logsOf(failed));
+  assert.equal(runs('prof-jobs-1'), `running ${good}`);
+  // taking the app down leaves nothing of it, also what no command of the whole app names
+  ok(await v.run('DestroyApp', { app: id }));
+  assert.deepEqual([runs('prof-web-1'), runs('prof-jobs-1')], ['', '']);
 });
 
 test('on a swarm too, a roll back runs the images that ran', { timeout: 300_000 }, async (t) => {

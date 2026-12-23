@@ -93,7 +93,7 @@ const imageSafe = (s: string) =>
   s
     .toLowerCase()
     .replace(/[^a-z0-9._/-]+/g, '-')
-    .replace(/^[-.]+|[-.]+$/g, '') || 'image';
+    .replace(/^[-.]+|(?<![-.])[-.]+$/g, '') || 'image';
 
 /** registry/org/name for one registry entry; a short name when it names no account (local only). */
 function fullImageName(reg: { domain: string; organization: string; account: string }, short: string) {
@@ -241,11 +241,11 @@ defineResourceType('Build', {
 });
 
 /**
- * A line of extra arguments as `docker build` gets them. It is split into words as written, each
+ * A line of extra arguments as `docker build` (or an app's `docker compose`) gets them. It is split into words as written, each
  * reference held whole, and only then filled in: a value is one argument or a part of one, whatever spaces and quotes
  * it holds, and never an option of its own.
  */
-function argWords(line: string, ip: Pick<Interpolator, 'arg'>): string[] {
+export function argWords(line: string, ip: Pick<Interpolator, 'arg'>): string[] {
   const refs: string[] = [];
   const HOLD = '\u0000';
   const held = replaceSecretRefs(line.replaceAll(HOLD, ''), (_ref, whole) => `${HOLD}${refs.push(whole) - 1}${HOLD}`);
@@ -473,7 +473,7 @@ const buildCacheDir = (b: Build, git: GitSource) => `.cache/builds/${b.id}-${sou
 
 const joinPath = (...parts: string[]) =>
   parts
-    .map((p, i) => (i === 0 ? p.replace(/\/+$/, '') : p.replace(/^\.?\/+|\/+$/g, '')))
+    .map((p, i) => (i === 0 ? p.replace(/(?<!\/)\/+$/, '') : p.replace(/^\.?\/+|(?<!\/)\/+$/g, '')))
     .filter((p) => p && p !== '.')
     .join('/') || '.';
 

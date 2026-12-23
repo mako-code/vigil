@@ -216,7 +216,7 @@ describe('refused before anything is pulled', () => {
   it('Core from a checkout: says how to upgrade it by hand and offers nothing', async () => {
     const st = await v.read<any>('GetUpgradeStatus');
     assert.equal(st.core.how.kind, 'other');
-    assert.match(st.core.by_hand, /git pull\n {2}npm ci\n {2}npm run build -w web/);
+    assert.match(st.core.by_hand, /git pull\n {2}npm ci\n {2}npm run agent:go\n {2}npm run build -w web/);
     await assert.rejects(v.execute('UpgradeCore', {}), (e: any) => e.status === 409 && /by hand/.test(e.message));
   });
 });

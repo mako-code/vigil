@@ -9,7 +9,9 @@ import { checkActivity, checkRunHistory, checkUnseen, checkWorkflowOutput } from
 import { checkMixedGrants, checkPasswordHint, checkSignInSuggestion } from './settings-grants.mjs';
 import { checkPastedAddresses, checkViewLoading } from './view-loading.mjs';
 import { checkReadFailures } from './failed-reads.mjs';
+import { checkEditForms } from './edit-forms.mjs';
 import { checkFormAccess } from './form-access.mjs';
+import { checkViewOnly } from './view-only.mjs';
 import { checkAuditRefresh } from './audit-refresh.mjs';
 import { checkEnvironmentDeletion } from './secret-environments.mjs';
 import { checkTemplates } from './template-choice.mjs';
@@ -331,6 +333,8 @@ async function check(browser, engine, app) {
   await checkViewLoading(ctx, core, engine);
   await checkPastedAddresses(ctx, core, engine);
   await checkFormAccess(ctx, core, engine);
+  await checkEditForms(ctx, core, engine);
+  await checkViewOnly(ctx, core, engine);
   await checkEnvironmentDeletion(ctx, core, engine);
   await checkTemplates(ctx, core, engine);
   await checkApiReference(ctx, core, engine);

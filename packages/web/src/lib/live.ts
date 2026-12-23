@@ -3,7 +3,7 @@
  * (follow a container's logs, a terminal). Reconnects with backoff; `connected` says how it stands, and
  * subscribers can re-read what they show when it comes back.
  */
-import type { VigilEvent } from '@vigil/shared';
+import { printed, type LeanVigilEvent, type VigilEvent } from '@vigil/shared';
 import { signal } from './signal';
 import { tk } from '../i18n';
 
@@ -16,7 +16,7 @@ export const connected = signal<'connecting' | 'open' | 'closed'>('connecting');
 export const starting = signal(true);
 const STARTING_MS = 1500;
 
-type Listener = (e: VigilEvent) => void;
+type Listener = (e: LeanVigilEvent) => void;
 const listeners = new Set<Listener>();
 const reconnectListeners = new Set<() => void>();
 const streams = new Map<string, { onData: (d: any) => void; onEnd: (r: { error?: string; r?: unknown }) => void; req: object }>();
@@ -45,7 +45,7 @@ export function onReconnect(l: () => void) {
 }
 
 /** Re-read once for a burst of related events and catch up on anything missed during a disconnect. */
-export function onLiveRefresh(matches: (event: VigilEvent) => boolean, refresh: () => void, delayMs: number) {
+export function onLiveRefresh(matches: (event: LeanVigilEvent) => boolean, refresh: () => void, delayMs: number) {
   let pending: ReturnType<typeof setTimeout> | undefined;
   const flush = () => {
     clearTimeout(pending);
@@ -63,6 +63,17 @@ export function onLiveRefresh(matches: (event: VigilEvent) => boolean, refresh: 
   };
 }
 
+/** A run sent whole, before Core read that this page asks for less, as the ones after it. */
+function leanEvent(e: VigilEvent | LeanVigilEvent): LeanVigilEvent {
+  if (e.type !== 'run' || 'steps' in e) return e as LeanVigilEvent;
+  const { logs, ...run } = e.run as Extract<VigilEvent, { type: 'run' }>['run'];
+  return {
+    type: 'run',
+    run,
+    steps: logs.map(({ cut, ...l }) => ({ ...l, out: printed({ ...l, cut }, 'out'), err: printed({ ...l, cut }, 'err') })),
+  };
+}
+
 function connect() {
   const url = `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/ws`;
   ws = new WebSocket(url);
@@ -75,6 +86,7 @@ function connect() {
     delay = 500;
     if (everOpened) for (const l of reconnectListeners) l();
     everOpened = true;
+    ws!.send(JSON.stringify({ t: 'runs', output: false }));
     // streams that were open start again
     for (const [id, s] of streams) ws!.send(JSON.stringify({ t: 'stream', id, ...s.req }));
   };
@@ -85,8 +97,10 @@ function connect() {
     } catch {
       return;
     }
-    if (msg.t === 'event') for (const l of listeners) l(msg.e);
-    else if (msg.t === 'data') streams.get(msg.id)?.onData(msg.d);
+    if (msg.t === 'event') {
+      const e = leanEvent(msg.e);
+      for (const l of listeners) l(e);
+    } else if (msg.t === 'data') streams.get(msg.id)?.onData(msg.d);
     else if (msg.t === 'end') {
       const s = streams.get(msg.id);
       streams.delete(msg.id);
@@ -103,10 +117,13 @@ function connect() {
   };
 }
 
-/** Connect now rather than after the wait: signed in again, when every try before was refused. */
+/**
+ * Connect now rather than after the wait: signed in again, when every try before was refused. A socket that is there
+ * belongs to an earlier session (someone else's, maybe) and goes.
+ */
 export function reconnectNow() {
-  if (!started || ws) return;
-  clearTimeout(retry);
+  if (!started) return;
+  hangUp();
   delay = 500;
   connect();
 }
@@ -114,6 +131,7 @@ export function reconnectNow() {
 /** The person signs out here themselves: the socket Core is about to close has nothing to tell them. */
 export function hangUp() {
   clearTimeout(retry);
+  retry = undefined;
   if (!ws) return;
   ws.onclose = null;
   ws.close();
@@ -121,7 +139,8 @@ export function hangUp() {
 }
 
 export function startLive() {
-  if (started) return;
+  // signed in again after hanging up
+  if (started) return void (!ws && !retry && connect());
   started = true;
   connect();
   setTimeout(() => starting.set(false), STARTING_MS);

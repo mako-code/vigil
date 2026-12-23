@@ -32,6 +32,8 @@ import { putObject } from '../s3.ts';
 import { pipeline } from 'node:stream/promises';
 import { DecryptStream, EncryptStream, ENCRYPTED_EXT, fingerprint, readHeader, withKeys } from '@vigil/shared/node/backup-crypt';
 import { allBackupKeys, encryptBackups, ensureBackupKey } from '../backup-key.ts';
+import { unopenedAccounts, unopenedLines } from '../lost-keys.ts';
+import { unopenedSecrets } from '../secret-store.ts';
 import { log } from '../log.ts';
 import { raiseAlert } from './alerts.ts';
 
@@ -61,14 +63,14 @@ export function registerCoreBackup() {
     const encrypt = encryptBackups();
     const name = `vigil-${new Date().toISOString().replace(/[:.]/g, '-')}.db${encrypt ? ENCRYPTED_EXT : ''}`;
     const file = join(dir, name);
-    const plain = encrypt ? join(dir, `.${name}.part`) : file;
+    const plain = join(dir, `.${name}.part`);
     const sealed = join(dir, `.${name}.sealing.part`);
     // a plain copy a run before left (Core stopped while it was encrypted) goes first
     sweepPlainParts(dir);
-    if (encrypt) for (const f of [plain, sealed]) writingParts.add(basename(f));
+    for (const f of [plain, sealed]) writingParts.add(basename(f));
     ctx.update.stage('Back up the database', `VACUUM INTO ${plain}${encrypt ? ` | encrypt > ${file}` : ''}`);
     try {
-      core.db.backup(plain);
+      await core.db.backup(plain);
       // the copy is Core's user's alone, as the database is
       keepPrivate(plain, 0o600);
       if (encrypt) {
@@ -80,16 +82,14 @@ export function registerCoreBackup() {
           createWriteStream(sealed, { mode: 0o600, flags: 'wx' }),
           { signal: ctx.signal },
         );
-        // under its own name only once it is whole: one cut short is no backup, and never counts as one
-        renameSync(sealed, file);
         ctx.update.out(`Encrypted with the backup key ${fingerprint(key.id)}`);
       }
+      // under its own name only once it is whole: one cut short is no backup, and never counts as one
+      renameSync(encrypt ? sealed : plain, file);
     } finally {
-      if (encrypt) {
-        for (const f of [plain, sealed]) {
-          rmSync(f, { force: true });
-          writingParts.delete(basename(f));
-        }
+      for (const f of [plain, sealed]) {
+        rmSync(f, { force: true });
+        writingParts.delete(basename(f));
       }
     }
     ctx.update.out(`Wrote ${file} (${(statSync(file).size / 1048576).toFixed(1)} MB)`);
@@ -206,13 +206,16 @@ export function registerCoreBackup() {
     );
     ctx.update.end(true);
 
+    // what this Core has no vault key for is said now, while the restore can still be taken back
+    for (const line of unopenedIn(tmp)) ctx.update.out(line);
+
     ctx.update.stage('Keep a copy of the current database');
     const keepDir = join(backupsDir(), 'pre-restore');
     mkdirSync(keepDir, { recursive: true, mode: 0o700 });
     keepPrivate(backupsDir(), 0o700);
     keepPrivate(keepDir, 0o700);
     const kept = join(keepDir, `vigil-pre-restore-${new Date().toISOString().replace(/[:.]/g, '-')}.db`);
-    core.db.backup(kept);
+    await core.db.backup(kept);
     keepPrivate(kept, 0o600);
     ctx.update.out(`Wrote ${kept}`);
     ctx.update.end(true);
@@ -294,17 +297,17 @@ function keepBackupsPrivate() {
       if ((f.endsWith('.db') || f.endsWith(ENCRYPTED_EXT)) && lstatSync(join(dir, f)).isFile()) keepPrivate(join(dir, f), 0o600);
   }
 }
-/** the plain copy BackupCoreDatabase encrypts from (`.vigil-….db.vgb.part`) and what it writes, there only while it runs */
-const PLAIN_PART = /^\.vigil-[0-9A-Za-z-]+\.db\.vgb(\.sealing)?\.part$/;
+/** the plain copy BackupCoreDatabase makes, and encrypts from (`.vigil-….db.part`, `.vigil-….db.vgb.part`) and what it writes, there only while it runs */
+const PLAIN_PART = /^\.vigil-[0-9A-Za-z-]+\.db(\.vgb(\.sealing)?)?\.part$/;
 /** the plain copies this process is encrypting from now (any other one was left by a Core that stopped) */
 const writingParts = new Set<string>();
-/** Plain copies left by a database backup cut short while it was encrypted are removed. */
+/** Plain copies left by a database backup cut short are removed. */
 function sweepPlainParts(dir: string) {
   if (!existsSync(dir)) return;
   for (const f of readdirSync(dir)) {
     if (!PLAIN_PART.test(f) || writingParts.has(f) || !lstatSync(join(dir, f)).isFile()) continue;
     rmSync(join(dir, f), { force: true });
-    log.warn(`Removed ${f}: the plain copy of a database backup that was cut short while it was encrypted`);
+    log.warn(`Removed ${f}: the plain copy of a database backup that was cut short`);
   }
 }
 /** what BackupCoreDatabase names its files; nothing else is ever restored */
@@ -401,6 +404,17 @@ function checkBackupFile(path: string): { schema: number; users: number; resourc
     if (!admin) throw new HttpError(400, { code: 'err.misc.thatBackupHasNoEnabledAdmin' });
     const resources = (db.prepare('SELECT COUNT(*) AS n FROM resources').get() as { n: number }).n;
     return { schema, users: users.length, resources };
+  } finally {
+    db.close();
+  }
+}
+
+/** What of a backup would not open here, in lines for its run: its secrets and the accounts with an authenticator. */
+function unopenedIn(path: string): string[] {
+  const db = new DatabaseSync(path, { readOnly: true });
+  try {
+    const all = <T>(q: string) => db.prepare(q).all() as T[];
+    return unopenedLines({ secrets: unopenedSecrets(all), accounts: unopenedAccounts(all) });
   } finally {
     db.close();
   }

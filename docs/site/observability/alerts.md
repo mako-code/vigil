@@ -20,7 +20,7 @@ Open a row in **Open** or **History** to see **Deliveries**. Each attempt shows 
 
 Use **Copy alert link** in an expanded row to share the exact record. The link opens that alert even after it moves off the first page. Readers need permission to view the alert. **Earlier alerts** links to preceding alerts on the same resource in the loaded list.
 
-Use **Send an alert** to write a [custom alert](#your-own-alerts). Choose a level and enter a message. The dialog shows how many channels will receive it. By default Vigil uses every matching channel you can operate.
+Use **Send an alert** to write a [custom alert](#your-own-alerts). Choose a level and enter a message. The dialog shows how many channels will receive it. By default Vigil uses every matching channel you can operate. If you can operate none, the button is not there.
 
 To limit the audience, select **Choose channels** and pick one or more names. Changing the level removes picks that no longer match. If none remain, choose another channel or select **Use all matching**. Channels in maintenance are skipped. When all the selected channels are in maintenance, **Record alert** saves a history entry without notifying anyone.
 
@@ -41,7 +41,7 @@ Each alert has a **level**:
 | **Warning** | needs a look: a deploy failed, a newer image is out, a disk at 75% |
 | **Notice** | for the record: a scheduled run, a resolution. The API and the CLI call this level `Ok` |
 
-A resolved alert keeps the level it reached, and notification channels are told when it resolves: always after they were told it opened, also when a channel is slow or Core restarts in between. After a restart a channel may hear an opening twice, with the same delivery id. **Dismiss** (`CloseAlert`) resolves one by hand, from the Alerts page, the bell or the Dashboard. An admin may dismiss any alert, anyone else the alerts of what they manage; Core's own alerts (such as Core downgraded) are an admin's to dismiss, so nobody else is offered it. Resolved alerts are kept for 30 days (`VIGIL_KEEP_ALERTS_FOR_DAYS`).
+A resolved alert keeps the level it reached, and notification channels are told when it resolves: always after they were told it opened, also when a channel is slow or Core restarts in between. A channel that was told an alert opened is told it ended whatever its levels: one for Critical alone hears the end too, sent as Notice. After a restart a channel may hear an opening twice, with the same delivery id. **Dismiss** (`CloseAlert`) resolves one by hand, from the Alerts page, the bell or the Dashboard. No channel is told of that, nor is one whose maintenance window was still holding the alert. An admin may dismiss any alert, anyone else the alerts of what they manage; Core's own alerts (such as Core downgraded) are an admin's to dismiss, so nobody else is offered it. Resolved alerts are kept for 30 days (`VIGIL_KEEP_ALERTS_FOR_DAYS`).
 
 ## Alert types {#alert-types}
 
@@ -53,7 +53,7 @@ A resolved alert keeps the level it reached, and notification channels are told 
 | `ServerMem` | Memory | memory use is over its thresholds (75%, 95%) |
 | `ServerDisk` | Disk | a disk's use is over its thresholds (75%, 95%) |
 | `ServerVersionMismatch` | Agent version | the agent's version differs from Core's |
-| `SwarmUnhealthy` | Swarm unhealthy | a swarm's managers report it unhealthy, twice in a row |
+| `SwarmUnhealthy` | Swarm unhealthy | a swarm's managers report it unhealthy, or none of them can be asked, twice in a row (after Core starts, agents get 45 seconds to connect first) |
 | `ImageVulnerabilities` | Image vulnerabilities | a scheduled scan finds fixable vulnerabilities at the server's severity |
 | **Apps and sandboxes** | | |
 | `ContainerStateChange` | Container state | a container of an app stopped, died or turned unhealthy |
@@ -67,12 +67,13 @@ A resolved alert keeps the level it reached, and notification channels are told 
 | `CheckFailing` | Check failing | an [uptime check](./checks) failed more often than its retries allow |
 | `CertificateExpiring` | Certificate ending | an https check's certificate ends within its warning days |
 | **Runs** | | |
-| `BuildFailed` | Build failed | a build failed |
+| `BuildFailed` | Build failed | a build failed, or Core restarted during it |
 | `WorkflowFailed` | Workflow failed | a workflow's run failed (when its failure alert is on) |
 | `ScheduleRun` | Scheduled run | a schedule started a workflow (when its schedule alert is on) |
 | `VolumeBackupFailed` | Volume backup failed | a volume backup failed (until the next good one) |
+| `VolumeRestoreIncomplete` | Volume partly restored | a restore cleared a volume and [was cut off](/fleet/volumes#when-a-restore-is-cut-off) before it had filled it: Critical, until a restore of that volume is through, the volume is gone, or you dismiss it. Dismissing it says that the volume is fine as it is: Vigil starts what it had left stopped, and backs the volume up again |
 | `BlueprintChangesPending` | Blueprint pending | a blueprint has changes waiting to be applied |
-| `BuildMachineLeftRunning` | Build machine left running | EC2 refused to terminate the instance an [AWS build machine](/deploying/builds#build-machines) started for a build; open on the build until you close it |
+| `BuildMachineLeftRunning` | Build machine left running | EC2 refused to terminate the instance an [AWS build machine](/deploying/builds#build-machines) started for a build; open on the build until the instance is gone or you dismiss it |
 | `Custom` | Custom | `SendAlert`, from a workflow, a script or the API |
 | **Security** | | |
 | `AccountWaitingForApproval` | Account waiting for approval | a first sign-in through a [sign-in provider](/security/sso#first-sign-in) made an account that waits; open until you approve or deny it |
@@ -86,7 +87,7 @@ A resolved alert keeps the level it reached, and notification channels are told 
 | `BreakGlass` | Break-glass | an admin opened a [break-glass window](/security/approvals#break-glass): Critical, open until the window ends, and sent to every notification channel whatever it filters by |
 | `SecretsChangedSinceDeploy` | Secrets changed since deploy | a [secret an app was deployed with](/secrets/using-secrets#when-a-secret-changes) has another value now (until its next deploy, or until the value is what it was deployed with) |
 | **Vigil** | | |
-| `CoreDowngraded` | Core downgraded | Core started on an older version than the newest it was upgraded to from the app, often `docker compose up` with a file that still names the old image (until it runs that version again; see [Upgrading Vigil](/operations/upgrading)) |
+| `CoreDowngraded` | Core downgraded | Core started on an older version than the newest it was upgraded to from the app, often because compose made the container again from a file that still names the old image (until it runs that version again; see [Upgrading Vigil](/operations/upgrading)) |
 
 Each resource has switches for the alerts it raises: a server's **When CPU crosses a line**, an app's **Alert when its state changes**, a workflow's **Alert when a run fails**. `ListAlertTypes` returns this list. A notification channel's **Send a test** sends one more type, `Test`, which opens no alert.
 
@@ -104,7 +105,7 @@ Set `record_only` to `true` to save the alert in history without sending it. The
 
 ## Notification channels {#notification-channels}
 
-The **Channels** tab of **Alerts** lists your notification channels: whether each is on, its sends of the last 24 hours, which alerts it takes and its last send (in red when it failed). Under the list are the latest sends, which kinds of alert go where (and the kinds nothing takes), and the latest changes to channels. A row opens the channel's page, under Alerts (`/alerts/channels/<id>`).
+The **Channels** tab of **Alerts** lists your notification channels: whether each is on, its sends of the last 24 hours, which alerts it takes and its last send (in red when it failed). Under the list are the latest sends, which kinds of alert go where (and the kinds nothing takes), and the latest changes to channels. You see the channels you have access to; without any, the page says **No channel you may see**, and alerts may still go to others. A row opens the channel's page, under Alerts (`/alerts/channels/<id>`).
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../public/shots/channels-dark.jpg">

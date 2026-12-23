@@ -187,6 +187,25 @@ try {
   check(/\d+ events?/.test(await page.locator('[data-filter-bar] [role=status]').innerText()), 'the bar counts them');
   await shot(page, 'events-searched');
 
+  // the words a row shows are found, in the reader's language (Core knows the actions by their names only)
+  for (const [lang, term] of [
+    ['en', 'Signed in'],
+    ['de', 'Angemeldet'],
+  ]) {
+    await call('SetUserLanguage', { language: lang });
+    await page.goto(`${ui}/audit`);
+    await page.locator('[data-page-slot] tbody td[data-col="action"]').first().waitFor({ timeout: 20000 });
+    await page.locator('[data-filter-bar] input[type=search]').fill(term);
+    await settle(page, 1500);
+    w = await whats(page);
+    check(w.length > 0 && w.every((x) => x.toLowerCase().includes(term.toLowerCase())), `the search finds “${term}” (${w.length} rows)`);
+  }
+  await call('SetUserLanguage', { language: 'en' });
+  await page.goto(`${ui}/audit`);
+  await page.locator('[data-page-slot] tbody td[data-col="action"]').first().waitFor({ timeout: 20000 });
+  await page.locator('[data-filter-bar] input[type=search]').fill(`${tag}-ada`);
+  await settle(page, 1500);
+
   // an event, whole
   await page.locator('[data-page-slot] tbody td[data-col="action"] button', { hasText: 'User created' }).first().click();
   const sheet = page.getByRole('dialog', { name: 'User created' });

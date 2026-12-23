@@ -24,6 +24,7 @@ import type {
 } from '@vigil/shared';
 import { PERMISSION_LEVELS, RESOURCE_TYPES, SECRETS_TYPE, SPECIFIC_PERMISSIONS } from '@vigil/shared';
 import type { DirectGrant, UserResult } from '../openapi-results.ts';
+import { mergeNames } from '../merge-list.ts';
 import { read, write } from '../api.ts';
 import { ciUserId } from '../ci-trust.ts';
 import { bus } from '../bus.ts';
@@ -74,7 +75,8 @@ import {
   updateRole,
 } from '../roles.ts';
 import { deactivateUser, forgetUser, holdingsOf, mustStay, reactivateUser, transferHoldings, withdrawAllOf } from '../lifecycle.ts';
-import { refuseWhilePolicyNames } from '../policy.ts';
+import { refuseWhileOnlyApprovers } from '../approvals.ts';
+import { noteGroupRename, refuseWhilePolicyNames } from '../policy.ts';
 import { accountLockedUntil } from '../lockout.ts';
 import { passwordChosen } from '../bootstrap.ts';
 
@@ -92,7 +94,7 @@ type PermissionRow = {
 };
 
 // ------------------------------------------------------------------ lookups
-export function findUser(ident: string): User {
+function userNamed(ident: string): User | undefined {
   // the account with this id before one with this name (which of two rows an OR finds first is SQLite's choice)
   const r = core.db.get<UserRow>(
     'SELECT * FROM users WHERE id = ? OR username = ? ORDER BY (id = ?) DESC LIMIT 1',
@@ -100,8 +102,12 @@ export function findUser(ident: string): User {
     ident ?? '',
     ident ?? '',
   );
-  if (!r) throw new HttpError(404, { code: 'err.usersAdmin.noUserIdent', params: { ident } });
-  return rowToUser(r);
+  return r && rowToUser(r);
+}
+export function findUser(ident: string): User {
+  const u = userNamed(ident);
+  if (!u) throw new HttpError(404, { code: 'err.usersAdmin.noUserIdent', params: { ident } });
+  return u;
 }
 function rowToGroup(r: { id: string; name: string; data: string }): UserGroup {
   return {
@@ -228,7 +234,7 @@ function resolveResourceTarget(t: unknown): { type: ResourceType; id: string } {
   const id = String(o.id ?? '');
   if (isPattern(id)) {
     try {
-      new RegExp(id.replace(/^\\+|\\+$/g, ''));
+      new RegExp(id.replace(/^\\+|(?<!\\)\\+$/g, ''));
     } catch {
       throw new HttpError(400, { code: 'err.usersAdmin.idIsNotAValidPattern', params: { id } });
     }
@@ -711,6 +717,7 @@ export function registerUsersAdmin() {
     if (!name) throw new HttpError(400, { code: 'err.usersAdmin.nameTheGroup' });
     const other = core.db.get<{ id: string }>('SELECT id FROM user_groups WHERE name = ?', name);
     if (other && other.id !== g.id) throw new HttpError(409, { code: 'err.usersAdmin.nameExists', params: { name } });
+    noteGroupRename(g);
     recordWrite(
       'RenameUserGroup',
       SYS,
@@ -725,6 +732,7 @@ export function registerUsersAdmin() {
     requireAdmin(ctx.user);
     const g = findGroup(p.user_group);
     refuseWhilePolicyNames(g);
+    refuseWhileOnlyApprovers(g);
     core.db.tx(() => {
       core.db.run('DELETE FROM user_groups WHERE id = ?', g.id);
       core.db.run("DELETE FROM permissions WHERE user_type = 'UserGroup' AND user_id = ?", g.id);
@@ -768,10 +776,18 @@ export function registerUsersAdmin() {
     );
     return saveGroup({ ...g, users: g.users.filter((x) => x !== u.id) });
   });
-  write('SetUsersInUserGroup', (p: { user_group: string; users: string[] }, ctx) => {
+  write('SetUsersInUserGroup', (p: { user_group: string; users: string[]; was_users?: string[] }, ctx) => {
     requireAdmin(ctx.user);
     const g = findGroup(p.user_group);
-    const users = [...new Set((p.users ?? []).map((x) => findUser(x).id))];
+    const named = [...new Set((p.users ?? []).map((x) => findUser(x).id))];
+    const users = p.was_users
+      ? mergeNames(
+          g.users,
+          // by name or id, as `users` is; one who is gone since counts for nothing
+          p.was_users.map((x) => userNamed(x)?.id ?? x),
+          named,
+        )
+      : named;
     recordWrite(
       'SetUsersInUserGroup',
       SYS,

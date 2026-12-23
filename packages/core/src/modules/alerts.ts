@@ -84,7 +84,7 @@ import {
   updateInfo,
 } from '../resources.ts';
 import { Interpolator } from '../secrets.ts';
-import { recordWrite } from '../updates.ts';
+import { interruptedLog, recordWrite } from '../updates.ts';
 import { HttpError } from '../users.ts';
 import { registerWebhookReads } from '../webhooks.ts';
 import { projectName, appServerId } from './apps.ts';
@@ -95,7 +95,11 @@ import { PassedOn } from '../passed-on.ts';
 type Target = ResourceTarget;
 type NotificationChannel = Resource<'NotificationChannel'>;
 type Data = Record<string, unknown>;
-type DeliveryDetails = Pick<Alert, 'type' | 'level' | 'resolved' | 'target' | 'target_name'> & { title: string };
+type DeliveryDetails = Pick<Alert, 'type' | 'level' | 'resolved' | 'target' | 'target_name'> & {
+  title: string;
+  /** Vigil's own words for `error`, as a code; none when the endpoint said it */
+  error_said?: { code: string; params?: Record<string, unknown> };
+};
 interface DeliveryRow {
   id: string;
   ts: number;
@@ -352,9 +356,13 @@ const alerterInMaintenance = (a: NotificationChannel, at = new Date()) =>
 // ------------------------------------------------------------------ sending
 const sameTarget = (a: { type: string; id: string }, b: { type: string; id: string }) => a.type === b.type && a.id === b.id;
 
-/** Would this alerter send this alert? (Its filters; a test skips the type, level and resource filters.) */
-function alerterWants(a: NotificationChannel, alert: Alert): boolean {
+/**
+ * Would this alerter send this alert? (Its filters; a test skips the type, level and resource filters, and so does an end:
+ * it goes to who heard the opening, and its level is Ok whatever the alert's was.)
+ */
+function alerterWants(a: NotificationChannel, alert: Alert, ends = false): boolean {
   if (!a.config.enabled) return false;
+  if (ends) return true;
   if (alert.type === 'Test' || TO_EVERY_CHANNEL.has(alert.type)) return true;
   if (!matchesAlertFilters(a.config, alert.type, alert.level)) return false;
   if (a.config.skip_resources.some((t) => sameTarget(t, alert.target))) return false;
@@ -378,7 +386,7 @@ async function deliver(alert: Alert, only?: Set<string>) {
     }
     const now: NotificationChannel[] = [];
     for (const a of allResources('NotificationChannel')) {
-      if (!alerterWants(a, alert) || (only && !only.has(a.id))) continue;
+      if (only ? !only.has(a.id) || !alerterWants(a, alert, true) : !alerterWants(a, alert)) continue;
       if (!always && alerterInMaintenance(a)) {
         if (holdable) hold(alert.id, a.id);
       } else now.push(a);
@@ -414,7 +422,7 @@ function flushHeld() {
       continue;
     }
     const a = findResource('NotificationChannel', r.alerter_id);
-    if (!a || !alerterWants(a, alert)) {
+    if (!a || !alerterWants(a, alert, alert.resolved)) {
       drop();
       continue;
     }
@@ -444,6 +452,7 @@ class DeliveryError extends PassedOn {
   status?: number;
   /** never tried again: the address is one Vigil does not send to */
   refused?: boolean;
+  said?: DeliveryDetails['error_said'];
   constructor(message: string, status?: number) {
     super(message);
     this.status = status;
@@ -521,10 +530,12 @@ async function sendNow(a: NotificationChannel, alert: Alert): Promise<{ status?:
   const t0 = Date.now();
   let status: number | undefined;
   let error: string | undefined;
+  let said: DeliveryDetails['error_said'];
   try {
     status = await sendToNotificationChannel(a, alert);
   } catch (e) {
     error = (e as Error).message;
+    said = (e as DeliveryError).said;
     status = (e as DeliveryError).status;
   }
   const ms = Date.now() - t0;
@@ -547,6 +558,7 @@ async function sendNow(a: NotificationChannel, alert: Alert): Promise<{ status?:
         target: alert.target,
         target_name: alert.target_name,
         title: describe(alert, alerterLanguage(a)).title,
+        ...(said ? { error_said: said } : {}),
       } satisfies DeliveryDetails),
     );
     updateInfo('NotificationChannel', a.id, { last_delivery_ts: t0, last_delivery_ok: ok, last_delivery_error: error ?? null });
@@ -760,11 +772,13 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
     }
     case 'CheckFailing': {
       // one alert per app, naming every check of it that is down
-      const many = Array.isArray(d.checks) && d.checks.length > 1 ? (d.checks as string[]) : null;
+      // (its end is about every check it named while it was open, not only the last ones left)
+      const named = resolution && Array.isArray(d.checks_seen) ? d.checks_seen : d.checks;
+      const many = Array.isArray(named) && named.length > 1 ? (named as string[]) : null;
       title = resolution
         ? many
-          ? L('alert.theChecksOnNamePassAgain', { name: name })
-          : L('alert.checkOnNamePassesAgain', { check: d.check, name: name })
+          ? L('alert.theChecksOnNamePassAgain', { name: name, join: many.join(', ') })
+          : L('alert.checkOnNamePassesAgain', { check: Array.isArray(named) && named.length ? named[0] : d.check, name: name })
         : many
           ? L('alert.lengthChecksOnNameAreFailing', { length: many.length, name: name, join: many.join(', ') })
           : L('alert.checkOnNameIsFailing', { check: d.check, name: name });
@@ -772,7 +786,7 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
         ? ''
         : [
             d.error ? sentence(probeWords(d.error)) : '',
-            d.target_url ? String(d.target_url) : '',
+            d.target_url ? L('alert.itsAddress', { address: String(d.target_url) }) : '',
             d.fails ? L('alert.failsFailedProbesInARow', { fails: d.fails }) : '',
             where,
           ]
@@ -791,7 +805,7 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
         ? ''
         : [
             d.not_after ? L('alert.itEndsSlice', { slice: new Date(Number(d.not_after)).toISOString().slice(0, 10) }) : '',
-            d.target_url ? String(d.target_url) : '',
+            d.target_url ? L('alert.itsAddress', { address: String(d.target_url) }) : '',
             where,
           ]
             .filter(Boolean)
@@ -845,8 +859,10 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
       break;
     }
     case 'BuildMachineLeftRunning':
-      title = L('alert.buildMachineLeftRunning', { v: d.instance_id ?? '' }).trim();
-      body = told('message') ?? String(d.message ?? '');
+      title = resolution
+        ? L('alert.buildMachineEnded', { v: d.instance_id ?? '' })
+        : L('alert.buildMachineLeftRunning', { v: d.instance_id ?? '' }).trim();
+      body = resolution ? '' : (told('message') ?? String(d.message ?? ''));
       break;
     case 'BlueprintChangesPending':
       title = resolution ? L('alert.syncNameHasNothingWaiting', { name: name }) : L('alert.syncNameHasChangesWaiting', { name: name });
@@ -873,6 +889,14 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
         ? L('alert.volumeVOnNameBackedUp', { v: d.volume ?? '', name: name })
         : L('alert.volumeBackupFailedVOnName', { v: d.volume ?? L('alert.aVolume'), name: name });
       body = resolution ? '' : d.error ? said(d.error) : '';
+      break;
+    case 'VolumeRestoreIncomplete':
+      title = resolution
+        ? L('alert.volumeVOnNameRestored', { v: d.volume ?? '', name: name })
+        : L('alert.volumeVOnNameHalfRestored', { v: d.volume ?? L('alert.aVolume'), name: name });
+      body = resolution
+        ? ''
+        : L('alert.volumeHoldsOnlyPart', { backup: String(d.backup ?? ''), how: d.new ? 'new' : d.left_stopped ? 'stopped' : 'other' });
       break;
     case 'SandboxStopped':
       title =
@@ -915,8 +939,8 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
       title = L('alert.theSecretsPasswordWasGivenWrong', { n: d.attempts ?? 'none' });
       body = [
         d.user ? L('alert.lastByUser', { user: d.user }) : '',
-        d.ip ? L('alert.fromIp', { ip: d.ip }) : '',
-        d.what ? `(${d.what})` : '',
+        d.ip ? L('alert.itsAddress', { address: String(d.ip) }) : '',
+        d.what === 'recovery key' ? L('alert.itWasTheRecoveryKey') : '',
       ]
         .filter(Boolean)
         .join(' ');
@@ -932,7 +956,7 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
           : d.scope === 'account_address'
             ? L('alert.accountLockedElsewhereOpen')
             : L('alert.accountLockedPassword'),
-        d.ip ? L('alert.fromIp', { ip: d.ip }) : '',
+        d.ip ? L('alert.itsAddress', { address: String(d.ip) }) : '',
         L('alert.accountLockedUnlock'),
       ]
         .filter(Boolean)
@@ -946,7 +970,7 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
         ? L('alert.breakGlassBypassed', { n: Number(d.bypassed) || 0 })
         : [
             L('alert.breakGlassReason', { reason: String(d.reason ?? '') }),
-            d.ip ? L('alert.fromIp', { ip: d.ip }) : '',
+            d.ip ? L('alert.itsAddress', { address: String(d.ip) }) : '',
             L('alert.breakGlassBody'),
           ]
             .filter(Boolean)
@@ -988,7 +1012,10 @@ function describe(alert: Alert, lang: Locale = 'en'): { title: string; body: str
     }
     case 'SuperAdminTransferred':
       title = L('alert.superAdminTransferred', { from: String(d.from ?? ''), to: String(d.to ?? '') });
-      body = [L('alert.superAdminTransferredBody', { from: String(d.from ?? '') }), d.ip ? L('alert.fromIp', { ip: d.ip }) : '']
+      body = [
+        L('alert.superAdminTransferredBody', { from: String(d.from ?? '') }),
+        d.ip ? L('alert.itsAddress', { address: String(d.ip) }) : '',
+      ]
         .filter(Boolean)
         .join(' ');
       break;
@@ -1244,6 +1271,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
     } catch (e) {
       throw Object.assign(new DeliveryError((e as Error).message, (e as { status?: number }).status), {
         refused: (e as { refused?: boolean }).refused,
+        said: (e as { said?: DeliveryDetails['error_said'] }).said,
       });
     }
   },
@@ -1333,7 +1361,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
   Telegram: async ({ w, p, secrets, levelSaid, openIn, json }) => {
     if (!p.token) throw new DeliveryError('Telegram needs a bot token');
     if (!p.chat_id) throw new DeliveryError('Telegram needs a chat id');
-    const base = (p.url || 'https://api.telegram.org').replace(/\/+$/, '');
+    const base = (p.url || 'https://api.telegram.org').replace(/(?<!\/)\/+$/, '');
     return http(
       `${base}/bot${p.token}/sendMessage`,
       json({
@@ -1347,7 +1375,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
   },
   Gotify: async ({ w, p, secrets, level, head, open }) => {
     if (!p.token) throw new DeliveryError('Gotify needs an app token');
-    const url = /\/message\/?$/.test(p.url) ? p.url : `${p.url.replace(/\/+$/, '')}/message`;
+    const url = /\/message\/?$/.test(p.url) ? p.url : `${p.url.replace(/(?<!\/)\/+$/, '')}/message`;
     return http(
       url,
       {
@@ -1408,7 +1436,7 @@ const SENDERS: Record<NotificationChannel['config']['endpoint']['type'], (s: Sen
   Matrix: async ({ alert, w, p, secrets, levelSaid, openIn, head }) => {
     if (!p.token) throw new DeliveryError('Matrix needs an access token');
     if (!p.chat_id) throw new DeliveryError('Matrix needs a room id');
-    const base = (p.url || 'https://matrix.org').replace(/\/+$/, '');
+    const base = (p.url || 'https://matrix.org').replace(/(?<!\/)\/+$/, '');
     const txn = `vigil-${alert.id}-${Date.now()}`;
     return http(
       `${base}/_matrix/client/v3/rooms/${encodeURIComponent(p.chat_id)}/send/m.room.message/${encodeURIComponent(txn)}`,
@@ -1747,6 +1775,8 @@ function remember(set: Set<string>, id: string) {
 
 const parentOf = (u: Run) => json<{ parent?: string }>(u.other_data ?? '', {}).parent;
 const failedStep = (u: Run) => {
+  const cut = interruptedLog(u);
+  if (cut) return cut.stderr;
   const l = u.logs.find((x) => !x.success);
   if (!l) return undefined;
   // its last line whole (up to 1000, at a word): the alert says it in plain words and keeps this as its detail
@@ -1784,7 +1814,12 @@ function onUpdate(u: Run) {
   if (!u.success) {
     const error = failedStep(u);
     if (u.operation === 'RunBuild' && t.type === 'Build')
-      raiseAlert(t, 'BuildFailed', 'Warning', { version: u.version, run_id: u.id, error });
+      raiseAlert(t, 'BuildFailed', 'Warning', {
+        version: u.version,
+        run_id: u.id,
+        error,
+        ...(interruptedLog(u) ? { error_said: { code: interruptedLog(u)!.code } } : {}),
+      });
     else if (u.operation === 'RunWorkflow' && t.type === 'Workflow') {
       // the run's last word in Core's own code, so the alert says it in the reader's language
       const coded = [...u.logs].reverse().find((l) => !l.success && l.code);
@@ -2143,6 +2178,8 @@ export function registerAlerts() {
       JSON.stringify({ ...a.data, closed_by: ctx.user.username }),
       a.id,
     );
+    // a channel in a window that never heard of it hears nothing of its end
+    core.db.run('DELETE FROM alert_held WHERE alert_id = ?', a.id);
     const closed: Alert = { ...a, resolved: true, resolved_ts: now, data: { ...a.data, closed_by: ctx.user.username } };
     announce(closed);
     recordWrite('CloseAlert', a.target, ctx.user, `Closed ${a.type}: ${describe(a).title}`);

@@ -92,6 +92,8 @@ vigil secrets get STRIPE_KEY --env production --path /shop/payments
 
 `RevealSecret` needs Reveal on that secret. Once a [secrets password](/security/secrets#the-secrets-password) is set, it also needs a session that proved the password in the last five minutes, for admins and everyone else. Someone who holds Reveal on anything may unlock.
 
+A value for one server or swarm also needs View on that server or swarm, in every call that reads, exports, compares or lists it. Without it, the answer is that there is no such server.
+
 Every read is recorded in the [audit log](/security/audit-log) as `secret.revealed`: who, which secret, which environment and version, from which address, with which API key. It also leaves a run. The value is never part of either.
 
 Comparing two versions with their values, making a secret plain, exporting with values and making a share link are reads too. They are checked and recorded the same way.
@@ -116,7 +118,17 @@ vigil write CreateApiKey '{"name": "ci deploy", "access": "View",
 - If you lose Reveal, the key does too.
 - Each read is recorded with the key's name.
 
-A key with reveal paths may call `RevealSecret` and `ExportSecrets` and still nothing else that writes.
+A View only key with reveal paths may call `RevealSecret` and `ExportSecrets` and still nothing else that writes.
+
+### A key for chosen resources {#key-for-chosen-resources}
+
+A key that reaches only chosen resources or tags changes no secret, a **Manage** key included: it can't set, import, move, roll back or delete one. A secret feeds every app that names it, also the ones the key does not reach. Use a Manage key on all resources for that.
+
+What such a key can do:
+
+- read a value inside its reveal paths;
+- save an app, a build or a workflow that names secrets its person may use;
+- see the name of no other secret, in no list, history or approval request.
 
 ## AI clients
 

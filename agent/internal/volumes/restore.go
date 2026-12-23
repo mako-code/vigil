@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -29,6 +30,8 @@ type RestoreSpec struct {
 	Labels      map[string]string `json:"labels,omitempty"`
 	Stop        bool              `json:"stop,omitempty"`
 	ArchiveSize float64           `json:"archive_size,omitempty"`
+	// Run is what Core calls this restore: what it asks after when it could not hear the answer
+	Run string `json:"run,omitempty"`
 }
 
 func short(s string) string {
@@ -42,27 +45,32 @@ func checksumWords(sha, want string) error {
 	return fmt.Errorf("The archive's checksum (%s…) is not the one recorded when it was made (%s…): it was changed or damaged. Nothing was restored.", short(sha), short(want))
 }
 
-// pipeToHelper streams what pick makes of the archive's tar into a helper's stdin.
-func (v *Volumes) pipeToHelper(ctx context.Context, file string, p Ref, target string, script string, pick func(io.Writer) *tarx.Pick) (*tarx.Pick, error) {
+// pipeToHelper streams what pick makes of the archive's tar into a helper's stdin. began is whether the script said a
+// line, which it does before it changes anything.
+func (v *Volumes) pipeToHelper(ctx context.Context, name, file string, p Ref, target string, script string, pick func(io.Writer) *tarx.Pick) (_ *tarx.Pick, began bool, _ error) {
 	caps := append(append([]string{}, writeCaps...), "--cap-add", "FSETID")
-	args, err := HelperArgs(v.Helper, target, helperName(), true, true, caps, []string{"sh", "-c", script})
+	args, err := HelperArgs(v.Helper, target, name, true, true, caps, []string{"sh", "-c", script})
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	f, err := os.Open(file)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	defer f.Close()
 	tr, err := toTar(f, p)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	h, err := spawn(ctx, args, true)
+	h, err := v.spawn(ctx, args, true)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	safe.Go(func() { _, _ = io.Copy(io.Discard, h.stdout) })
+	said := make(chan int64, 1)
+	safe.Go(func() {
+		n, _ := io.Copy(io.Discard, h.stdout)
+		said <- n
+	})
 	w := pick(h.stdin)
 	_, cerr := copyCtx(ctx, w, tr)
 	if cerr == nil {
@@ -75,22 +83,29 @@ func (v *Volumes) pipeToHelper(ctx context.Context, file string, p Ref, target s
 		h.abort()
 	}
 	h.stdin.Close()
+	began = <-said > 0
 	code := h.wait()
 	if cerr != nil && !(ended && code != 0) {
-		return w, cerr
+		return w, began, cerr
 	}
 	if code != 0 {
 		e := h.errText()
 		if e == "" {
 			e = "no reason given"
 		}
-		return w, fmt.Errorf("tar stopped (%d): %s", code, e)
+		return w, began, fmt.Errorf("tar stopped (%d): %s", code, e)
 	}
-	return w, nil
+	return w, began, nil
 }
 
-// room refuses a restore the volume has no room for, before anything in it is touched. replaces: what is in it now goes.
-func (v *Volumes) room(ctx context.Context, volume string, bytes int64, replaces bool) error {
+// toItsEnd is the context of the part of a restore that has taken something away: it goes on when its caller is gone.
+func toItsEnd(ctx context.Context) (context.Context, context.CancelFunc) {
+	return context.WithTimeoutCause(context.WithoutCancel(ctx), restoreLimit, fmt.Errorf("it was not through after %.0f hours", restoreLimit.Hours()))
+}
+
+// room refuses a restore the volume has no room for, before anything in it is touched. What goes to make room is
+// everything in it (all), or these files.
+func (v *Volumes) room(ctx context.Context, volume string, bytes int64, all bool, files []string) error {
 	need := bytes/1024 + 1
 	got, err := v.lines(ctx, volume, Scripts["room"], nil, false, strconv.FormatInt(need, 10))
 	if err != nil || len(got) == 0 {
@@ -101,8 +116,17 @@ func (v *Volumes) room(ctx context.Context, volume string, bytes int64, replaces
 	if n, _ := fmt.Sscan(got[0], &free, &used); n != 2 {
 		return nil
 	}
-	if replaces {
+	if all {
 		free += used
+	} else if len(files) > 0 {
+		var goes int64
+		if got, err = v.lines(ctx, volume, Scripts["held"], files, false); err != nil {
+			return err
+		}
+		if len(got) > 0 {
+			_, _ = fmt.Sscan(got[0], &goes)
+		}
+		free += goes
 	}
 	if free >= need {
 		return nil
@@ -131,14 +155,53 @@ func (v *Volumes) Restore(ctx context.Context, p RestoreSpec, emit proc.Emit) (m
 	if !sha256Re.MatchString(p.SHA256) {
 		return nil, errors.New("No checksum to check the backup against")
 	}
+	return v.tracked(p.Run, func() (map[string]any, error) { return v.restore(ctx, p, target, emit) })
+}
+
+// mayClear says who uses a volume that is to be cleared, or why it may not be: what uses it runs and is not to be
+// stopped, or could not be started again.
+func (v *Volumes) mayClear(ctx context.Context, target string, stop bool) ([]user, error) {
+	using, err := v.usersOf(ctx, target)
+	if err != nil {
+		return nil, err
+	}
+	var running []string
+	for _, c := range using {
+		if c.Running {
+			running = append(running, c.Name)
+		}
+	}
+	if len(running) == 0 {
+		return nil, nil
+	}
+	if !stop {
+		one := len(running) == 1
+		pick := func(a, b string) string {
+			if one {
+				return a
+			}
+			return b
+		}
+		return nil, fmt.Errorf("%s %s %s and %s running. Choose to stop %s during the restore, or stop %s first.", strings.Join(running, ", "), pick("uses", "use"), target, pick("is", "are"), pick("it", "them"), pick("it", "them"))
+	}
+	// the restore of a half is the way out of it, also when another one keeps what is stopped down after it
+	if info, err := v.inspectVolume(ctx, target); err == nil && v.half(info) != nil {
+		return using, nil
+	}
+	return using, v.besideAHalf(ctx, using)
+}
+
+func (v *Volumes) restore(ctx context.Context, p RestoreSpec, target string, emit proc.Emit) (map[string]any, error) {
 	L := NewSteps(emit, s3Secrets(p.S3)...)
-	unlock, err := v.lock(ctx, L, target, "restored")
+	unlock, err := v.lock(ctx, L, target, "restored", true)
 	if err != nil {
 		L.Fail("Cancelled")
 		return map[string]any{"logs": L.Logs}, nil
 	}
 	defer unlock()
-	made := false
+	made, cleared, incomplete := false, false, false
+	h := half{Volume: target, Backup: p.ID, Run: p.Run, Helper: helperName()}
+	var down []string
 	var stopped []user
 	tmp := ""
 	err = func() error {
@@ -153,27 +216,10 @@ func (v *Volumes) Restore(ctx context.Context, p RestoreSpec, emit proc.Emit) (m
 		if !p.Create && !exists {
 			return fmt.Errorf("There is no volume named %s", target)
 		}
-		var using []user
 		if exists {
-			if using, err = v.usersOf(ctx, target); err != nil {
+			if _, err := v.mayClear(ctx, target, p.Stop); err != nil {
 				return err
 			}
-		}
-		var running []string
-		for _, c := range using {
-			if c.Running {
-				running = append(running, c.Name)
-			}
-		}
-		if len(running) > 0 && !p.Stop {
-			one := len(running) == 1
-			pick := func(a, b string) string {
-				if one {
-					return a
-				}
-				return b
-			}
-			return fmt.Errorf("%s %s %s and %s running. Choose to stop %s during the restore, or stop %s first.", strings.Join(running, ", "), pick("uses", "use"), target, pick("is", "are"), pick("it", "them"), pick("it", "them"))
 		}
 		if err := v.ensureHelper(ctx); err != nil {
 			return err
@@ -224,27 +270,77 @@ func (v *Volumes) Restore(ctx context.Context, p RestoreSpec, emit proc.Emit) (m
 			if err := v.D.JSON(ctx, dockerx.Req{Method: "POST", Path: "/volumes/create", Body: map[string]any{"Name": target, "Labels": labels}, Kind: "volume"}, nil); err != nil {
 				return err
 			}
-			made = true
-			L.Out("Created " + target)
-		}
-		if err := v.room(ctx, target, check.Bytes, true); err != nil {
-			return err
-		}
-		if p.Stop {
-			s, err := v.stopAll(ctx, L, using)
-			stopped = s
+			made, h.New = true, true
+			into, err := v.inspectVolume(ctx, target)
 			if err != nil {
 				return err
 			}
+			h.Made = madeAt(into)
+			if err := v.halves.change(target, &h); err != nil {
+				return fmt.Errorf("The agent could not note that %s is being restored: %w. Nothing was restored.", target, err)
+			}
+			L.Out("Created " + target)
+		}
+		if err := v.room(ctx, target, check.Bytes, true, nil); err != nil {
+			return err
+		}
+		// asked again: a download can have taken an hour
+		using, err := v.mayClear(ctx, target, p.Stop)
+		if err != nil {
+			return err
+		}
+		if stopped, err = v.stopAll(ctx, L, using); err != nil {
+			return err
 		}
 		dec := ""
 		if p.Open != nil {
 			dec = "decrypt | "
 		}
 		L.Stage("Restore", dec+"gunzip | tar -x into "+target)
-		done, err := v.pipeToHelper(ctx, file, p.Ref, target, Scripts["restore"], tarx.NewRestore)
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// noted before it is cleared, and Docker kept from starting what is stopped
+		into, err := v.inspectVolume(ctx, target)
 		if err != nil {
 			return err
+		}
+		before := v.half(into)
+		h.Made = madeAt(into)
+		down = v.freeze(ctx, L, target)
+		if up, err := v.usersOf(ctx, target); err != nil {
+			return err
+		} else if i := slices.IndexFunc(up, func(c user) bool { return c.Running }); i >= 0 {
+			return fmt.Errorf("%s was started meanwhile, and uses %s. Nothing was restored.", up[i].Name, target)
+		}
+		if err := v.halves.change(target, &h); err != nil {
+			return fmt.Errorf("The agent could not note that %s is being restored: %w. Nothing was restored.", target, err)
+		}
+		fctx, cancel := toItsEnd(ctx)
+		defer cancel()
+		done, began, err := v.pipeToHelper(fctx, h.Helper, file, p.Ref, target, Scripts["restore"], tarx.NewRestore)
+		cleared = began
+		if err != nil {
+			if cause := context.Cause(fctx); cause != nil {
+				err = cause
+			}
+			switch {
+			case made:
+				// removed below
+				return err
+			case !began:
+				// as it was
+				_ = v.halves.change(target, before)
+				return err
+			}
+			incomplete = true
+			return fmt.Errorf("%w. %s", err, h.words(down, p.Run != ""))
+		}
+		if ctx.Err() != nil {
+			L.Out(target + " was cleared already when the call ended, so the restore went on to its end")
+		}
+		if err := v.whole(h); err != nil {
+			L.Err("Could not take " + target + " off the note of volumes being restored: " + err.Error())
 		}
 		L.Out("Restored " + p.ID + " into " + target)
 		if len(done.LeftOut) > 0 {
@@ -255,20 +351,28 @@ func (v *Volumes) Restore(ctx context.Context, p RestoreSpec, emit proc.Emit) (m
 	}()
 	if err != nil {
 		msg := err.Error()
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && !cleared {
 			msg = "Cancelled"
 		}
 		L.Fail(msg)
 	}
-	v.startAll(L, stopped)
 	if err != nil && made {
-		// a new volume that is not the backup is nothing to keep, and its name would be taken for the next try
-		_ = v.D.JSON(context.Background(), dockerx.Req{Method: "DELETE", Path: "/volumes/" + dockerx.Esc(target), Kind: "volume"}, nil)
+		if derr := v.dropNew(context.Background(), h); derr != nil {
+			incomplete = cleared
+			L.Stage("Remove the new volume", "docker volume rm "+target)
+			L.Err(target + " is not the whole backup, and could not be removed: " + derr.Error() + ". Delete it, and restore into a new volume again")
+			L.End(false)
+		}
 	}
+	v.release(L, target, stopped)
 	if tmp != "" {
 		_ = os.Remove(tmp)
 	}
-	return map[string]any{"logs": L.Logs}, nil
+	out := map[string]any{"logs": L.Logs}
+	if incomplete {
+		out["incomplete"], out["left_stopped"], out["new"] = true, len(down) > 0, made
+	}
+	return out, nil
 }
 
 // Files is volume.backup.files: one folder of a backup.
@@ -386,6 +490,7 @@ type ExtractSpec struct {
 	Into        string   `json:"into"`
 	Target      string   `json:"target"`
 	Overwrite   bool     `json:"overwrite"`
+	Run         string   `json:"run,omitempty"`
 }
 
 func listed(xs []string, n int) string {
@@ -404,10 +509,15 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 	if !sha256Re.MatchString(p.SHA256) {
 		return nil, errors.New("No checksum to check the backup against")
 	}
+	return v.tracked(p.Run, func() (map[string]any, error) { return v.extract(ctx, p, target, emit) })
+}
+
+func (v *Volumes) extract(ctx context.Context, p ExtractSpec, target string, emit proc.Emit) (map[string]any, error) {
 	L := NewSteps(emit, s3Secrets(p.S3)...)
 	tmp := ""
 	unlock := func() {}
-	err = func() error {
+	writing := false
+	err := func() error {
 		picks, err := CleanPicks(p.Paths)
 		if err != nil {
 			return err
@@ -416,7 +526,7 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 		if err != nil {
 			return err
 		}
-		if unlock, err = v.lock(ctx, L, target, "restored"); err != nil {
+		if unlock, err = v.lock(ctx, L, target, "restored", false); err != nil {
 			unlock = func() {}
 			return err
 		}
@@ -432,24 +542,8 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 			return err
 		}
 		L.Stage("Check the backup", "sha256 "+p.ID+"; tar -t")
-		var rows []write
-		var bytes int64
-		left := ""
-		chosen := tarx.NewPick(io.Discard, picks, into)
-		check := tarx.NewCheck(func(e tarx.PickEntry, why string) {
-			if !chosen.Wants(e) {
-				return
-			}
-			if why == "" {
-				why = chosen.Refuses(e)
-			}
-			if why != "" {
-				left = why
-				return
-			}
-			bytes += e.Size
-			rows = append(rows, write{e.Path, e.Type == "dir"})
-		})
+		found := tarx.NewLook(picks, into)
+		check := tarx.NewCheck(found.Entry)
 		sum := &hashing{w: io.Discard, h: sha256.New()}
 		if err := func() error {
 			f, err := os.Open(file)
@@ -477,8 +571,9 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 			return checksumWords(sha, p.SHA256)
 		}
 		L.Out(fmt.Sprintf("sha256 %s matches; %d entries read", sha, check.Entries))
-		if len(rows) == 0 && left != "" {
-			return fmt.Errorf("Nothing that was chosen can be restored: %s. Nothing was restored.", tarx.Shown(left))
+		rows := found.Entries
+		if len(rows) == 0 && found.Left != "" {
+			return fmt.Errorf("Nothing that was chosen can be restored: %s. Nothing was restored.", tarx.Shown(found.Left))
 		}
 		if len(rows) == 0 {
 			return errors.New("None of the chosen paths is in this backup. Nothing was restored.")
@@ -504,7 +599,7 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 			ws = append(ws, write{into, true})
 		}
 		for _, r := range rows {
-			ws = append(ws, write{at(r.path), r.dir})
+			ws = append(ws, write{at(r.Path), r.Type == "dir"})
 		}
 		lk, err := v.lookIn(ctx, target, ws)
 		if err != nil {
@@ -545,9 +640,16 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 			L.Out("Nothing is in the way")
 		}
 		L.End(true)
-		if err := v.room(ctx, target, bytes, len(lk.existing) > 0); err != nil {
+		if err := v.room(ctx, target, found.Bytes, false, lk.existing); err != nil {
 			return err
 		}
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		// from here on files are taken away and put back: it goes on to its end, or some would be gone
+		writing = true
+		ctx, cancel := toItsEnd(ctx)
+		defer cancel()
 		if n := len(lk.existing); n > 0 {
 			w := "files"
 			if n == 1 {
@@ -570,7 +672,7 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 			dec = "decrypt | "
 		}
 		L.Stage("Restore files", fmt.Sprintf("%sgunzip | pick %d | tar -x into %s%s", dec, len(picks), target, intoWords))
-		pick, err := v.pipeToHelper(ctx, file, p.Ref, target, Scripts["extract"], func(w io.Writer) *tarx.Pick { return tarx.NewPick(w, picks, into) })
+		pick, _, err := v.pipeToHelper(ctx, helperName(), file, p.Ref, target, Scripts["extract"], func(w io.Writer) *tarx.Pick { return found.Pick(w, lk.missing) })
 		if err != nil {
 			return err
 		}
@@ -583,7 +685,7 @@ func (v *Volumes) Extract(ctx context.Context, p ExtractSpec, emit proc.Emit) (m
 	}()
 	if err != nil {
 		msg := err.Error()
-		if ctx.Err() != nil {
+		if ctx.Err() != nil && !writing {
 			msg = "Cancelled"
 		}
 		L.Fail(msg)

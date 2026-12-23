@@ -97,7 +97,7 @@ An invitation is a link that makes one account. It works while sign-ups are off,
 3. Choose how long the link works: 1, 3 or 7 days.
 4. Copy the link and send it yourself. Vigil shows it once and sends no mail.
 
-The person opens the link, chooses a password (or continues with single sign-on), and is signed in. For example, invite `alan.turing` into the group `Operators`: his account exists, in that group, the moment he accepts.
+The person opens the link, chooses a password (or continues with single sign-on), and is signed in. For example, invite `alan.turing` into the group `Operators`: his account exists, in that group, the moment he accepts, and a **Users** page you have open shows it within seconds.
 
 - The link works **once**. Used a second time, or after it ran out, it makes nothing.
 - Open invitations are rows of the users list, marked **Invited**. The bin withdraws one at once.
@@ -157,7 +157,7 @@ A group grants the same access to everyone in it. **Settings › Groups and role
 
 A person's access is the highest of their own and every group's they are in.
 
-A group the [security policy](./policies#two-step-sign-in) requires two-step sign-in for cannot be deleted: choose other groups there first. A blueprint that would delete it leaves it and says why.
+A group the [security policy](./policies#two-step-sign-in) requires two-step sign-in for cannot be deleted: choose other groups there first. Nor can the only group that [approves](./approvals) for an app or a secret environment: without it nobody could approve there, or change the policy. Choose another group in that policy first. A blueprint that would delete such a group leaves it and says why.
 
 ```yaml
 kind: UserGroup

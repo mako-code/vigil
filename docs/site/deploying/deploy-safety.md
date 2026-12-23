@@ -20,6 +20,8 @@ After compose up (or `docker stack deploy` on a swarm), the agent watches what t
 | a container whose health check says healthy | it passes |
 | a container without a health check, running for 5 seconds without a restart | it passes |
 
+On a swarm, a service that is being updated is watched by the swarm itself, for as long as **Watch for** (at most a minute); the services that did not change need the same 5 seconds. When an update takes longer than **Watch for**, Vigil waits until the swarm is done.
+
 The watch ends early once everything has settled. The run's log has a **Verify** stage that says what it saw:
 
 ```txt
@@ -52,9 +54,19 @@ With **Roll back when it fails** (`rollback_on_failure`) on, a deploy that fails
 - **An app** deploys its last good release again: the files, images and environment of the last deploy that passed. Each service runs exactly the image it ran then, also when its tag (`latest`, say) has moved since.
 - **A swarm** service rolls back by itself (`failure_action: rollback`).
 
+Each service goes back to what it ran. After a deploy (or an auto update) of some services only, the others go back to their own last deploy, never to changes you saved and have not deployed.
+
 The run stays failed (what you asked for did not happen) and says it rolled back. An [AppDeployFailed alert](/observability/alerts#alert-types) opens until the next good deploy.
 
 It is on by default.
+
+### If Core restarts during a deploy
+
+Vigil watches a deploy from Core. If Core stops or restarts before the deploy has ended, nobody watched the new release settle, so the run is closed as failed with **Interrupted** as its last step, and nothing is rolled back: the new release may be up and fine, or not. The AppDeployFailed alert says so. Look at the app, then deploy it again or roll back by hand.
+
+Every other run that was going on ends the same way, with its own alert: a build, a workflow or a volume backup.
+
+### Rolled back auto updates
 
 An auto update does not bring the image it was rolled back from again. The next newer image is a new update, with its own [wait](./auto-updates#auto-update).
 
@@ -78,6 +90,8 @@ curl -X POST https://vigil.example.com/api/v1/RollbackApp \
 
 :::
 
+After a deploy that failed, `RollbackApp` takes the app alone, without `history_id`: it goes back to the last deploy that went well. When the last deploy went well it asks which one you mean, and changes nothing.
+
 ### The exact images
 
 Vigil keeps the image each service of a deploy ran, by its digest, and a roll back runs those again. The run's **Images** stage names them:
@@ -89,6 +103,8 @@ web: ghcr.io/acme/web:1 as it ran then, ghcr.io/acme/web@sha256:4f0c…
 
 It is for that run only: your compose file keeps its tag, and the next deploy runs what the tag names then.
 
+- `--pull` and `--build` in **Extra up arguments** are left out for the services whose image is known: it is on the server by then.
+- When you deploy only a service that is behind a compose profile and it fails, that service is put back with the others.
 - An image that is no longer on the server is pulled by its digest. When its registry does not have it any more either, the roll back stops before it touches a container, and says which image is gone.
 - An image that was built on the server and pushed nowhere is run again while the server still has it. After that, an app that builds its images builds it again from that release's files; for any other app the roll back stops before it touches a container and says so.
 - A deploy from before Vigil 1.1.4 has no digests, except an image app's: a roll back to it runs what its tags name now. So does one on a server whose agent is older than 1.1.4, and the run says so.

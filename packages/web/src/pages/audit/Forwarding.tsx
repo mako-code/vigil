@@ -268,11 +268,11 @@ function Row({
   after?: ReactNode;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 border-b border-border px-5 py-3 last:border-b-0">
+    <div className="flex min-w-0 items-center gap-3 border-b border-border px-5 py-3 last:border-b-0 max-sm:flex-wrap">
       <span className="grid size-8 shrink-0 place-items-center rounded-md bg-muted text-muted-foreground">
         <Glyph aria-hidden="true" className="size-4" />
       </span>
-      <div className="grid min-w-0 flex-1 gap-0.5">
+      <div className="grid min-w-0 flex-1 gap-0.5 max-sm:basis-[calc(100%-2.75rem)]">
         <div className="flex min-w-0 flex-wrap items-center gap-2 font-medium text-foreground">{title}</div>
         <p
           className={cn(
@@ -319,7 +319,7 @@ function SinkRow({
       tone={s.enabled && s.last_error ? 'fail' : s.enabled && s.behind ? 'warn' : undefined}
       after={
         admin ? (
-          <span className="flex shrink-0 flex-wrap justify-end gap-1">
+          <span className="flex shrink-0 flex-wrap justify-end gap-1 max-sm:ms-auto">
             <Button variant="ghost" size="xs" working={testing} aria-busy={testing || undefined} onClick={onTest}>
               {t('audit.test')}
             </Button>

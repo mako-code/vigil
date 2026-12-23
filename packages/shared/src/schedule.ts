@@ -318,6 +318,21 @@ export function cronSteps(
   return h && { ...h, unit: 'hours', even: h.even && min === '0', at: h.at.map((x) => `${two(x)}:${two(min)}`) };
 }
 
+const WAIT_UNITS: Record<string, number> = { ms: 1, s: 1000, m: 60_000, h: 3_600_000 };
+/**
+ * How long a workflow's Wait step waits, in milliseconds: a number of them, or 30s, 5m, 1h; nothing, or less than none, is
+ * no wait; undefined for anything else.
+ */
+export function waitMs(v: unknown): number | undefined {
+  if (v === undefined || v === null) return 0;
+  if (!['number', 'string', 'boolean'].includes(typeof v)) return undefined;
+  // whatever reads as a number is one (1e3, +5, 0x10)
+  const ms = Number(v);
+  if (Number.isFinite(ms)) return Math.max(0, Math.round(ms));
+  const m = /^(\d+(?:\.\d+)?)\s*(ms|s|m|h)$/i.exec(String(v).trim());
+  return m ? Math.round(Number(m[1]) * WAIT_UNITS[m[2]!.toLowerCase()]!) : undefined;
+}
+
 /** "Every day at 03:00" for a cron the UI shows next to raw cron. */
 export function describeCron(cron: string): string {
   const p = cron.trim().split(/\s+/);

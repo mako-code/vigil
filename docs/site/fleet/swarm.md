@@ -11,7 +11,7 @@ Vigil manages Docker Swarm through its managers. A **swarm** resource names the 
 You need at least one of the swarm's managers as a [server](./servers) in Vigil. Then:
 
 - Open **Fleet › Swarms** to add your first swarm. Name its manager servers in the order you want Vigil to try them.
-- If no swarm runs on its first manager yet, the swarm's page offers **Start a swarm on web-1** (`InitSwarm`): that server becomes the first manager of a new swarm.
+- If no swarm runs on its first manager yet, the swarm's page offers **Start a swarm on web-1** (`InitSwarm`) to whoever has **Manage** on that server: it becomes the first manager of a new swarm.
 
 ```yaml
 kind: Swarm
@@ -40,7 +40,7 @@ Who may act: the actions need **Operate** on the swarm, and someone with **View*
 
 Its **Settings** hold the managers, **Secrets › Environment** (`secret_environment`: the [secret environment](/secrets/environments-and-folders#which-environment-a-resource-reads) the apps on it read unless they choose their own), alerts, maintenance windows and links.
 
-A swarm whose managers report it unhealthy opens a **SwarmUnhealthy** alert on the second unhealthy check (turn it off with **When it is unhealthy** under its alerts, `alert_unhealthy`).
+A swarm whose managers report it unhealthy opens a **SwarmUnhealthy** alert on the second unhealthy check, and so does one none of whose managers is connected; after Core starts, its agents get 45 seconds to connect first (turn it off with **When it is unhealthy** under its alerts, `alert_unhealthy`).
 
 ## Deploying onto a swarm
 
@@ -55,7 +55,7 @@ A failed deploy on a swarm rolls back by itself (`failure_action: rollback`).
 
 Swarm configs and secrets cannot be changed in place. **Rotate** (`RotateSwarmConfig`, `RotateSwarmSecret`) moves the services that use it to a copy with the new contents, makes it again under its own name, and moves them back. Each service is updated twice, so its tasks are replaced twice.
 
-Vigil waits for each update to settle. When a service does not run with the new contents, the rotation stops, every service goes back to what it had, and the run says which one it was: nothing has changed. After a rotation, `docker service rollback` goes back to the service as it is, with the new contents.
+Vigil waits for each update to settle. When a service does not run with the new contents, the rotation stops, every service goes back to what it had, and the run says which one it was: nothing has changed. A task the swarm finds no node for (a placement no node meets, or more replicas than nodes may hold) counts as that after about 40 seconds, and an update that is not through after ten minutes does too. After a rotation, `docker service rollback` goes back to the service as it is, with the new contents.
 
 ```sh
 vigil run RotateSwarmSecret prod secret=db_password data="…"

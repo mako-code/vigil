@@ -56,7 +56,7 @@ A call names an execution by its API name (`call`) and gives it its params (`par
 
 A pattern is names separated by commas, with `*` and `?` as wildcards, or a regular expression between backslashes (`\^web-[0-9]{1,2}$\`). Only what the person running it may read is matched. A call that starts another workflow (`RunWorkflow`) waits for it.
 
-`Wait` (`Sleep` with `duration_ms`) pauses the run.
+`Wait` (`Sleep` with `duration_ms`) pauses the run: a number of milliseconds (`1500`), or a time as `30s`, `5m` or `1h`. An input can say it too, `duration_ms: "${{ inputs.nap }}"`. A value that is no time (`soon`) fails the step, which says what it got.
 
 ### Scripts
 
@@ -74,7 +74,7 @@ A script is TypeScript, run top to bottom in its own Node process on Core's host
 | `YAML` | `parse`, `stringify`, `parseAll` |
 | `log` | `log(…)`, `log.warn(…)`, `log.error(…)` print into the step's log |
 
-A secret goes **inside a string**: `'${{ secrets.NAME }}'`, `"…"` or a template. The script gets the value exactly as it is set, whatever it holds (quotes, backslashes, several lines), and the value is never read as code:
+A secret goes **inside a string**: `'${{ secrets.NAME }}'`, `"…"` or a template. While the step runs, the script is a file only Core's user can read in Core's data directory (`workflows/`); it is deleted when the step ends or Core stops, and at the latest when Core starts again. The script gets the value exactly as it is set, whatever it holds (quotes, backslashes, several lines), and the value is never read as code:
 
 ```ts
 const token = '${{ secrets.DEPLOY_TOKEN }}';
@@ -151,7 +151,7 @@ inputs:
     description: The apps to deploy
   - name: nap
     default: '100'
-    description: Milliseconds to wait between two deploys
+    description: How long to wait between two deploys (200, 5s, 2m)
 ```
 
 A script reads them as `inputs.apps`; any text in a call (its params, its targets, a checkout's server, repository, branch and commands) takes `${{ inputs.apps }}` (in a checkout's commands, [one plain word](#checkouts)). A value that is only `${{ inputs.NAME }}` keeps its type. **Run with inputs…** beside **Run** asks for them; a run started any other way takes the defaults.
@@ -190,9 +190,11 @@ events:
 
 A deploy is any deploy of an app or a sandbox, whoever started it (each app of a `DeployApp` on several is a deploy of its own). An alert is any alert as it opens. The workflow only hears of what whoever last saved it may read. It never starts itself again through what its own run did, a script's calls included (a workflow that deploys on a deploy runs once), and its own alerts never start it.
 
+If Core restarts while a workflow runs, that run ends as failed: the step under way failed, the ones after it did not run. A deploy that was going on failed too, and starts the workflows that listen for one a few seconds after Core is up. When several were cut off at once, the workflows they start run one after another. Each waits at most a minute for the one before it, and the ones that wait go on waiting if Core restarts again. When its turn comes, Vigil looks again: a workflow is not started when the app was deployed or rolled back meanwhile, or when the workflow was switched off for that event or deleted. Core's log says which was left out and why.
+
 ## Schedules {#schedules}
 
-A workflow runs on as many schedules as it needs, each written in plain English or as cron, on its **Triggers** tab, where the next runs show beside them as you type. **Workflows** has a **Schedules** tab that lists every workflow's schedules: when each runs in words, its next run, how its last run went, and its switch, which turns that one schedule on or off. Search them, show **On** or **Paused** ones, and order them by the next run, the last run or the name. Under the list, **The next 24 hours** lists what runs and when, and **The week ahead** shows each day's runs when the days differ.
+A workflow runs on as many schedules as it needs, each written in plain English or as cron, on its **Triggers** tab, where the next runs show beside them as you type. **Workflows** has a **Schedules** tab that lists every workflow's schedules: when each runs in words, its next run, how its last run went, and its switch, which turns that one schedule on or off (without **Manage** on the workflow you see **On** or **Paused** instead). Search them, show **On** or **Paused** ones, and order them by the next run, the last run or the name. Under the list, **The next 24 hours** lists what runs and when, and **The week ahead** shows each day's runs when the days differ. Their times are your browser's; a schedule that keeps another zone's time names it: **Every day at 03:00 (Europe/Berlin)**.
 
 **New schedule** opens **New workflow** with a schedule already chosen: a schedule is a workflow's trigger.
 
@@ -311,7 +313,7 @@ A step that deploys, rolls back or destroys a [protected app](/security/approval
 | Fleet report | a script printing every server's load and every app's state | |
 | Webhook handler | a script: on a push, the apps that take it (`ListGitEventTargets`), deployed | on a push |
 | Alert on stopped apps | a script sending a Custom alert for apps that are down | every 10 minutes |
-| When a deploy fails | a script rolling back what failed to deploy | on a failed deploy |
+| When a deploy fails | a script that deploys the app's last good release again (`ListAppDeployHistory`, then `RollbackApp`); it does nothing when there is none, or when the app was rolled back or deployed again already | on a failed deploy |
 
 ## In a blueprint file
 

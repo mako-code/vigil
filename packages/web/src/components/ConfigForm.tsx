@@ -20,7 +20,7 @@
 import { createPortal } from 'react-dom';
 import { CardHead, hasBody, useShellApi } from './page';
 import { focusWhenScrollable } from '../lib/scroll-focus';
-import { createContext, useContext, useId, useState, type ReactNode } from 'react';
+import { createContext, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type SyntheticEvent } from 'react';
 import { Button } from '@/etro/ui/button';
 import { Input } from '@/etro/ui/input';
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from '@/etro/ui/input-group';
@@ -275,8 +275,44 @@ export function SaveBar(p: {
 function Fence({ children }: { children?: ReactNode }) {
   const canChange = useCanChange();
   if (canChange) return <>{children}</>;
+  return <Fenced>{children}</Fenced>;
+}
+
+/** what Etro draws as a span with a role: a disabled fieldset does not reach it */
+const DRAWN = ':is([role=switch], [role=checkbox], [role=radio], [role=slider]):not(input, button)';
+/**
+ * A disabled fieldset for the native controls; the drawn ones are marked aria-disabled (they keep their place in the tab
+ * order, so their state is still read out), and a press or a key that would change one stops here.
+ */
+function Fenced({ children }: { children?: ReactNode }) {
+  const host = useRef<HTMLFieldSetElement>(null);
+  useLayoutEffect(() => {
+    const el = host.current!;
+    const mark = () => {
+      for (const x of el.querySelectorAll(`${DRAWN}:not([aria-disabled=true])`)) x.setAttribute('aria-disabled', 'true');
+    };
+    mark();
+    const seen = new MutationObserver(mark);
+    seen.observe(el, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-disabled'] });
+    return () => seen.disconnect();
+  }, []);
+  const stop = (e: SyntheticEvent) => {
+    if (!(e.target as Element).closest(DRAWN)) return;
+    e.preventDefault();
+    e.stopPropagation();
+  };
   return (
-    <fieldset disabled data-readonly="" className="contents">
+    <fieldset
+      ref={host}
+      disabled
+      data-readonly=""
+      className="contents [&_[aria-disabled=true]]:cursor-not-allowed [&_[role=switch]]:opacity-50"
+      onPointerDownCapture={stop}
+      onClickCapture={stop}
+      onKeyDownCapture={(e) => {
+        if (e.key === ' ' || e.key === 'Enter' || /^(Arrow|Page|Home|End)/.test(e.key)) stop(e);
+      }}
+    >
       {children}
     </fieldset>
   );
@@ -288,8 +324,7 @@ function Fence({ children }: { children?: ReactNode }) {
  * too, as a table's rows do in a Section. A body that draws nothing just now (a closed Collapsible's content, which
  * Etro unmounts) leaves the head alone, unruled (styles/app.css, `data-form-body`), so a collapsed section is never a
  * rule over nothing; it needs nothing from the page. On a page the person may only read, the rows here show
- * values, and a page's own controls inside it are disabled (a disabled fieldset reaches every input, select and button
- * inside).
+ * values, and a page's own controls inside it are disabled, the native ones and those Etro draws (`Fence`).
  */
 export function FormSection(p: {
   title?: ReactNode;

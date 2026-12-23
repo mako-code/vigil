@@ -63,13 +63,13 @@ Open `http://localhost:8460`. The sign-in page says where that file is; sign in 
 `/var/lib/vigil` is mounted at the **same path** inside and outside the container. Apps live in folders under it, and when a compose file says `./data:/data`, the host's Docker resolves that path on the host. Mounted anywhere else, bind mounts land in the wrong place.
 :::
 
-`VIGIL_PROC_DIR` and the `/proc` mount let Vigil read the host's CPU, memory and disks instead of the container's.
+`VIGIL_PROC_DIR` and the `/proc` mount let Vigil read the host's CPU, memory and network instead of the container's, and which disks it has. The disk Docker keeps its data on is measured as it is; a partition of its own, such as `/home`, needs [a mount of its own](/fleet/connecting#every-disk).
 
 `VIGIL_PUBLIC_URL` is the address people and git hosts reach Vigil at; webhook addresses and sign-in redirects are built from it. Leave it out for a first look, and set it when Vigil has its own address (see [Behind a reverse proxy](#behind-a-reverse-proxy)). An `https://` address makes the session cookie https-only: from then on, open Vigil at that address. A browser keeps no sign-in made over plain http on another machine, and the sign-in page says so.
 
 ### Pin a version
 
-`latest` follows every release. To upgrade only when you choose, pin a version with `VIGIL_IMAGE`: `1.1` follows that line's fixes, `1.1.4` stays put.
+`latest` follows every release. To upgrade only when you choose, pin a version with `VIGIL_IMAGE`: `1.1` follows that line's fixes, `1.1.5` stays put.
 
 ```sh
 VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1 docker compose up -d
@@ -80,8 +80,8 @@ A tag is what the registry says it is on the day you pull. A digest names the im
 Each release is signed with cosign and the project's key by the release workflow. Its public key is `cosign.pub` at the root of the repository. To check an image before you run it, with that file beside you:
 
 ```sh
-cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.4
-docker buildx imagetools inspect ghcr.io/mako-code/vigil-core:1.1.4 --format '{{ json .SBOM }}'        # its SBOM
+cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.5
+docker buildx imagetools inspect ghcr.io/mako-code/vigil-core:1.1.5 --format '{{ json .SBOM }}'        # its SBOM
 ```
 
 The signatures are not in a public transparency log, so the check skips it (`--insecure-ignore-tlog=true`); the key is what proves the image came from the release workflow. Each image also carries an SBOM and a provenance attestation.
@@ -141,12 +141,45 @@ server {
 Then tell Core the proxy is one it can believe, so rate limits count each client rather than the proxy, set the public address, and publish Core's port to this host alone, so nobody reaches it around the proxy:
 
 ```yaml
+services:
+  vigil:
+    # … as above, plus:
     ports:
       - "127.0.0.1:8460:8460"
     environment:
       VIGIL_PUBLIC_URL: https://vigil.example.com
-      VIGIL_TRUSTED_PROXIES: loopback        # or the proxy's address
+      VIGIL_TRUSTED_PROXIES: 172.30.84.1     # the gateway of the network below
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.84.0/24
+          gateway: 172.30.84.1
 ```
+
+Core runs in a container here, so a proxy on the host does not reach it from `127.0.0.1`: the connection comes from the gateway of the compose project's network. The `networks` part gives that network a fixed address, so the gateway stays the same; take another private range if yours uses this one. Compose has to make the network again for it:
+
+```sh
+docker compose down
+docker compose up -d --wait
+```
+
+The address differs with where the proxy and Core run:
+
+| Setup | `VIGIL_TRUSTED_PROXIES` |
+|---|---|
+| Core in a container, the proxy on the same host | the gateway of Core's network, as above |
+| Core and the proxy in containers on one network | the proxy container's address, or that network's subnet |
+| Core run from source, the proxy on the same host | `loopback` |
+| The proxy on another machine | that machine's address |
+
+To check it, sign in and open **Settings › Security policy**: the address it shows as yours should be your own. When a proxy Core does not trust names a client, Core says so once in its log, with the address to set, and **Settings › Diagnostics** lists it:
+
+```txt
+level=WARN msg="172.30.84.1 names clients in X-Forwarded-For and Core does not trust it, so everyone who comes through it counts as 172.30.84.1: rate limits lock them out together. If it is your reverse proxy, set VIGIL_TRUSTED_PROXIES=172.30.84.1"
+```
+
+Anyone who reaches Core directly can send that header too. If you run no proxy, there is nothing to set.
 
 With an https address in `VIGIL_PUBLIC_URL`, the session cookie is sent over https only and browsers are told to keep to https. With an http one, sign-ins and sessions cross the network readable: fine on your own machine, nowhere else.
 
@@ -252,7 +285,7 @@ docker run -d --name vigil-agent --restart unless-stopped \
   -e VIGIL_CONNECT_AS=web-1 \
   -e VIGIL_CORE_PUBLIC_KEYS=… \
   -e VIGIL_PROC_DIR=/host/proc -e VIGIL_PORT=0 \
-  ghcr.io/mako-code/vigil-agent:1.1.4
+  ghcr.io/mako-code/vigil-agent:1.1.5
 ```
 
 Use your Core's own version as the image tag, as **Connect a server** does, never `latest`: an agent that speaks another protocol is refused, and a server whose agent is behind says so until you [upgrade it](/operations/upgrading). `/etc/vigil` holds the agent's key and its apps' folders; keep it on the host so they survive a new container. The socket is all of Docker on that server, and so root on it: see [Hardening › The Docker socket](/security/hardening#the-docker-socket). `VIGIL_PORT=0` means this agent listens on nothing; it only dials Core. [Connecting a server](/fleet/connecting) explains each mode, the keys, and what to do when one does not connect.

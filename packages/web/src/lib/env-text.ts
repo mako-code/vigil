@@ -8,8 +8,10 @@
  *
  * How the text is read is the deploy's business: `compose` is compose's own rules (`@vigil/shared/compose-env`: a quoted
  * value may span lines, ` #` starts a comment), `lines` one variable a line, as a sandbox and a swarm's `docker stack
- * deploy` take it. A value in a row is shown as it is written, quotes included.
+ * deploy` take it. A value in a row is shown as it is written, quotes included. What is typed reaches the container as
+ * it was typed, but for what compose fills in: `${NAME}`, and `$NAME` where the environment has a variable of that name.
  */
+import { hasSecretRef } from '@vigil/shared';
 import { readComposeEnv } from '@vigil/shared/compose-env';
 
 export type EnvReader = 'compose' | 'lines';
@@ -116,11 +118,29 @@ export function unquoted(value: string): string {
   return readComposeEnv([`${PROBE}=${value}`]).values.get(PROBE) ?? value;
 }
 
-/** `value` in double quotes, as compose reads it back to exactly that (its line breaks as they are) */
-const inQuotes = (value: string) => `"${value.replace(/[\\"]/g, '\\$&')}"`;
+/** `$$`, `$NAME`, `${NAME}` (or `${NAME:-default}` and the like), and a `${` compose reads nothing in */
+const DOLLAR = /\$(?:\$|([A-Za-z_]\w*)|(\{[A-Za-z_]\w*(?:\}|:?[-+?][\s\S]*?\}))|\{)/g;
+/**
+ * The places of the `$` in a typed value that compose would act on though nobody asked it to: a `$NAME` that names no
+ * variable here, a `$$` (compose makes it one `$`), a `${` that is no reference. `own`: the row was written in compose's
+ * words before, so its `$$` stays one. `all`: whether these are every `$` compose would act on.
+ */
+function plainDollars(value: string, names: ReadonlySet<string>, own: boolean): { at: Set<number>; all: boolean } {
+  const at = new Set<number>();
+  let all = true;
+  for (const m of value.matchAll(DOLLAR)) {
+    if (m[2] || (m[1] ? names.has(m[1]) : m[0] === '$$' && own)) all = false;
+    else for (let i = 0; i < m[0].length && m[0][i] === '$'; i++) at.add(m.index + i);
+  }
+  return { at, all };
+}
 
-/** One variable as its line (or lines): as typed where the deploy reads just that, in quotes where it would be cut. */
-function line(row: EnvRow, reader: EnvReader): string {
+/** `value` in double quotes, as compose reads it back to exactly that (its line breaks as they are, a `$` of `plain` a `$`) */
+const inQuotes = (value: string, plain: ReadonlySet<number>) =>
+  `"${value.replace(/[\\"$]/g, (c, i: number) => (c !== '$' || plain.has(i) ? `\\${c}` : c))}"`;
+
+/** One variable as its line (or lines): as typed where the deploy reads just that, in quotes where it would not. */
+function line(row: EnvRow, reader: EnvReader, names: ReadonlySet<string>): string {
   const { source } = row;
   if (source && row.key === source.key && row.value === source.value) return source.text;
   const key = row.key.trim();
@@ -128,18 +148,22 @@ function line(row: EnvRow, reader: EnvReader): string {
   const tail = source?.tail ?? '';
   // one variable a line: a line break in a value has no place there (the editor says so before it is saved)
   if (reader === 'lines') return `${front}${row.value}${tail}`;
-  for (const [value, after] of [
-    [row.value, tail],
-    [inQuotes(row.value), tail],
-  ] as const) {
-    const back = split(`${front}${value}${after}`, reader);
-    if (back && back.value === value && back.tail === after && closed(`${front}${value}`)) return back.text;
+  // a value in quotes of the person's own, or with a secret's reference in it, is theirs to write
+  const theirs = (quoted(row.value) && closing(row.value) === row.value.length - 1) || hasSecretRef(row.value);
+  const before = source?.value ?? '';
+  const { at, all } = plainDollars(theirs ? '' : row.value, names, !before.startsWith("'") && before.includes('$$'));
+  const double = inQuotes(row.value, at);
+  const ways = !at.size ? [row.value, double] : all && !row.value.includes("'") ? [`'${row.value}'`, double] : [double];
+  for (const value of ways) {
+    const back = split(`${front}${value}${tail}`, reader);
+    if (back && back.value === value && back.tail === tail && closed(`${front}${value}`)) return back.text;
   }
-  return `${front}${inQuotes(row.value)}`;
+  return `${front}${double}`;
 }
 
 export function writeEnv(doc: EnvDoc): string {
   const rows = new Map(doc.rows.map((r) => [r.id, r]));
+  const names = new Set(doc.rows.map((r) => r.key.trim()));
   const out: string[] = [];
   for (const piece of doc.layout) {
     if (typeof piece === 'string') {
@@ -148,7 +172,7 @@ export function writeEnv(doc: EnvDoc): string {
     }
     const row = rows.get(piece.row);
     // a row with nothing in it is no variable
-    if (row && (row.key.trim() || row.value || row.source)) out.push(line(row, doc.reader));
+    if (row && (row.key.trim() || row.value || row.source)) out.push(line(row, doc.reader, names));
   }
   return out.join('\n');
 }

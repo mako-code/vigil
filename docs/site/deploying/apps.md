@@ -64,7 +64,7 @@ vigil app deploy web
 
 An app's name is also its compose project's name (unless you set **Project name**), and its folder on the server: `apps/<name>` under the agent's root. Two servers can use the same project name. Vigil uses the server and project name together to link each container to its app.
 
-On Core's own host the folder is `/var/lib/vigil/agent/apps/<name>`.
+On Core's own host the folder is `/var/lib/vigil/agent/apps/<name>`. The folder and the project keep the name the app had at its first deploy: rename the app, and its files and containers stay where they are.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="../public/shots/app-new-dark.jpg">
@@ -109,7 +109,7 @@ The [Tailscale container](https://tailscale.com/blog/docker-tailscale-guide) sha
 
 ### A folder on the server
 
-Choose **Files on host** and give the folder as the **Directory**: an absolute path on the server, `/srv/app`. Vigil runs compose there and changes nothing in it. On an agent with `VIGIL_ALLOWED_PATHS` set, the folder must be under one of those paths.
+Choose **Files on host** and give the folder as the **Directory**: an absolute path on the server, `/srv/app`. Vigil runs compose there and never changes your files. A [roll back](./deploy-safety) runs the earlier release from copies beside them (`.vigil-rollback-compose.yaml`), gone again when it ends, so an edit that failed is still there to fix. Only the **Environment** you give the app in Vigil is written, to its env file. On an agent with `VIGIL_ALLOWED_PATHS` set, the folder must be under one of those paths.
 
 ### A git repository
 
@@ -135,7 +135,7 @@ Each deploy scans the clone for secrets written out in it and says what it finds
 
 ### One image
 
-An image app runs one service: an image from a registry, or one of your [builds](./builds). **Deploy an app › From an image** sets it up in three steps on the same kind of page: **What it runs** (a popular image, an image and its tag with a registry account for a private one, or one of your builds at a version, and the app's name), **Where it runs** (the server) and **Container** (ports checked against what the server already publishes, variables with your secrets, then volumes, restart, network and command folded under one line). **Deploy now**, at the end of the last step, decides whether its button is **Create and deploy** or **Create app**. **Compose instead** goes back to the compose flow. Vigil writes the compose file from it at every deploy:
+An image app runs one service: an image from a registry, or one of your [builds](./builds). **Deploy an app › From an image** sets it up in three steps on the same kind of page: **What it runs** (a popular image, an image and its tag, or an image named by digest (`nginx@sha256:…`), which takes no tag, with a registry account for a private one, or one of your builds at a version, and the app's name), **Where it runs** (the server) and **Container** (ports checked against what the server already publishes, variables with your secrets, then volumes, restart, network and command folded under one line). **Deploy now**, at the end of the last step, decides whether its button is **Create and deploy** or **Create app**. **Compose instead** goes back to the compose flow. Vigil writes the compose file from it at every deploy:
 
 ::: code-group
 
@@ -273,7 +273,7 @@ LOG_LEVEL=info
 DATABASE_URL=${{ secrets.WEB_DATABASE_URL }}
 ```
 
-The app's **Environment variables** tab shows each variable as a row. Changing one rewrites that variable's line alone: your comments, blank lines, order and quotes stay as you wrote them. Paste a key or a certificate into a value and it stays one value, in quotes over several lines, hidden until you press the eye. An app on a swarm, whose env file holds one variable a line, refuses such a value and says so under the row. A row with a name compose cannot read, or an env file with no path, is said where it stands, and **Save** waits until it is right.
+The app's **Environment variables** tab shows each variable as a row. Changing one rewrites that variable's line alone: your comments, blank lines, order and quotes stay as you wrote them. What you type reaches the container as you typed it: Vigil puts it in quotes where Compose would cut it or read a `$` in it, so `pa$word1` is saved as `'pa$word1'`. Two things are still filled in, because you asked for them: `${NAME}` (with or without a default, `${NAME:-80}`), and `$NAME` when the app has a variable of that name. Put a value in single quotes yourself to keep those as text. Paste a key or a certificate into a value and it stays one value, in quotes over several lines, hidden until you press the eye. An app on a swarm, whose env file holds one variable a line, refuses such a value and says so under the row. A row with a name compose cannot read, or an env file with no path, is said where it stands, and **Save** waits until it is right.
 
 `${{ secrets.NAME }}` anywhere in an app's config takes a value from [Secrets](/secrets/using-secrets): the environment, a compose file kept in Vigil, the commands, even the repository. A secret is filled in on the server and hidden from everything that comes back: the deploy's log, the resolved compose file, container inspect.
 
@@ -311,7 +311,7 @@ An agent can hold secrets that never leave its host: `VIGIL_SECRET_NAME=value` i
 1. **Clone or pull** the repository (git apps), or write the compose file (apps whose compose file is in Vigil, and image apps).
 2. **Registry login**, when the app names a registry account.
 3. **Command before deploy**, in its folder.
-4. **Take it down first**, when **Containers made again** (`recreate`) is **Every one, each deploy** (`always`): `docker compose down`, so every container is made again. With **The ones that changed** (`changed`, the default) compose makes again only the containers whose config or image changed.
+4. **Take it down first**, when **Recreate containers** (`recreate`) is **All of them, at every deploy** (`always`): `docker compose down`, so every container is made again. With **The ones that changed** (`changed`, the default) compose makes again only the containers whose config or image changed.
 5. **Pull images** (**Pull images first**, `pull`, on by default), and **Build images** when `compose_build` is on. A server whose agent has `VIGIL_PULL_POLICY=missing` pulls only the images it does not have yet (`docker compose pull --policy missing`); an [auto update](./auto-updates) and a CI's call still pull, and **Pull images only** always does. See [Pull policy](#pull-policy).
 6. **Compose up**: `docker compose up -d`, with the app's `up_args`.
 7. **Command after deploy**.
@@ -333,9 +333,9 @@ Only one deploy, pull, start, stop, restart or destroy runs on an app at a time;
 | Execution | Button | What it does |
 |---|---|---|
 | `DeployApp` | Deploy | the stages above |
-| `PullApp` | Pull images | pulls without restarting |
-| `StartApp`, `StopApp`, `RestartApp` | Start, Stop, Restart | `docker compose start`, `stop`, `restart` (all services, or the ones named) |
-| `DestroyApp` | Destroy | `docker compose down`; asks first |
+| `PullApp` | Pull images | pulls without restarting; refused on a swarm, where each node pulls its own images: deploy instead |
+| `StartApp`, `StopApp`, `RestartApp` | Start, Stop, Restart | `docker compose start`, `stop`, `restart` (all services, or the ones named); when the compose file does not read, by the project's name alone |
+| `DestroyApp` | Destroy | `docker compose down`; asks first. With `left_on`, only what the app still runs [where it was moved from](#moving-an-app) |
 | `RunAppService` | Run service | a one-off `docker compose run` of a service. A command of your own needs **Terminal** on the app too; without one the service's own command runs |
 | `CancelAppServiceRun` | Cancel service run | stops a one-off run that is still going: its run ends cancelled and its container is taken down |
 | `RollbackApp` | Roll back | deploys an earlier release again |
@@ -344,7 +344,7 @@ What `DeployApp` takes besides the app:
 
 | Param | |
 |---|---|
-| `services` | only these services (a swarm app deploys whole) |
+| `services` | only these services (a swarm app deploys whole). While the others still run earlier files, settings or secrets, the app keeps saying so, and **Deploy if changed** deploys them |
 | `only_if_changed` | only what changed since the last deploy: its files, its settings (the environment among them), a secret's value or watched files (**Deploy if changed**); nothing changed deploys nothing |
 | `ref`, `commit` | a tag, a branch or an exact commit of the app's repository |
 | `images` | `{ "service": "image" }`: a new image for each service named, of the repository it runs |
@@ -410,9 +410,25 @@ vigil app adopt web-1 --container api
 vigil app deploy api
 ```
 
+## Moving an app to another server {#moving-an-app}
+
+Change the **Server** (or **Swarm**) in the app's settings, save, and deploy: Vigil starts the app on the new one. It does not stop the old copy by itself, because only you know when the new one has taken over (its volumes and files are not copied).
+
+From the moment you save, the app's **Overview** says "web still runs on web-1" while its old containers are there, and the run that deploys it on the new server says so as well (or that it left stopped containers there, when you stopped the app first). Press **Take it down there** when you are ready:
+
+```sh
+vigil run DestroyApp web left_on=web-1
+```
+
+This needs **Operate** on the app, as **Destroy** does, and **Attach** on the old server (yours, or that of whoever last saved the app). The old containers and their network go. Volumes and the app's files stay on the old server; **Delete** removes the files there too, and takes down a copy that still runs. An app you move back before that finds its copy as it left it. A [blueprint](/automation/blueprints) that moves an app does the same.
+
+### A new record of the same machine
+
+When you add a server again (its agent was installed anew, or you go from Core's own agent to a separate one), point its apps at the new record before you delete the old one. That is no move: Vigil knows the machine by its Docker engine's ID, so each app goes on with its containers, its compose project and its volumes, also one you renamed. While Vigil has not heard from one of the two servers, it cannot know: the app keeps its project all the same, and no old copy is offered for taking down until it is clear that there is one.
+
 ## Removing an app
 
-**Destroy** takes its containers down (`docker compose down`; asks first). **Delete** removes the app from Vigil and its containers with it; named volumes stay.
+**Destroy** takes its containers down (`docker compose down`; asks first), services behind a Compose profile too. **Delete** removes the app from Vigil, its containers, and the folder Vigil made for it on the server, with everything in it (a `./data` your compose file mounts from there too). Named volumes stay, and so do a **Host folder** and a **Checkout folder** you set yourself.
 
 ## Related
 

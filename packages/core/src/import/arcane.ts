@@ -95,7 +95,7 @@ class ArcaneClient {
 
 /** 3.x or later: the agents routes */
 export const isV3 = (version: string) => {
-  const m = /(\d+)\.(\d+)/.exec(version);
+  const m = /(?<!\d)(\d+)\.(\d+)/.exec(version);
   return !!m && Number(m[1]) >= 3;
 };
 

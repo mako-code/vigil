@@ -76,6 +76,7 @@ const ALERT_ICON: Record<string, Icon> = {
   BuildMachineLeftRunning: CloudOffIcon,
   SandboxStopped: StopCircleIcon,
   VolumeBackupFailed: DatabaseIcon,
+  VolumeRestoreIncomplete: DatabaseIcon,
   SecretsPasswordFailures: LockIcon,
   AccountWaitingForApproval: UserPlusIcon,
   SecretInRepository: LockIcon,

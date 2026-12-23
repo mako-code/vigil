@@ -212,6 +212,15 @@ function refreshSwarm(id: string): Promise<SwarmStatus> {
 // ------------------------------------------------------------------ SwarmUnhealthy
 /** The alert buffer: an unhealthy swarm opens its alert on the second monitor tick in a row, not the first. */
 const unhealthySeen = new Set<string>();
+/**
+ * How long after Core's start a swarm none of whose servers is connected yet is not weighed: an agent that dials Core
+ * tries again every 30 s at most, so until then nobody has said anything about the swarm.
+ */
+const CONNECT_GRACE_MS = 45_000;
+const nobodyConnectedYet = (sw: Swarm) => {
+  const servers = candidates(sw);
+  return Date.now() - core.started_at < CONNECT_GRACE_MS && servers.length > 0 && !servers.some((s) => isConnected(s.id));
+};
 
 /** In plain words, why a swarm is not healthy (its status error, or what Vigil counted). */
 function unhealthyReason(st: SwarmStatus): string {
@@ -241,6 +250,7 @@ function swarmAlertTick(sw: Swarm, st: SwarmStatus) {
     if (open) resolveAlert(target, 'SwarmUnhealthy', undefined, { send: false });
     return;
   }
+  if (nobodyConnectedYet(sw)) return;
   const data = {
     err: unhealthyReason(st),
     state: st.state,
@@ -372,7 +382,8 @@ async function rotate(ctx: ExecuteContext, sw: Swarm, kind: 'config' | 'secret',
   const logs = await agent(mgr.id).call(
     'fleet.swarm.rotate',
     { kind, name, data },
-    { timeout: 600_000, signal: ctx.signal, onEvent: ctx.update.onStream },
+    // the agent ends by itself: it waits for each of the two moves of a service ten minutes at most (swarm.go settleMax)
+    { timeout: 0, signal: ctx.signal, onEvent: ctx.update.onStream },
   );
   ctx.update.settle(
     mark,

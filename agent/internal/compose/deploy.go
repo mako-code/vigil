@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -215,6 +216,7 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 			}
 			if s.Verify != nil && s.Verify.Rollback {
 				if o := rollbackOverride(ctx, s, files, s.Verify.Seconds); o != "" {
+					defer os.Remove(filepath.Join(s.Dir, o))
 					args = append(args, "-c", o)
 				}
 			}
@@ -258,7 +260,9 @@ func Deploy(h Host, spec DeploySpec, c Ctx) (DeployResult, error) {
 		// what is pulled and built: not the services whose image is given (it is here already)
 		made := s.Spec
 		if len(run.Files) > len(files) {
-			var some bool
+			var some, pull, build bool
+			s.ExtraArgs, pull, build = upOnly(s.ExtraArgs)
+			s.AutoPull, s.ForcePull, s.RunBuild = s.AutoPull || pull, s.ForcePull || pull, s.RunBuild || build
 			if made.Services, some = unpinned(s, run); !some {
 				s.AutoPull, s.RunBuild = false, false
 			}
@@ -386,6 +390,14 @@ func Command(h Host, spec Spec, command string, args []string, c Ctx) ([]proc.Lo
 		label = command
 	}
 	err = WithRegistry(s.Registry, c, &logs, func(env map[string]string) error {
+		if command == "down" && len(s.Services) == 0 {
+			// compose passes over a service behind a profile unless it is named: taking the app down takes it too
+			env = maps.Clone(env)
+			if env == nil {
+				env = map[string]string{}
+			}
+			env["COMPOSE_PROFILES"] = "*"
+		}
 		logs = append(logs, Run(s, append(append([]string{command}, args...), s.Services...), label, c, env, nil))
 		return nil
 	})

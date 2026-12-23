@@ -215,6 +215,16 @@ export function expiredBackups<T extends { created_at: number }>(
 }
 
 // ------------------------------------------------------------------ the agent's methods
+/** A volume a restore cleared and did not fill. */
+export interface HalfVolume {
+  /** the restore's run, or a name of the agent's own for one whose Core did not say */
+  id: string;
+  /** the backup only part of which is in it */
+  backup: string;
+  left_stopped: boolean;
+  new: boolean;
+}
+
 /**
  * Streams: `volume.backup.read` emits `{ seq, data }` chunks (base64) and waits while more than 8 are not acknowledged
  * (the caller sends `{ ack: seq }` as input). `docker.volume.upload` emits `{ ready: true }` once it takes input, then
@@ -237,8 +247,10 @@ export interface VolumeAgentMethods {
         public: string;
         /** the file key Core chose (base64), which Core checks the header wraps */ file_key?: string;
       };
+      /** the id Core asks `volume.outcome` for */ run?: string;
     };
-    r: { backup?: VolumeBackup; logs: Log[] };
+    /** half: it was refused, since a restore left the volume half filled */
+    r: { backup?: VolumeBackup; logs: Log[]; half?: HalfVolume };
   };
   'volume.backup.dir': { p: Record<string, never>; r: { dir: string } };
   'volume.backup.delete': { p: BackupRef; r: { ok: true } };
@@ -251,8 +263,32 @@ export interface VolumeAgentMethods {
       labels?: Record<string, string>;
       stop?: boolean;
       /** bytes of the .tar.gz, as recorded (an S3 download is held to it) */ archive_size?: number;
+      run?: string;
     };
-    r: { logs: Log[] };
+    /**
+     * incomplete: the volume was cleared and holds only part of the backup; left_stopped: something is down for it; new:
+     * it is a volume this restore made, and could not be removed again
+     */
+    r: { logs: Log[]; incomplete?: boolean; left_stopped?: boolean; new?: boolean };
+  };
+  /**
+   * How a backup or restore ended whose answer Core could not hear (its connection was lost, or Core or the agent was
+   * started again): one still at work is waited for. The agent keeps the last 50 answers.
+   * keep: a person says that the volume this restore (or a half's id) left half filled is fine as it is. What was
+   * stopped for it is started; found says whether it was still half.
+   */
+  'volume.outcome': {
+    p: { run: string; keep?: boolean };
+    r: {
+      found: boolean;
+      backup?: VolumeBackup;
+      logs?: Log[];
+      incomplete?: boolean;
+      left_stopped?: boolean;
+      new?: boolean;
+      half?: HalfVolume;
+      /** the agent was killed meanwhile: the logs say so, and come after those Core heard */ after?: boolean;
+    };
   };
   /** the stored file as it is (encrypted ones stay encrypted); streamed */
   'volume.backup.read': { p: BackupRef; r: { size: number } };
@@ -277,7 +313,15 @@ export interface VolumeAgentMethods {
   };
   /** chosen files and folders of a backup into a volume (at their place, or under `into`); streamed */
   'volume.backup.extract': {
-    p: BackupRef & { sha256: string; archive_size?: number; paths: string[]; into: string; target: string; overwrite: boolean };
+    p: BackupRef & {
+      sha256: string;
+      archive_size?: number;
+      paths: string[];
+      into: string;
+      target: string;
+      overwrite: boolean;
+      run?: string;
+    };
     r: { logs: Log[] };
   };
   /** one file of a backup, streamed as `volume.backup.read` is */

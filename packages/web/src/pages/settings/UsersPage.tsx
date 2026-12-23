@@ -51,6 +51,8 @@ import { loginLabel, rememberUsers, roleWord, UserAvatar, type Group, type Perso
 import { CopyValue, DialogField, Row, RowList, dots } from './rows';
 import { t } from '../../i18n';
 
+const POLL_MS = 10_000;
+
 type Filter = 'all' | 'people' | 'service' | 'waiting' | 'invited';
 const FILTERS: Filter[] = ['people', 'service', 'waiting', 'invited'];
 /** the writes that change who signs in and what they may do */
@@ -91,9 +93,12 @@ function Users() {
   const filter: Filter = show && FILTERS.includes(show) ? show : 'all';
   const [needle, setNeedle] = useState('');
   // a fresh load of this page asked for them ahead (routes.tsx): its first draw has them
-  const users = useRead(() => read('ListUsers', {}), [], { initial: aheadAnswer('ListUsers', {}) });
+  // read again while the page is looked at: an invitation is accepted, an account locked, somewhere else
+  const users = useRead(() => read('ListUsers', {}), [], { initial: aheadAnswer('ListUsers', {}), pollMs: POLL_MS, keepOnFailure: true });
   const invitations = useRead(() => read('ListInvitations', {}), [], {
     initial: aheadAnswer('ListInvitations', {}),
+    pollMs: POLL_MS,
+    keepOnFailure: true,
   });
   const groups = useRead(() => read('ListUserGroups', {}), [], { initial: aheadAnswer('ListUserGroups', {}) });
   const [making, setMaking] = useState<false | 'person' | 'service'>(false);
@@ -166,6 +171,7 @@ function Users() {
     if (!yes) return;
     await act(() => write('RevokeInvitation', { id: i.id }), t('security.invitationWithdrawn'));
     invitations.refetch();
+    users.refetch();
   };
 
   /** a press anywhere on a person's row opens their page, growing from the row (not on a link or a control in it) */

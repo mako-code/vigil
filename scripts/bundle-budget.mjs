@@ -31,7 +31,9 @@ const DIST = process.argv.includes('--dist')
 const KB = 1024;
 // December 2026 production build, including the HTML and boot script. Base 316 KiB, sign-in 351,
 // signed-in shell 421, dashboard 493 and resource lists 585. Hold each path to its own limit.
-const BUDGET_KB = { base: 326, login: 362, shell: 432, home: 506, list: 600 };
+// Resource lists went from 600 to 606 with the fixes after 1.1.4, all in code a list's first load needs: signing in through
+// a provider over the open page, runs followed without their output, and controls a View-only person cannot press.
+const BUDGET_KB = { base: 326, login: 362, shell: 432, home: 506, list: 606 };
 const CHUNK_MAX_BR = 110 * KB;
 const LARGE = { codemirror: 120 * KB, Terminal: 90 * KB };
 /** the English words in the first download, brotli */

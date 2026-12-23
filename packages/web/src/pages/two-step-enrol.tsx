@@ -5,7 +5,7 @@
  * full account page adds (turning the authenticator off, new recovery codes, renaming or removing a passkey) Core
  * refuses to an enrol-only session, so it is not offered here.
  */
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { browserSupportsWebAuthn, startRegistration, type PublicKeyCredentialCreationOptionsJSON } from '@simplewebauthn/browser';
 import { Button } from '@/etro/ui/button';
 import { CopyButton } from '@/etro/ui/copy-button';
@@ -20,6 +20,7 @@ import { QrCode } from '@/etro/ui/qr-code';
 import { useSleight } from '@/etro/hooks/use-sleight';
 import { toast } from '@/etro/ui/toast';
 import { auth, ApiError } from '../lib/api';
+import { useTrackDraft } from '../lib/drafts';
 import { asksToSignInAgain } from '../lib/sign-in-again';
 import { useRead } from '../lib/reads';
 import { ago } from '../lib/format';
@@ -132,6 +133,9 @@ export function AuthenticatorCard({ user, onKept }: { user: EnrollingUser; onKep
   const [setup, setSetup] = useState<{ secret: string; uri: string } | null>(null);
   const [code, setCode] = useState('');
   const [codes, setCodes] = useState<string[] | null>(null);
+  // they are not shown again: closing the window asks first
+  useTrackDraft(!!codes, undefined, true);
+  const cells = useRef<HTMLDivElement>(null);
   const check = useSleight({ pace: 650, ceiling: 0.88, failure: 'unwind', finish: 260 }, { name: 'totp-confirm' });
 
   const begin = async (proof: { password?: string } = {}) => {
@@ -149,7 +153,12 @@ export function AuthenticatorCard({ user, onKept }: { user: EnrollingUser; onKep
       setSetup(null);
       setCode('');
       setCodes(r.value.recovery_codes);
-    } else if (!r.superseded) toast.error(t('profile.thatCodeDidNotMatch'), { description: words(r.error) });
+    } else if (!r.superseded) {
+      toast.error(t('profile.thatCodeDidNotMatch'), { description: words(r.error) });
+      // a refused code goes, so the next one is typed at once
+      setCode('');
+      cells.current?.querySelector<HTMLInputElement>('[data-slot=input-otp-slot]')?.focus();
+    }
   };
   const save = () => {
     const blob = new Blob([t('profile.vigilRecoveryCodesForUsername', { username: user.username, join: codes!.join('\n') })], {
@@ -222,7 +231,7 @@ export function AuthenticatorCard({ user, onKept }: { user: EnrollingUser; onKep
                 failedLabel={t('login.copyFailed')}
               />
             </div>
-            <div className="grid gap-1.5">
+            <div className="grid gap-1.5" ref={cells}>
               <Label htmlFor="enrol-totp-code">{t('profile.theSixDigitsItShows')}</Label>
               <InputOTP
                 id="enrol-totp-code"

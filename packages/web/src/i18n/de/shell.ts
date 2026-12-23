@@ -106,6 +106,7 @@ export default {
   'shell.showTheNightSky': "Nachthimmel einblenden",
   'shell.signOut': "Abmelden",
   'shell.startName': "{name} starten",
+  'shell.stillSignedIn': "Du bist noch angemeldet",
   'shell.stopName': "{name} stoppen…",
   'shell.switchDarkAndLight': "Zwischen Hell und Dunkel wechseln",
   'shell.switchToDark': "Zu Dunkel wechseln",

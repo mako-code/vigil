@@ -97,13 +97,31 @@ export function ProviderIcon({ provider }: { provider: PublicSignInProvider }) {
 /**
  * "Continue with <provider>": a page of Core's own (it leaves the app for the provider), so a plain link drawn as a
  * button, never the router's. `primary` is the view's one filled button, in the person's colour as every one is
- * (styles/app.css reads the slot and variant a button carries).
+ * (styles/app.css reads the slot and variant a button carries). `onOpen` opens the provider beside the page instead of
+ * leaving it.
  */
-export function ProviderLink({ provider, href, primary }: { provider: PublicSignInProvider; href: string; primary?: boolean }) {
+export function ProviderLink({
+  provider,
+  href,
+  primary,
+  onOpen,
+}: {
+  provider: PublicSignInProvider;
+  href: string;
+  primary?: boolean;
+  onOpen?: () => void;
+}) {
   const variant = primary ? 'default' : 'outline';
   return (
     <a
       href={href}
+      onClick={
+        onOpen &&
+        ((e) => {
+          e.preventDefault();
+          onOpen();
+        })
+      }
       data-provider={provider.id}
       data-slot="button"
       data-variant={variant}

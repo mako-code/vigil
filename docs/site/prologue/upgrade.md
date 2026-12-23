@@ -14,7 +14,7 @@ Upgrading Vigil is replacing Core's image (or checkout) and starting it again; C
 
 ```sh
 curl -s https://vigil.example.com/health
-# {"ok":true,"version":"1.1.4"}
+# {"ok":true,"version":"1.1.5"}
 ```
 
 ## Where new versions come from
@@ -28,15 +28,15 @@ Core reads the registry the release images are published to (`ghcr.io/mako-code/
 **By hand:** Vigil's `compose.yaml` takes the image from `VIGIL_IMAGE` (`ghcr.io/mako-code/vigil-core:latest` when unset). Pull the new one and recreate the container:
 
 ```sh
-VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.4 docker compose pull     # or keep :latest, or :1.1 for its fixes
-VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.4 docker compose up -d
-docker compose logs -f vigil                                            # "Vigil Core 1.1.4 on http://…"
+VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.5 docker compose pull     # or keep :latest, or :1.1 for its fixes
+VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.5 docker compose up -d
+docker compose logs -f vigil                                            # "Vigil Core 1.1.5 on http://…"
 ```
 
 To check the signature yourself first:
 
 ```sh
-cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.4
+cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-core:1.1.5
 ```
 
 From source:
@@ -58,7 +58,7 @@ Upgrade Core first, then each agent, to the same version. Until an agent is upgr
 
 **From the app:** a server whose agent runs as a container from the vigil-agent image has **Upgrade agent** on its page, and **Settings › Core** has **Upgrade agents** for all of them, one at a time. The agent is swapped for the new version with the same settings and key, and put back if it doesn't connect again within 2 minutes. A server outside its [maintenance windows](/observability/maintenance) waits for one unless you choose **Upgrade now anyway**. See [Upgrading an agent](/operations/upgrading#upgrading-an-agent).
 
-**By hand:** `docker pull ghcr.io/mako-code/vigil-agent:1.1.4`, then remove and run its container again with the same command and the same `/etc/vigil` (it holds the agent's key). See [Upgrading an agent by hand](/operations/upgrading#upgrading-an-agent-by-hand).
+**By hand:** `docker pull ghcr.io/mako-code/vigil-agent:1.1.5`, then remove and run its container again with the same command and the same `/etc/vigil` (it holds the agent's key). See [Upgrading an agent by hand](/operations/upgrading#upgrading-an-agent-by-hand).
 
 The agent Core runs for its own host upgrades with Core: it is in Core's image, and a checkout builds it with `npm run agent:go`.
 
@@ -71,6 +71,25 @@ An upgrade that crosses a major version (`1.x` to `2.0`) may change names the AP
 A database moves to the new version's schema when Core starts, and an older Core refuses to open it after that, without changing it. To go back, stop Core, put back the data directory you backed up before upgrading (the database and its `keys/` folder together), and start the older image. A backup made by a newer Vigil is refused by **Restore**. An agent goes back the same way it went forward: run its container again on the older image with the same `/etc/vigil`.
 
 ## By version {#by-version}
+
+### 1.1.5 {#v1-1-5}
+
+Upgrade Core first, then every agent: many of the [fixes](./release-notes#v1-1-5) are in the agent. Until a server's agent is upgraded, a volume restore there still ends with its connection, and Vigil then says that the volume may hold only part of the backup. No database migration or configuration change is needed. Some things behave differently:
+
+- **Secrets in a Compose file** arrive as you stored them. If an app relied on the changed value (`0123` as `83`, `1.10` as `1.1`, `null` as nothing), store that value instead. A secret that is a whole list or map still becomes one where it is all a key holds and Compose takes one there. In a command on one line, a secret with spaces and a sign such as `;` stops the deploy: put the reference in double quotes.
+- **API keys for chosen resources** can no longer set, import, move or delete secrets, with **Manage** either. Use a Manage key on all resources. Such keys still deploy apps that name secrets.
+- **Plain values.** A value sent with `is_secret: true` to a plain name makes it a secret everywhere. Without it, the name stays plain, as before. If a name was plain by mistake, its old values were readable: replace the credential.
+- **A secret sync** where two secrets give the same GitHub name no longer updates that name. Open the sync, look for **Name clash**, and rename one or leave it out. A folder's own secret still wins over one of the same name in a folder below it.
+- **Settings.** Look at **Settings › Diagnostics** once: it names settings Core can't read. A time such as `VIGIL_SESSION_IDLE_S=30m`, ignored until now, counts from this version on.
+- **`VIGIL_TRUSTED_PROXIES: loopback`** did nothing for a Core in a container. Follow [Behind a reverse proxy](/start/installation#behind-a-reverse-proxy). Lockouts and the networks of admins and API keys then go by each client's own address, so check those networks first.
+- **Workflows that react to a failed deploy** now also run when a restart of Core cut the deploy off. One made from **When a deploy fails** starts to roll back: turn it off if you came to rely on it doing nothing.
+- **Servers.** Network figures jump to the host's real traffic when the agent runs in a container. A partition the agent can't read, such as `/home`, is shown as **Not measured**: to measure it, see [Every disk of the host](/fleet/connecting#every-disk).
+- **Volume backups with stop** are refused, with an alert, when a container started with `--rm` uses the volume: Docker would delete it.
+- **Notification channels** that choose alert types don't include `VolumeRestoreIncomplete` until you add it.
+- **`vigil validate`** on a folder fails on a Vigil file with a YAML mistake. It passed over such a file before.
+- **Moving an app** to another server: on the new one, its project and folder take the app's present name. Set **Project name** first to keep another. When you add a server again as a new record, let it connect before you point its apps at it: they then keep their containers and volumes.
+- **An install that was started for the first time with a timezone Vigil can't read** has no default workflows. Create them by hand if you want them: `RunAutoUpdates` every day at 03:00 and `RotateAllServerKeys` every day at 06:00.
+- **Going back to 1.1.4** on the same data: decide the waiting approval requests first. 1.1.4 can't read those made or kept by this version.
 
 ### 1.1.4 {#v1-1-4}
 

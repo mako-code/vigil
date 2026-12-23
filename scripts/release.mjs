@@ -11,13 +11,16 @@
 // package-lock.json's entries for them, VERSION in packages/shared/src/index.ts (Core reports it) and Version in
 // agent/internal/version/version.go (the Go agent's, when no build stamped one). packages/shared/test/version.test.ts
 // and agent/internal/version/version_test.go fail when any of them disagree. The deploy Action's copy of the CLI
-// (actions/deploy/vigil.mjs) is built again with the new version (packages/cli/build.mjs --check holds it).
+// (actions/deploy/vigil.mjs) is built again with the new version (packages/cli/build.mjs --check holds it). The commands
+// people copy from the docs, README.md and compose.yaml name it too (doc-versions.mts; docs:check holds them); a
+// pre-release leaves those at the last release.
 //
 // Then: git push origin main && git push origin v1.0.1 (the tag starts .github/workflows/release.yml).
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { moveVersions, versionedFiles } from './doc-versions.mts';
 
 const root = fileURLToPath(new URL('..', import.meta.url));
 const args = process.argv.slice(2);
@@ -107,6 +110,13 @@ changed.push(goFile);
 const actionFile = 'actions/deploy/vigil.mjs';
 if (!dry) execFileSync(process.execPath, ['packages/cli/build.mjs', '--action'], { cwd: root, stdio: 'ignore' });
 changed.push(actionFile);
+
+for (const { file, text } of versionedFiles(root)) {
+  const moved = moveVersions(text, next);
+  if (moved === text) continue;
+  if (!dry) writeFileSync(join(root, file), moved);
+  changed.push(file);
+}
 
 if (dry) {
   console.log(
