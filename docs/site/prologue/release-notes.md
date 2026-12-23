@@ -105,7 +105,7 @@ A release of fixes. The most serious ones: one very long line of output could en
 - **Deploy if changed** notices a changed environment, secret or setting.
 - **Environment.** A secret such as `pass #word` reaches the container whole. Compose cut it at the `#`.
 - **Redeploy after a build** waits for a deploy that is still running, instead of being skipped.
-- **Pipelines.** `vigil deploy --wait` keeps asking for two minutes when Core does not answer.
+- **Pipelines.** `vigil app deploy --wait` keeps asking for two minutes when Core does not answer.
 - A Git submodule that moved to a new address, a registry account with capital letters, and `${TAG:-main}` in an image name now work.
 
 ### Servers, volumes and swarms
