@@ -23,7 +23,7 @@ docker compose exec vigil cat /var/lib/vigil/initial-admin-password
 
 If you forget your password, open **Can’t sign in?** to see your sign-in options and how to [recover access](/security/users#locked-out).
 
-Above the form is your Core's name, or your own logo and name when you set [`VIGIL_LOGO_URL` and `VIGIL_TITLE`](/start/configuration). At the foot of the page is the version Core runs, for example `v1.1.4`.
+Above the form is your Core's name, or your own logo and name when you set [`VIGIL_LOGO_URL` and `VIGIL_TITLE`](/start/configuration). At the foot of the page is the version Core runs, for example `v1.1.5`.
 
 `admin` is a **super admin**, the only kind of account that can make other admins. Nobody can sign themselves up: the sign-in page has no sign-up form until an admin turns on **Sign-ups** in **Settings › Security policy**. People come in by an invitation, a [sign-in provider](/security/sso) or [provisioning](/security/scim); see [Users, groups and roles](/security/users).
 

@@ -102,7 +102,7 @@ An inbound agent listens on every interface of its container, and refuses to lis
 
 | Address | What it gives |
 |---|---|
-| `/health` | `{"ok":true,"version":"1.1.4"}`: that Vigil runs, and its version |
+| `/health` | `{"ok":true,"version":"1.1.5"}`: that Vigil runs, and its version |
 | `/docs/` | this documentation |
 | `/openapi.json`, `/schema/vigil.json` | the shape of the API and of blueprint files; nothing of yours |
 | `/auth/…` | the sign-in pages and calls, and an invitation's page (`/auth/invite/<token>`: nothing without the token) |
@@ -117,11 +117,11 @@ Everything else needs a session or an API key. If the version in `/health` is mo
 
 All three images are built from one `Dockerfile` in the repository. What a build takes from outside is pinned to its content: the Node base image and microsandbox by digest, the Docker CLI by SHA-256, Compose and Buildx by Go module checksums, every npm package by the hash in the lockfile. The two images an agent pulls by itself are pinned by digest too: the vulnerability scanner, and the small busybox image that volume backups, restores and file edits run in. A check in CI fails when something is not. If you name your own with `VIGIL_SCANNER_IMAGE` or `VIGIL_HELPER_IMAGE`, give it a digest as well (`registry.example.com/busybox:1.37@sha256:…`): a tag alone can be moved.
 
-- **Run a version you chose.** `latest` is whatever the registry says it is on the day a host pulls it. Pin a version (`ghcr.io/mako-code/vigil-core:1.1.4`), or its digest, which cannot be moved at all:
+- **Run a version you chose.** `latest` is whatever the registry says it is on the day a host pulls it. Pin a version (`ghcr.io/mako-code/vigil-core:1.1.5`), or its digest, which cannot be moved at all:
 
   ```sh
-  docker pull ghcr.io/mako-code/vigil-core:1.1.4
-  docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/mako-code/vigil-core:1.1.4
+  docker pull ghcr.io/mako-code/vigil-core:1.1.5
+  docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/mako-code/vigil-core:1.1.5
   # ghcr.io/mako-code/vigil-core@sha256:4f1c…
   VIGIL_IMAGE=ghcr.io/mako-code/vigil-core@sha256:4f1c… docker compose up -d
   ```

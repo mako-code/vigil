@@ -62,7 +62,7 @@ Signature checked: a sigstore bundle signed with the key (key G2FmYDgTRQoU…)
 An image with no signature is refused:
 
 ```txt
-ghcr.io/mako-code/vigil-agent:1.1.4 is not signed (the registry holds no signature for it). Nothing was pulled.
+ghcr.io/mako-code/vigil-agent:1.1.5 is not signed (the registry holds no signature for it). Nothing was pulled.
 An admin can allow unsigned images in Settings › Core.
 ```
 
@@ -133,19 +133,19 @@ The app can't upgrade:
 For an agent container, pull the new image and start it again with the same settings and the same `/etc/vigil`:
 
 ```sh
-docker pull ghcr.io/mako-code/vigil-agent:1.1.4
+docker pull ghcr.io/mako-code/vigil-agent:1.1.5
 docker rm -f vigil-agent
 docker run -d --name vigil-agent --restart unless-stopped \
   -v /var/run/docker.sock:/var/run/docker.sock \
   -v /etc/vigil:/etc/vigil \
   …the same settings as before… \
-  ghcr.io/mako-code/vigil-agent:1.1.4
+  ghcr.io/mako-code/vigil-agent:1.1.5
 ```
 
 To check the signature yourself first:
 
 ```sh
-cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-agent:1.1.4
+cosign verify --key cosign.pub --insecure-ignore-tlog=true ghcr.io/mako-code/vigil-agent:1.1.5
 ```
 
 ## Upgrading Core
@@ -180,7 +180,7 @@ image: ghcr.io/mako-code/vigil-core@sha256:4f1c…
 With the `compose.yaml` Vigil ships, you can set `VIGIL_IMAGE` instead of editing the file:
 
 ```sh
-VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.4 docker compose up -d
+VIGIL_IMAGE=ghcr.io/mako-code/vigil-core:1.1.5 docker compose up -d
 ```
 
 The note goes once compose has made the container again from the file.

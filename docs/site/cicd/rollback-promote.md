@@ -31,7 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -fsSLo vigil.mjs https://github.com/mako-code/vigil/releases/download/v1.1.4/vigil-1.1.4.mjs
+          curl -fsSLo vigil.mjs https://github.com/mako-code/vigil/releases/download/v1.1.5/vigil-1.1.5.mjs
           node vigil.mjs app rollback api --timeout 15m
         env:
           VIGIL_URL: https://vigil.example.com
@@ -65,7 +65,7 @@ In GitHub Actions, the production job of [the deploy workflow](./github-actions#
     runs-on: ubuntu-latest
     steps:
       - run: |
-          curl -fsSLo vigil.mjs https://github.com/mako-code/vigil/releases/download/v1.1.4/vigil-1.1.4.mjs
+          curl -fsSLo vigil.mjs https://github.com/mako-code/vigil/releases/download/v1.1.5/vigil-1.1.5.mjs
           node vigil.mjs app promote api --from api-staging --timeout 15m
         env:
           VIGIL_URL: https://vigil.example.com

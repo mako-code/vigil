@@ -46,7 +46,7 @@ jobs:
     if: github.event.pull_request.head.repo.full_name == github.repository
     runs-on: ubuntu-latest
     steps:
-      - run: curl -fsSLo vigil.mjs https://github.com/mako-code/vigil/releases/download/v1.1.4/vigil-1.1.4.mjs
+      - run: curl -fsSLo vigil.mjs https://github.com/mako-code/vigil/releases/download/v1.1.5/vigil-1.1.5.mjs
       - name: Make or update the preview
         if: github.event.action != 'closed'
         run: |

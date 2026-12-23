@@ -42,7 +42,7 @@ docker run -d --name vigil-agent --restart unless-stopped \
   -e VIGIL_CONNECT_AS=web-1 \
   -e VIGIL_CORE_PUBLIC_KEYS=… \
   -e VIGIL_PROC_DIR=/host/proc -e VIGIL_PORT=0 \
-  ghcr.io/mako-code/vigil-agent:1.1.4
+  ghcr.io/mako-code/vigil-agent:1.1.5
 ```
 
 | Variable | |
@@ -55,7 +55,7 @@ docker run -d --name vigil-agent --restart unless-stopped \
 
 On first contact the agent adds its server, and Core pins the agent's key. From then on the onboarding key is not needed for that server.
 
-Name the version Core runs (`vigil-agent:1.1.4`, as **Connect a server** writes it), or its digest, never `latest`: Core and its agents run the same version.
+Name the version Core runs (`vigil-agent:1.1.5`, as **Connect a server** writes it), or its digest, never `latest`: Core and its agents run the same version.
 
 The onboarding key never travels in clear: the agent sends it only after Core has proven its key and the connection is sealed. Without `VIGIL_CORE_PUBLIC_KEYS` the agent dials only a `wss://` address (or this host), since nothing else tells it who answers; see the warning under [Inbound](#inbound).
 
@@ -71,7 +71,7 @@ docker run -d --name vigil-agent --restart unless-stopped -p 8461:8461 \
   -v /proc:/host/proc:ro -v /etc/vigil:/etc/vigil \
   -e VIGIL_CORE_PUBLIC_KEYS=… \
   -e VIGIL_PROC_DIR=/host/proc \
-  ghcr.io/mako-code/vigil-agent:1.1.4
+  ghcr.io/mako-code/vigil-agent:1.1.5
 ```
 
 Then add the server in Vigil with its address, `ws://web-1.internal:8461`. Core pins the agent's key on first contact.
@@ -91,12 +91,12 @@ If the connection is refused, or nothing answers within about 12 seconds, Connec
 The agent is one program, `vigil-agent`, with nothing to install beside it. Each release has it for Linux (amd64 and arm64) and for a Mac with Apple Silicon: `vigil-agent-<version>-linux-amd64` and so on, each signed with the project's key (`<file>.sigstore.json`), as the images are. The agent runs as root, so check the signature before you install it: `cosign verify-blob` answers `Verified OK`, or stops with an error for a file that is not the one released. The release also lists SHA-256 sums (`vigil-agent-<version>.sha256`): they tell you a download is whole, not who made it. Use it on a host where you would rather not run the agent's container, or on a Mac.
 
 ```sh
-curl -fLO https://github.com/mako-code/vigil/releases/download/v1.1.4/vigil-agent-1.1.4-linux-amd64
-curl -fLO https://github.com/mako-code/vigil/releases/download/v1.1.4/vigil-agent-1.1.4-linux-amd64.sigstore.json
-curl -fLO https://raw.githubusercontent.com/mako-code/vigil/v1.1.4/cosign.pub
+curl -fLO https://github.com/mako-code/vigil/releases/download/v1.1.5/vigil-agent-1.1.5-linux-amd64
+curl -fLO https://github.com/mako-code/vigil/releases/download/v1.1.5/vigil-agent-1.1.5-linux-amd64.sigstore.json
+curl -fLO https://raw.githubusercontent.com/mako-code/vigil/v1.1.5/cosign.pub
 cosign verify-blob --key cosign.pub --insecure-ignore-tlog=true \
-  --bundle vigil-agent-1.1.4-linux-amd64.sigstore.json vigil-agent-1.1.4-linux-amd64
-sudo install -m 0755 vigil-agent-1.1.4-linux-amd64 /usr/local/bin/vigil-agent
+  --bundle vigil-agent-1.1.5-linux-amd64.sigstore.json vigil-agent-1.1.5-linux-amd64
+sudo install -m 0755 vigil-agent-1.1.5-linux-amd64 /usr/local/bin/vigil-agent
 
 sudo VIGIL_CORE_ADDRESS=wss://vigil.example.com \
   VIGIL_ONBOARDING_KEY=… VIGIL_CONNECT_AS=web-1 VIGIL_CORE_PUBLIC_KEYS=… \
@@ -190,7 +190,7 @@ Core and its agents speak one protocol, protocol 4, and run the same version. A 
 Wherever Vigil shows a key for you to compare (**Settings › Core**, a server's page, the agent's first log lines, the run of a key rotation) it shows the key's **fingerprint**: the first 16 bytes of SHA-256 over the key, as eight groups of four hex digits.
 
 ```
-Vigil agent 1.1.4. Public key MCowBQYDK2VwAyEAq0v…
+Vigil agent 1.1.5. Public key MCowBQYDK2VwAyEAq0v…
 Fingerprint 9c1f:07be:52a4:e8d0:6b3a:41f9:d27c:0e55. Root /etc/vigil
 ```
 
