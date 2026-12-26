@@ -332,7 +332,7 @@ test('an update a swarm rolled back itself is not tried again', { timeout: 400_0
   if (!ensureSwarmManager()) return t.skip('dind is not a swarm manager');
   const swarm = await v.write('CreateSwarm', { name: `${P}swarm`, config: { server_ids: ['local'] } });
   const at = `${REG}/rbi/s7:latest`;
-  pushed(at);
+  const first = pushed(at);
   const id = await app('swarm', {
     server_id: '',
     swarm_id: swarm.id,
@@ -340,12 +340,34 @@ test('an update a swarm rolled back itself is not tried again', { timeout: 400_0
     source: 'image',
     service: { image: at, stop_timeout_s: 0 },
   });
+  const runningTask = async (image: string, previous?: string): Promise<string> => {
+    const deadline = Date.now() + SWARM_VERIFY_S * 1000;
+    for (;;) {
+      const [service] = await v.read('ListAppServices', { app: id });
+      const c = service?.container;
+      if (c?.state === 'running' && c.image_id === image && c.id !== previous && !service.additional_containers?.length) return c.id;
+      if (Date.now() >= deadline) assert.fail(`Expected a running task on ${image}, saw ${c?.state} on ${c?.image_id}`);
+      await sleep(250);
+    }
+  };
   ok(await v.run('DeployApp', { app: id }));
-  pushed(at, BAD);
-  const [u] = await autoUpdate(id);
+  const original = await runningTask(first);
+  // Hold the new task open so a check sees the new image before Swarm rolls it back.
+  const bad = pushed(at, 'while [ ! -e /tmp/fail ]; do sleep 0.1; done; exit 3');
+  ok(await v.run('RunAutoUpdates', {}));
+  const [attempt] = await deploys(id);
+  const task = await runningTask(bad);
+  assert.equal((await v.write('CheckAppForUpdate', { app: id })).update_available, false);
+  docker('exec', task, 'touch', '/tmp/fail');
+  const u = await v.waitUpdate(attempt.id);
   assert.equal(u.success, false);
   assert.equal(JSON.parse(u.other_data).rolled_back.by, 'swarm', v.logsOf(u));
+  assert.ok((await get(id)).info.rolled_back_from?.app, 'the check during deployment lost the failed image');
+  // Verify can report the rollback as soon as it starts. Until Core sees the replacement,
+  // the agent can compare the registry with the local tag we just pushed instead of the running image.
+  await runningTask(first, original);
   assert.deepEqual(await autoUpdate(id), []);
-  pushed(at);
+  const next = pushed(at);
   ok((await autoUpdate(id))[0]);
+  await runningTask(next);
 });

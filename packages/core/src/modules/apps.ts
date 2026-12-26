@@ -1805,8 +1805,9 @@ async function afterFailedVerify(
   if (s.config.swarm_id && logs.some((l) => l.stage === 'Verify' && /swarm rolled back/.test(l.command))) {
     noteOnUpdate(ctx.update, { rolled_back: { to: 'the previous version of each service', ok: true, by: 'swarm' } satisfies RolledBack });
     say('The swarm put the previous version of each service back.');
-    // (its services name what they went back to: what they were given is the update that was open)
-    const seen = Object.entries(getResource('App', s.id).info.update_seen ?? {});
+    // Use the update this deploy started with. A check while the new tasks run can
+    // clear the pending update or replace it with a newer one before Swarm rolls back.
+    const seen = Object.entries(s.info.update_seen ?? {});
     // (a newer tag only when this run moved to it)
     noteRolledBack(
       s.id,
