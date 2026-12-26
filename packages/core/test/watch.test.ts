@@ -120,7 +120,7 @@ before(async () => {
   base = `http://127.0.0.1:${(recorder.address() as AddressInfo).port}`;
   await new Promise<void>((r) => smtp.listen(0, '127.0.0.1', r));
   smtpPort = (smtp.address() as AddressInfo).port;
-  v = await startCore({ port: PORT });
+  v = await startCore({ port: PORT, approveSignUps: true });
   serverId = (await v.read<any[]>('ListServers'))[0].id;
   // this host's real load must not raise alerts the tests did not ask for
   await v.write('UpdateServer', { server: serverId, config: QUIET });
@@ -468,7 +468,7 @@ test('stopping a container of a deployed app raises ContainerStateChange and App
 });
 
 // ------------------------------------------------------------------ SendAlert, ListAlerts
-test('SendAlert records a Custom alert and sends it; ListAlerts filters and pages', async () => {
+test('SendAlert records and sends a Custom alert, ListAlerts filters and pages, and a reader cannot close it', async () => {
   const u = await v.run('SendAlert', { level: 'Warning', message: 'Disk swap tonight', details: 'At 02:00 UTC, about 10 minutes.' });
   assert.ok(u.success, v.logsOf(u));
   const sent = await until('the custom alert', () => customAlerts().find((a) => a.type === 'Custom'));
@@ -497,14 +497,11 @@ test('SendAlert records a Custom alert and sends it; ListAlerts filters and page
   // dotted query keys work too
   const dotted = await v.read<any[]>('ListAlerts', { query: { 'data.type': 'Custom' } });
   assert.equal(dotted.length, 1);
+  const other = await v.as('ww-reader', 'ww-reader-password');
+  assert.equal((await other.read('GetAlert', { id: mine[0].id })).id, mine[0].id);
+  await assert.rejects(other.write('CloseAlert', { id: mine[0].id }), { status: 403 });
   // with no alerter taking Custom, SendAlert says so
   await assert.rejects(v.execute('SendAlert', { message: 'x', channels: ['no-such-alerter'] }), /No notification channel/);
-});
-
-test('a non-admin cannot close an alert they may not write', async () => {
-  const other = await v.as('ww-reader', 'ww-reader-password');
-  const [a] = await v.read<any[]>('ListAlerts', { query: { type: 'Custom' } });
-  await assert.rejects(other.write('CloseAlert', { id: a.id }));
 });
 
 // ------------------------------------------------------------------ webhooks

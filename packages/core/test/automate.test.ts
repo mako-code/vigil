@@ -4,8 +4,9 @@
  *
  * Runs a real Core on 9132 with its agent on the dind at tcp://127.0.0.1:23750; every app is named wa-*, its compose project wa-<run>-*.
  */
-import { test, after } from 'node:test';
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { parseYamlDocs } from '@vigil/shared/sync-format';
 import { RUN, startCore, storedSecrets } from './helpers.ts';
 import { gitHost } from './git-http.ts';
 
@@ -48,7 +49,7 @@ const indent = (text: string, n: number) =>
     .map((l) => ' '.repeat(n) + l)
     .join('\n');
 
-test('the apps and the secret the syncs below are about', async () => {
+before(async () => {
   for (const n of ['wa-p1', 'wa-p2'])
     await v.write('CreateApp', { name: n, config: { server_id: 'local', project_name: project(n), compose: sleeper('app') } });
   await v.write('CreateSecret', { name: 'WA_SECRET', value: 'wa-very-secret-value', is_secret: true });
@@ -138,10 +139,11 @@ test('sync round trip: export, edit, plan, ApplyBlueprint, empty plan; delete mo
   );
   await v.write('DeleteApp', { app: k.id });
 
-  // a single resource exports alone
+  // A run ID like p1d puts "wa-p1" in wa-p2's project name. Check the resource names.
+  const exportedNames = (text: string) => parseYamlDocs(text).docs.map((doc) => doc.get('name'));
   const one = await v.read('ExportResources', { targets: [{ type: 'App', id: 'wa-p2' }] });
   assert.match(one.yaml, /^# yaml-language-server: \$schema=.*\/schema\/vigil\.json\nkind: App\nname: wa-p2\n/);
-  assert.ok(!one.yaml.includes('wa-p1'));
+  assert.deepEqual(exportedNames(one.yaml), ['wa-p2']);
 
   // managed commit into the sync itself (UI mode)
   await v.write('UpdateBlueprint', { blueprint: sync.id, config: { managed: true, include_secrets: false, only_tags: ['system'] } });
@@ -149,7 +151,7 @@ test('sync round trip: export, edit, plan, ApplyBlueprint, empty plan; delete mo
   assert.ok(commit.success, v.logsOf(commit));
   const after = await v.read('GetBlueprint', { blueprint: sync.id });
   assert.match(after.config.file_contents, /^kind: Workflow\nname: Global auto update$/m);
-  assert.ok(!after.config.file_contents.includes('wa-p1'));
+  assert.ok(!exportedNames(after.config.file_contents).includes('wa-p1'));
   assert.equal(after.info.resource_changes.length, 0);
 });
 

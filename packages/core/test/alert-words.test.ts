@@ -10,9 +10,6 @@ import { clipWords } from '@vigil/shared';
 import { dockerWords, whatWentWrong, WORDS_MAX } from '../src/alert-words.ts';
 
 const at = { server: 'local', project: 'shop' };
-/** the words never end inside a word: a short one whole, a long one at a word with an ellipsis */
-const whole = (s: string) => assert.ok(!/\w…$/.test(s) || /\s\S+…$/.test(s) || s.length < 20, s);
-
 test('a port someone else holds: the port, where, and which service could not start', () => {
   const raw =
     'Compose up failed: Error response from daemon: failed to set up container networking: driver failed programming external connectivity on endpoint shop-front-1 (4c50d541b48ea5c5a67b242b9f94afd1f0c17750d574c99bf8ac530ce90c4fb): Bind for 0.0.0.0:23866 failed: port is already allocated';
@@ -98,7 +95,7 @@ test('a long line is cut at a word with an ellipsis, never inside one; its whole
   const w = whatWentWrong(raw, at);
   assert.ok(w.words.length <= WORDS_MAX + 1, String(w.words.length));
   assert.match(w.words, /…$/);
-  whole(w.words);
+  assert.ok(raw.includes(w.words.slice(0, -1) + ' '), w.words);
   assert.equal(w.raw, raw);
   assert.equal(clipWords('Bind for 0.0.0.0:23866 failed: port is already allocated', 40), 'Bind for 0.0.0.0:23866 failed: port is…');
   assert.equal(clipWords('short', 40), 'short');

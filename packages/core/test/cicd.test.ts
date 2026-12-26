@@ -264,6 +264,7 @@ test('an app deploys an exact commit of its repository, and CI images of the rep
       server_id: 'local',
       git_provider: `127.0.0.1:${git.port}`,
       git_https: false,
+      pull: false,
       repo: `${P}org/app`,
       branch: 'main',
       environment: 'WEB_TAG=1.37\n',

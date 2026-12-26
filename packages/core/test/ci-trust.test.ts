@@ -859,15 +859,3 @@ test('the token test says what a token is and which rule takes it, and uses the 
   );
   assert.ok(facts.rules[0].last_used.startsWith(`${REPO} · run `));
 });
-
-test('twenty refused tokens from one address and its refusals wait; a job a rule names is still taken', async () => {
-  let last = 0;
-  for (let i = 0; i < 21; i++) last = (await exchange(fast, `a.b.${i}`)).status;
-  assert.equal(last, 429);
-  // what no rule takes is answered as locked, whatever it is
-  assert.equal(
-    (await exchange(fast, await job(fast, fake.jobClaims('acme/no-rule')))).status,
-    429,
-    'a locked address was told more than that it waits',
-  );
-});

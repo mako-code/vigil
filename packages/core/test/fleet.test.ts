@@ -123,16 +123,13 @@ test('a server terminal runs a command through ExecuteTerminal and reads its out
   assert.ok(fresh.created_at >= t.created_at);
 });
 
-test('the streaming route answers newline-delimited JSON (when mounted)', async (t) => {
+test('the streaming route answers newline-delimited JSON', async () => {
   const r = await v.fetch('/terminal/run', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ target: server, terminal: 'wf-shell', command: 'printf "a\\nb\\n"' }),
   });
-  if (r.status === 404 || (r.headers.get('content-type') ?? '').includes('text/html')) {
-    t.skip('POST /terminal/run is not mounted in server.ts yet');
-    return;
-  }
+  assert.equal(r.status, 200);
   const lines = (await r.text())
     .split('\n')
     .filter(Boolean)
@@ -174,7 +171,7 @@ test('ListTerminals shows every session with its target and name; DeleteTerminal
   assert.equal(app.target_name, APP);
   // a target filters the list
   const onlyServer = await v.read('ListTerminals', { target: server });
-  assert.ok(onlyServer.every((t: any) => t.target.type === 'Server'));
+  assert.deepEqual(onlyServer.map((t: any) => `${t.target.type}:${t.name}`).sort(), ['Server:wf-init', 'Server:wf-shell']);
   await v.write('DeleteTerminal', { target: server, terminal: 'wf-init' });
   assert.ok(!(await v.read('ListTerminals', {})).some((t: any) => t.name === 'wf-init'));
   const r = await v.write('DeleteAllTerminals', { server: 'local' });
@@ -349,6 +346,7 @@ test('ListDockerEvents, ListNetworkTopology and ListContainerStats read the daem
   });
   assert.ok(evs.every((e: any) => e.server_id && e.ts >= t0 - 1000));
   const fleet = await v.read('ListDockerEvents', { since: t0, types: ['container'] });
+  assert.ok(fleet.some((e: any) => e.actor_name === EVT && e.action === 'start'));
   assert.ok(fleet.every((e: any) => e.type === 'container'));
   const nets = await v.read('ListNetworkTopology', { server: 'local' });
   const mine = nets.find((n: any) => n.containers.some((c: any) => c.name === webContainer));

@@ -73,6 +73,7 @@ async function idle() {
     if (list.length && list.every((u: any) => u.status === 'Complete')) return;
     await sleep(500);
   }
+  assert.fail('Timed out waiting for the queued deployments to finish');
 }
 
 test(

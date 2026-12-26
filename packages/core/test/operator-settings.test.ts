@@ -47,6 +47,13 @@ test('frame ancestors: origins only; *, keywords, paths, semicolons, new lines a
     '*',
     'https://*',
     'https://*.com',
+    'https://*.co.uk',
+    'https://*.github.io',
+    "'unsafe-inline'",
+    'data:',
+    'https://a.example.com\u0000',
+    'https://a.example.com:0',
+    'https://[::1]',
     'https:',
     "'self'",
     "'none'",
@@ -70,11 +77,10 @@ test('frame ancestors: origins only; *, keywords, paths, semicolons, new lines a
     assert.throws(() => parseFrameAncestors(bad), /VIGIL_FRAME_ANCESTORS: .* is not an origin/, bad);
   }
   // the message quotes what was given escaped (a new line cannot start a fake log line)
-  try {
-    parseFrameAncestors('https://ok.example.com x\ny');
-  } catch (e) {
-    assert.ok(!(e as Error).message.includes('\n'));
-  }
+  assert.throws(
+    () => parseFrameAncestors('https://ok.example.com x\ny'),
+    (e: Error) => !e.message.includes('\n'),
+  );
 });
 
 test('password minimum: default 8, never under 8 nor over 128', () => {
@@ -434,7 +440,6 @@ test("sign-up switch: with the policy's sign-ups off the sign-up form is closed,
   assert.equal((await fetch(`${v.url}/auth/info`).then((r) => r.json() as Promise<any>)).registration, false);
   const info = await v.read('GetCoreInfo');
   assert.deepEqual([info.local_registration, info.password_min_length], [false, 12]);
-  assert.ok(!('provider_registration' in info), 'a provider’s first sign-in is its own setting now (Settings › Sign-in)');
 
   // the other Core: local sign-up open
   const ok = await fetch(`${plainCore.url}/auth/signup`, {

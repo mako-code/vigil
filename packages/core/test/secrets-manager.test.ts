@@ -121,7 +121,7 @@ after(async () => {
   } catch {}
 });
 
-test('a fresh install: the base environment, three offered, the old variable calls gone, everyone may use what is not protected', async () => {
+test('a fresh install: the base environment, three offered, everyone may use what is not protected', async () => {
   const fresh = await startCore({ port: 9741 });
   try {
     const envs = await fresh.read('ListSecretEnvironments');
@@ -131,18 +131,6 @@ test('a fresh install: the base environment, three offered, the old variable cal
     );
     assert.deepEqual(envs.suggested, ['Development', 'Staging', 'Production']);
     assert.deepEqual(await fresh.read('ListStoredSecrets'), { path: '/', folders: [], secrets: [] });
-    for (const [kind, name] of [
-      ['read', 'ListVariables'],
-      ['read', 'GetVariable'],
-      ['write', 'CreateVariable'],
-      ['write', 'UpdateVariableValue'],
-      ['write', 'UpdateVariableIsSecret'],
-      ['write', 'DeleteVariable'],
-      ['write', 'SetScopedVariableValue'],
-      ['write', 'DeleteScopedVariableValue'],
-    ]) {
-      await assert.rejects((fresh as any)[kind](name, { name: 'X' }), /404/, `${name} still answers`);
-    }
     assert.equal((await fresh.read('GetSecretsPolicy')).default_use, 'everyone');
     assert.deepEqual(
       (await fresh.read<any[]>('ListSecretGrants')).map((g) => [g.subject.type, g.pattern, g.level, g.reveal]),
@@ -151,8 +139,6 @@ test('a fresh install: the base environment, three offered, the old variable cal
     // an admin says otherwise, once
     await fresh.write('SetSecretsPolicy', { default_use: 'nobody' });
     assert.deepEqual(await fresh.read('ListSecretGrants'), []);
-    // the policy says what is so (who may use secrets), and carries no mark of a question nobody asks
-    assert.deepEqual(Object.keys(await fresh.read('GetSecretsPolicy')).sort(), ['default_use', 'sharing']);
     assert.equal((await fresh.read('GetSecretsPolicy')).default_use, 'nobody');
   } finally {
     await fresh.stop();

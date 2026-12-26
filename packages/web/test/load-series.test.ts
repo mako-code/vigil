@@ -37,5 +37,6 @@ test('live readings include both endpoints and preserve empty intervals', () => 
   assert.equal(live.data.at(-1)?.cpu, 1);
   const old = loadSeries('node-b', '7d', [sample(8 * 86400, 30)], now);
   assert.equal(old.samples, 0);
+  assert.equal(old.data.length, 60);
   assert.ok(old.data.every((d) => d.mem === null && d.cpu === null));
 });

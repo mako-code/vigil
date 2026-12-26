@@ -91,6 +91,7 @@ const KNOWN = {
       do: 'verbatim',
     },
   ],
+  test_gate: [{ run: 'test "$RESULT" = success', do: 'github-only' }],
   image_gate: [{ run: 'test "$RESULT" = success', do: 'github-only' }],
   images: [
     { uses: 'actions/checkout', do: 'worktree' },
@@ -201,7 +202,7 @@ export const plan = (yml = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 
     const known = new Map(KNOWN[id].map((k) => [knownKey(k), k]));
     const seen = new Set();
     jobs[id] = {
-      name: id === 'images' ? 'Images build and start (local Docker)' : (wf.jobs[id].name ?? id),
+      name: id === 'test' ? 'Unit suite' : id === 'images' ? 'Images build and start (local Docker)' : (wf.jobs[id].name ?? id),
       timeoutMin: wf.jobs[id]['timeout-minutes'] ?? 360,
       steps: wf.jobs[id].steps.map((s) => {
         const key = keyOf(s);

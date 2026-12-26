@@ -61,6 +61,7 @@ test('a run that prints a lot sends each socket about what it printed, and cuts 
     assert.equal(b.closed, 0);
     assert.ok(b.bytes > 12 * MB && b.bytes < 14 * MB, `${(b.bytes / MB).toFixed(1)} MB for 12 MB printed`);
     assert.deepEqual(texts(b.activity.running()[u.id]), texts(u));
+    assert.ok(b.events.length > 0);
     assert.ok(b.events.every((e) => e.type === 'run' && !('logs' in e.run)));
     b.ws.close();
   }

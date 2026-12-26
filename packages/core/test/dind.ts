@@ -9,6 +9,7 @@
  *   import { ensureSwarmManager } from '../../core/test/dind.ts';   // agent tests
  *   if (!ensureSwarmManager()) return t.skip('dind is not a swarm manager');
  */
+import { randomUUID } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 
 export const DIND = process.env.VIGIL_TEST_DOCKER_HOST ?? 'tcp://127.0.0.1:23750';
@@ -49,6 +50,18 @@ export const dind = (...args: string[]): string =>
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 60_000,
   });
+
+/**
+ * A distinct image even when the same tag and command are reused. Building just the metadata
+ * avoids racing Docker's image prune over the temporary layer of a container commit.
+ */
+export const buildTestImage = (ref: string, ...instructions: string[]): string =>
+  execFileSync('docker', ['-H', DIND, 'build', '--quiet', '--pull=false', '--provenance=false', '-t', ref, '-'], {
+    input: ['FROM busybox:1.37', `LABEL vigil.fixture=${randomUUID()}`, ...instructions, ''].join('\n'),
+    encoding: 'utf8',
+    stdio: ['pipe', 'pipe', 'pipe'],
+    timeout: 60_000,
+  }).trim();
 
 const state = (): { node: string; manager: boolean } | undefined => {
   try {

@@ -291,4 +291,5 @@ test('refused tokens from an address never lock a real job out: twenty of them, 
   );
   // and what is refused is still answered as locked
   assert.equal((await exchange('a.b.c')).status, 429);
+  assert.equal((await exchange(await job(fake.jobClaims('acme/no-rule')))).status, 429);
 });

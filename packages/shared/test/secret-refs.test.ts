@@ -1,5 +1,5 @@
 // Secret references: `${{ secrets.NAME }}` and `${{ secrets['/path/NAME'] }}` (text.ts), what Vigil writes for a name
-// (`secretRef`), the old `[[NAME]]` being plain text, and a reference in an env file's single-quoted value.
+// (`secretRef`), and a reference in an env file's single-quoted value.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -29,9 +29,8 @@ test('both forms are filled in; spaces and either quote are fine; an unknown nam
   assert.deepEqual(r.secrets.sort(), ['db-pass-1', 'sk-live-2']);
 });
 
-test('the old brackets, compose variables and other expressions are text', () => {
+test('Compose variables and other expressions are text', () => {
   for (const t of [
-    '[[DB]]',
     '${DB}',
     '$DB',
     '${{ github.sha }}',

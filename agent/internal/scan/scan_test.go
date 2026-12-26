@@ -35,7 +35,7 @@ func TestTrivySummary(t *testing.T) {
 		}
 	}
 	for _, bad := range []string{"", "-rf", "--help", "a b", "x;rm", "$(id)", "a\nb"} {
-		if ValidImageRef(bad) && !strings.HasPrefix(bad, "-") {
+		if ValidImageRef(bad) {
 			t.Error(bad)
 		}
 	}

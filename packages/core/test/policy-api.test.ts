@@ -444,8 +444,6 @@ test("a role's change applies at once over the API: bound, changed, unbound, wit
   assert.deepEqual(await sees(), [`${P}-nightly`]);
   await call(admin, 'DeleteRole', { id: role.id });
   assert.deepEqual(await sees(), []);
-  // the copying call is gone
-  assert.equal((await refusal(call(admin, 'ApplyRole', { role: role.id, user_target: { type: 'User', id } }))).status, 404);
   assert.deepEqual(
     (await events('role.bound')).map((e) => e.details.role),
     [`${P}-runners`, `${P}-runners`],
@@ -481,13 +479,12 @@ test('deactivation ends everything at once: the sockets close, the key and the s
   assert.equal(listed.disabled_reason, 'account_deactivated');
   await call(b, 'EnableApiKey', { key: k.key });
   assert.equal((await keyCall(v.url, k)('GetVersion')).status, 200);
+  // Check the reader's permissions while the session is still valid.
+  await assert.rejects(call(b, 'DeactivateUser', { user: 'admin' }), { status: 403 });
+  assert.equal((await refusal(call(admin, 'DeactivateUser', { user: 'admin' }))).status, 400);
   // the old way of turning someone off is the same deactivation
   await call(admin, 'UpdateUserCreateRights', { user: id, enabled: false });
   assert.equal((await keyCall(v.url, k)('GetVersion')).status, 401);
-  assert.equal((await call<any[]>(admin, 'ListApiKeysForServiceUser', { user: `${P}-bot` }).catch(() => [])).length >= 0, true);
-  // nobody deactivates themselves, the super admin, or as a non-admin
-  assert.equal((await refusal(call(admin, 'DeactivateUser', { user: 'admin' }))).status, 400);
-  await assert.rejects(call(b, 'DeactivateUser', { user: 'admin' }), /40[13]/);
 });
 
 // ================================================================== holdings

@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as shared from '../src/index.ts';
 
-const { interpolateForCompose } = shared;
+const { interpolateForCompose, scriptEscape } = shared;
 
 const vars = (o: Record<string, [string, boolean]>) =>
   new Map(Object.entries(o).map(([k, [value, is_secret]]) => [k, { value, is_secret }]));
@@ -56,8 +56,6 @@ test('a secret alone on its env line arrives whole, whatever compose reads in it
 });
 
 test('a value written into a script is the same text in every string and template, and no JavaScript outside one', async () => {
-  const scriptEscape = (shared as unknown as { scriptEscape: (v: string) => string }).scriptEscape;
-  assert.equal(typeof scriptEscape, 'function', 'a value is written into a script as it is');
   const values = [
     "x'; boom(); '",
     'x"; boom(); "',

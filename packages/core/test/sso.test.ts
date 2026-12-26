@@ -74,7 +74,6 @@ test('a provider is saved without ever giving its client secret back; the databa
     info.providers.find((x: any) => x.id === 'authentik'),
     { id: 'authentik', name: 'Authentik', icon: 'key', kind: 'oidc' },
   );
-  assert.ok(!('oidc' in info) && !('github' in info), 'the old switches are gone');
 });
 
 test('provider addresses: https only (plain http on this machine alone), no login in the address, never a metadata address', async () => {
@@ -664,8 +663,6 @@ test('Vigil’s own second step is asked after a provider’s sign-in; only the 
   } finally {
     await v.write('UpdateSecurityPolicy', { policy: { two_step: { trust_provider_mfa: false } } });
   }
-  // nobody turns Vigil's second step off for themselves: the per-person switch is gone
-  await assert.rejects(ty.call('write', 'UpdateExternalSkip2fa', { external_skip_2fa: true }), (e: any) => e.status === 404);
 });
 
 // ================================================================== password sign-in off

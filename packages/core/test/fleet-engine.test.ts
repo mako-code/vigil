@@ -182,13 +182,6 @@ const alertsOf = async (type: string, target?: { type: string; id: string }) => 
   return (Array.isArray(r) ? r : (r.alerts ?? [])) as any[];
 };
 
-// ------------------------------------------------------------------ 1. alert types
-test('alert types: every type Vigil raises is listed, and nothing that is not one (no None)', async () => {
-  const types = await v.read<string[]>('ListAlertTypes');
-  assert.ok(!types.includes('None'));
-  assert.ok(types.includes('SwarmUnhealthy') && types.includes('BuildMachineLeftRunning'));
-});
-
 test('SwarmUnhealthy opens on the second unhealthy tick, closes when alerts are turned off, and when the swarm is healthy', async () => {
   ensureSwarmManager(); // the healthy arm needs the dind to be a swarm manager
   const sw = await v.write('CreateSwarm', { name: `${P}swarm`, config: { server_ids: [], alert_unhealthy: true } });
@@ -296,7 +289,7 @@ test('agent-local secrets: ${{ secrets.NAME }} is filled in on the host, reaches
   assert.ok(!JSON.stringify(inspect).includes(LOCAL_SECRET), 'container inspect returned the value');
   assert.ok(JSON.stringify(inspect).includes('WE2_TOKEN=«secret»'));
   const app = await v.read('GetApp', { app: s.id });
-  assert.ok(app.info.deployed_config?.includes('«secret»') || !app.info.deployed_config?.includes(LOCAL_SECRET));
+  assert.ok(!JSON.stringify(app.info).includes(LOCAL_SECRET), 'app info returned the value');
   // a restart writes the env file again, filled in the same way
   const r = await v.run('RestartApp', { app: s.id });
   assert.ok(r.success, v.logsOf(r));
@@ -739,7 +732,6 @@ test('ScanImage runs Trivy on the server and keeps the findings; Execute to scan
   const nb = await v.as(`${P}ned`, `${P}ned-password`);
   await assert.rejects(nb.read('GetImageScan', { id: scan.id }), /404/);
   assert.deepEqual(await nb.read('ListImageScans', {}), []);
-  docker('rmi', IMG);
 });
 
 // ------------------------------------------------------------------ 2. key rotation (last: it restarts the agent)

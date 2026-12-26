@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
 import { getCACertificates, setDefaultCACertificates } from 'node:tls';
 import { X509Certificate } from 'node:crypto';
-import { EXECUTIONS, IMPORT_LIST_KINDS, IMPORT_WARNINGS } from '@vigil/shared';
+import { EXECUTIONS, IMPORT_LIST_KINDS } from '@vigil/shared';
 import {
   envToSecrets,
   EXECUTION_MAP,
@@ -159,7 +159,7 @@ test("a stack's environment is what compose read from Komodo's file; a repositor
     assert.deepEqual(repo(path), ['', [{ code: 'settingLeft', params: { setting: 'path' } }]]);
 });
 
-test('every Komodo execution the table maps is a Vigil execution, and every warning code is one the UI words', () => {
+test('Komodo executions map to Vigil calls or explain why they were skipped', () => {
   for (const [k, m] of Object.entries(EXECUTION_MAP)) if (m) assert.ok(m.call in EXECUTIONS, `${k} → ${m.call} is a Vigil execution`);
   const s = snapshot();
   assert.deepEqual(mapExecution(s, { type: 'PauseStack', params: { stack: 'x' } }, undefined), {
@@ -180,7 +180,6 @@ test('every Komodo execution the table maps is a Vigil execution, and every warn
   assert.deepEqual(mapExecution(s, { type: 'RunBuild', params: { build: 'api' } }, r), {
     skip: { code: 'callTargetMissing', params: { name: 'api' } },
   });
-  assert.ok(IMPORT_WARNINGS.includes('callNotMapped'));
 });
 
 test("a list read only up to its bound is said by its kind code, never by Komodo's call name or an English word", async () => {

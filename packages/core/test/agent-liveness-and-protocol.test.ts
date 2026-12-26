@@ -23,8 +23,9 @@ import { generateIdentity, importPub, nonce } from '@vigil/shared/node/keys';
 import { startCore, agentBin } from './helpers.ts';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
+// Keep unrelated monitor RPCs off the fake agents. Only the test should ask for oversized stats.
 // pings every second: the bound under test is three intervals, whatever the interval
-const v = await startCore({ env: { VIGIL_PING_SECONDS: '1' } });
+const v = await startCore({ env: { VIGIL_PING_SECONDS: '1', VIGIL_MONITORING_INTERVAL_S: '3600' } });
 const agents: { proc: ChildProcess; dir: string; out: () => string }[] = [];
 const closers: (() => void)[] = [];
 after(async () => {

@@ -221,12 +221,15 @@ export async function startCore(o: {
     execute: (n, p) => c('execute', n, p),
     async waitUpdate(id, timeoutMs = 180_000) {
       const t0 = Date.now();
+      // Most runs finish in a few milliseconds. Back off for real builds and deploys.
+      let delay = 25;
       for (;;) {
         const u = await c<any>('read', 'GetRun', { id });
         if (u.status === 'Complete') return u;
         if (Date.now() - t0 > timeoutMs)
           throw new Error(`Update ${id} (${u.operation}) did not finish in ${timeoutMs} ms:\n${v.logsOf(u)}`);
-        await new Promise((r) => setTimeout(r, 400));
+        await new Promise((r) => setTimeout(r, delay));
+        delay = Math.min(delay * 2, 400);
       }
     },
     async run(name, params = {}, timeoutMs) {

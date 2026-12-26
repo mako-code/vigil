@@ -72,7 +72,11 @@ jobs:
         run: npm run docs:build
 
   test:
-    name: Unit suite
+    name: Unit suite (${{ matrix.shard }})
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/4', '2/4', '3/4', '4/4']
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
@@ -107,11 +111,26 @@ jobs:
         run: node packages/core/test/images.ts
       - name: npm test
         env:
+          # Node partitions the same file list on four runners, each with its own pair of daemons.
+          NODE_OPTIONS: --test-shard=${{ matrix.shard }}
           VIGIL_TEST_EMPTY_DOCKER_HOST: tcp://127.0.0.1:23751
         run: npm test
       - name: The dind's log, when the suite failed
         if: failure()
         run: docker logs --tail 200 vigil-dev-dind
+
+  # Keep the required check stable and fail it if any shard failed or was skipped.
+  test_gate:
+    name: Unit suite
+    needs: test
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require every test shard
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: test "$RESULT" = success
 
   agent:
     name: The Go agent (vet, tests, staticcheck, vulnerabilities, builds)

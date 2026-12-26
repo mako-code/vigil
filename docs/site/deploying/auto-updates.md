@@ -37,7 +37,7 @@ config:
 
 When a registry does not answer, or refuses the account, the app's service says why it could not be checked. An update found before stays, and so does its waiting time.
 
-When an update fails and is rolled back, or you roll it back yourself, Vigil does not bring that same image (or tag, or build version) again by itself. It still shows as a newer image; the next one after it is deployed as usual, and **Deploy** brings this one whenever you want it.
+When an update fails and is rolled back, or you roll it back yourself, Vigil does not bring that same image (or tag, or build version) again by itself. On a swarm, Vigil remembers which image failed even if another check ran during the deploy. The failed image still shows as a newer image. Vigil deploys the next one as usual, and you can choose **Deploy** to try the failed one again.
 
 The service stays on the image it runs while Vigil updates the app's other services, also with **Redeploy every service** and when an updated service depends on it. The run says so: "web stays on the image it runs: it was rolled back from the newer one." Your own **Deploy** of the app or the service ends that. When Vigil cannot tell which image the app's files would start (a variable set by another env file or by the command wrapper, say), a service that was rolled back is left alone until you deploy it.
 

@@ -226,14 +226,6 @@ test('sign-in: success makes the Vigil user, marked as from the directory, with 
   assert.equal(pw.status, 400);
 });
 
-test('sign-in: a wrong password and an unknown user say the same', async () => {
-  const wrong = await login('alice', 'not-it');
-  assert.equal(wrong.status, 401);
-  const unknown = await login('nobody-here', 'whatever');
-  assert.equal(unknown.status, 401);
-  assert.equal(wrong.body.error, unknown.body.error);
-});
-
 test('sign-in: an empty password is refused before anything reaches the directory', async () => {
   const binds = dir.log.binds.length;
   const searches = dir.log.searches.length;

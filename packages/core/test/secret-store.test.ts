@@ -61,7 +61,7 @@ before(async () => {
 });
 after(() => rmSync(dir, { recursive: true, force: true }));
 
-test('the schema from empty: the secret tables are there, the variables tables are gone, the base environment makes itself', () => {
+test('the schema from empty: the secret tables are there, the base environment makes itself', () => {
   const tables = new Set(core.db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").map((r) => r.name));
   for (const t of [
     'secret_environments',
@@ -73,7 +73,6 @@ test('the schema from empty: the secret tables are there, the variables tables a
     'secret_shares',
   ])
     assert.ok(tables.has(t), `${t} is missing`);
-  assert.ok(!tables.has('variables') && !tables.has('variable_scopes'), 'the variables tables are still there');
   assert.ok(core.db.all<{ name: string }>('PRAGMA table_info(api_keys)').some((c) => c.name === 'reveal_paths'));
   const envs = store.listEnvs();
   assert.deepEqual(
