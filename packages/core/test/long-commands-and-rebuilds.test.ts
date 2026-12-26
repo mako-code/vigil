@@ -31,11 +31,11 @@ test('a long command in a container runs whole, in a new session and in one that
   for (const [shell, image] of [
     ['sh', 'busybox:1.37'],
     ['ash', 'alpine'],
-    ['bash', 'node:22-bookworm-slim'],
+    ['bash', 'debian:12-slim'],
   ] as const) {
-    ensure(image);
+    assert.ok(ensure(image), `${image} is missing from the test daemon`);
     const container = `${P}${shell}`;
-    dind('run', '-d', '--init', '--name', container, image, 'sleep', '3600');
+    dind('run', '--pull=never', '-d', '--init', '--name', container, image, 'sleep', '3600');
     for (const n of [10, 1_000, 3_000, 10_000, 3_000]) {
       // quotes, a dollar, tabs, more than one line and letters of several bytes, wherever the line is parted
       const word = `it's "é"\t$HOME \\ \n\t\t`;

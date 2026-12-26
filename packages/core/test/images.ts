@@ -30,7 +30,7 @@ export const IMAGES: readonly string[] = [
   'nginx:alpine', // apps with a web service (mcp, safety-checks)
   'traefik/whoami:v1.11', // a service that answers HTTP
   'registry:2', // the tests' own registries on the dind
-  'debian:12-slim', // ScanImage against the real scanner (fleet-engine)
+  'debian:12-slim', // ScanImage against the real scanner (fleet-engine), Bash for long commands
   SCANNER_IMAGE,
 ];
 
@@ -39,6 +39,7 @@ export const IMAGES: readonly string[] = [
  * IMAGES.
  */
 export const NAMED_ONLY: Readonly<Record<string, string>> = {
+  'node:latest': 'text inside a Dockerfile heredoc (supply-chain), never built',
   'a/b:1': 'image reference parsing (cicd-unit)',
   'nginx:1.30': "a release's image in a page's logic (web app-release), never run",
   'redis:8': "a release's image in a page's logic (web app-release), never run",

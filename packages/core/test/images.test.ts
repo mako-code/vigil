@@ -9,11 +9,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
+import { isBuiltin } from 'node:module';
 import { join } from 'node:path';
 import { HELPER_IMAGE, IMAGES, NAMED_ONLY, SCANNER_IMAGE } from './images.ts';
 
 const ROOT = join(import.meta.dirname, '../../..');
-const DIRS = ['packages/shared/test', 'packages/core/test', 'packages/web/test'];
+const DIRS = ['packages/shared/test', 'packages/core/test', 'packages/web/test', 'packages/cli/test', 'packages/client/test'];
 
 // an image reference: [namespace/]name[:tag]
 const REF = String.raw`([a-z0-9][a-z0-9._-]*(?:/[a-z0-9][a-z0-9._-]*)?(?::[A-Za-z0-9][A-Za-z0-9._-]*)?)`;
@@ -35,7 +36,8 @@ const onHub = (ref: string): boolean => {
   const [repo] = ref.split(':');
   const first = repo.split('/')[0];
   if (first.includes('.') || first === 'localhost') return false;
-  if (/^(node|sha256|rsa|vault|https?)$/.test(repo)) return false;
+  if (repo === 'node' && isBuiltin(ref)) return false;
+  if (/^(sha256|rsa|vault|https?)$/.test(repo)) return false;
   if (/^[\d-]+$/.test(repo)) return false; // a port mapping
   return true;
 };
@@ -54,12 +56,19 @@ test('hubImagesIn finds the forms tests use, and leaves registries of their own,
   const src = [
     `const c = 'services:\\n  web:\\n    image: traefik/whoami:v1.11\\n';`,
     `{ image: 'busybox:1.37', name: 'x' }`,
-    `docker('run', '-d', 'registry:2'); docker('pull', 'debian:12-slim');`,
+    `docker('run', '-d', 'registry:2'); docker('pull', 'debian:12-slim'); docker('run', 'node:22-bookworm-slim');`,
     `const df = 'FROM busybox:1.36\\nRUN true';`,
     `{ image: '127.0.0.1:5999/sx4/app:1' }, { image: 'localhost:5000/app:2' }, 'ghcr.io/acme/app:2.0'`,
-    `import { x } from 'node:fs'; const p = '8080:80'; db.prepare('SELECT * FROM users WHERE id = ?')`,
+    `import { serialize } from 'node:v8'; const p = '8080:80'; db.prepare('SELECT * FROM users WHERE id = ?')`,
   ].join('\n');
-  assert.deepEqual(hubImagesIn(src).sort(), ['busybox:1.36', 'busybox:1.37', 'debian:12-slim', 'registry:2', 'traefik/whoami:v1.11']);
+  assert.deepEqual(hubImagesIn(src).sort(), [
+    'busybox:1.36',
+    'busybox:1.37',
+    'debian:12-slim',
+    'node:22-bookworm-slim',
+    'registry:2',
+    'traefik/whoami:v1.11',
+  ]);
 });
 
 test('every Docker Hub image a test names is in images.ts (IMAGES, made sure of before the suite, or NAMED_ONLY)', () => {
