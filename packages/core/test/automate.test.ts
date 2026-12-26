@@ -4,7 +4,7 @@
  *
  * Runs a real Core on 9132 with its agent on the dind at tcp://127.0.0.1:23750; every app is named wa-*, its compose project wa-<run>-*.
  */
-import { test, after } from 'node:test';
+import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { RUN, startCore, storedSecrets } from './helpers.ts';
 import { gitHost } from './git-http.ts';
@@ -48,7 +48,7 @@ const indent = (text: string, n: number) =>
     .map((l) => ' '.repeat(n) + l)
     .join('\n');
 
-test('the apps and the secret the syncs below are about', async () => {
+before(async () => {
   for (const n of ['wa-p1', 'wa-p2'])
     await v.write('CreateApp', { name: n, config: { server_id: 'local', project_name: project(n), compose: sleeper('app') } });
   await v.write('CreateSecret', { name: 'WA_SECRET', value: 'wa-very-secret-value', is_secret: true });

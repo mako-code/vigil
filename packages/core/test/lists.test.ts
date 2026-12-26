@@ -235,7 +235,10 @@ test('GetListActivity for alerters: each one’s deliveries in the last 24 hours
   const one = await reader.read('GetListActivity', { type: 'NotificationChannel', ids: [good.id, bad.id] });
   assert.deepEqual(Object.keys(one.deliveries), [bad.id]);
   assert.deepEqual(one.delivery_counts, { sent: 0, failed: 1 });
-  assert.ok(one.recent_deliveries.every((d: any) => d.alerter_id === bad.id));
+  assert.deepEqual(
+    one.recent_deliveries.map((d: any) => d.alerter_id),
+    [bad.id],
+  );
 });
 
 test('GetListLoad: CPU and memory of an app and an image app now and over their readings, an app’s services, readers only', async (t) => {
