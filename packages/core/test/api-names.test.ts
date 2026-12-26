@@ -124,7 +124,7 @@ test('users, groups, tags and service users are named by their own word', async 
   await v.write('DeleteUserGroup', { user_group: `${P}ops-2` });
   await v.write('CreateTag', { name: `${P}prod` });
   await v.write('RenameTag', { tag: `${P}prod`, name: `${P}production` });
-  assert.ok(await v.read('GetTag', { tag: `${P}production` }));
+  assert.equal((await v.read('GetTag', { tag: `${P}production` })).name, `${P}production`);
   await v.write('DeleteTag', { tag: `${P}production` });
   const su = await v.write('CreateServiceUser', { username: `${P}ci` });
   await v.write('UpdateServiceUserDescription', { user: su.username, description: 'the CI' });

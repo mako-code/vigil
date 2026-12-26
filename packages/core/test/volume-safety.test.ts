@@ -377,14 +377,16 @@ test(
 
     // a global one cannot be: said before anything is stopped
     await until('its tasks gone', () => up() === 0);
-    dind('service', 'create', '-d', '--name', svc, '--mode', 'global', ...mount, BOX, 'sleep', '3600');
+    // A task of the previous service can still be starting after the scale back to two.
+    const globalId = dind('service', 'create', '-d', '--name', svc, '--mode', 'global', ...mount, BOX, 'sleep', '3600').trim();
+    const globalTask = () => dind('ps', '-q', '--filter', `label=com.docker.swarm.service.id=${globalId}`).trim();
     dind('run', '-d', '--name', `${P}beside`, '-v', `${vol}:/v`, BOX, 'sleep', '3600');
-    await until('its task', () => up() === 1);
+    const task = await until('the global task', globalTask);
     await until('the server again', async () => (await v.read<any[]>('ListServers'))[0].state === 'Ok');
     const g = await v.run('BackupVolume', { ...S, volume: vol, stop: true });
     assert.equal(g.success, false);
     assert.match(v.logsOf(g), /a global service[\s\S]*Nothing was stopped/);
-    assert.equal(up(), 1);
+    assert.equal(globalTask(), task);
     assert.equal(dind('inspect', '-f', '{{.State.Running}}', `${P}beside`).trim(), 'true');
   },
 );

@@ -282,6 +282,7 @@ test(
         config: {
           server_id: 'local',
           source: 'image',
+          pull: false,
           service: { image: 'busybox:1.37', command: 'sleep 3600', stop_timeout_s: 1 },
           verify_s: 6,
           webhook_secret: secret,

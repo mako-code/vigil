@@ -11,6 +11,7 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { imageAppCompose, AppServiceSchema } from '@vigil/shared';
 import { startCore, type Vigil } from './helpers.ts';
+import { HELPER_IMAGE } from './images.ts';
 import { serviceFromInspect } from '../src/modules/app-adopt.ts';
 import { DIND, ensureSwarmManager, RUN, SWARM_VERIFY_S } from './dind.ts';
 
@@ -410,7 +411,8 @@ test('a secret reaches the container exactly from every field, whatever characte
 });
 
 test('DeployApp, CheckAppForUpdate and DestroyApp take several apps: by a pattern or by name, a run each', async () => {
-  for (const n of ['many-a', 'many-b']) await v.write('CreateApp', { name: `${P}${n}`, config: sleeper() });
+  // A pinned BusyBox has no newer tag to ask Docker Hub about. Both apps must still be checked.
+  for (const n of ['many-a', 'many-b']) await v.write('CreateApp', { name: `${P}${n}`, config: sleeper({ image: HELPER_IMAGE }) });
   const u = await v.run('DeployApp', { pattern: `${P}many-*` });
   assert.ok(u.success, v.logsOf(u));
   assert.equal(u.target.type, 'System', 'the call for several is its own run');
@@ -418,7 +420,7 @@ test('DeployApp, CheckAppForUpdate and DestroyApp take several apps: by a patter
   assert.equal(await state(`${P}many-a`), 'Running');
   assert.equal(await state(`${P}many-b`), 'Running');
   const check = await v.write('CheckAppForUpdate', { pattern: `${P}many-*` });
-  assert.ok(Array.isArray(check[`${P}many-a`]));
+  assert.deepEqual(check, { [`${P}many-a`]: [], [`${P}many-b`]: [] });
   // only what changed: nothing did, so nothing is deployed
   const quiet = await v.run('DeployApp', { apps: [`${P}many-a`], only_if_changed: true });
   assert.ok(quiet.success, v.logsOf(quiet));

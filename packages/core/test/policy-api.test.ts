@@ -484,7 +484,6 @@ test('deactivation ends everything at once: the sockets close, the key and the s
   // the old way of turning someone off is the same deactivation
   await call(admin, 'UpdateUserCreateRights', { user: id, enabled: false });
   assert.equal((await keyCall(v.url, k)('GetVersion')).status, 401);
-  assert.equal((await call<any[]>(admin, 'ListApiKeysForServiceUser', { user: `${P}-bot` }).catch(() => [])).length >= 0, true);
   // nobody deactivates themselves, the super admin, or as a non-admin
   assert.equal((await refusal(call(admin, 'DeactivateUser', { user: 'admin' }))).status, 400);
   await assert.rejects(call(b, 'DeactivateUser', { user: 'admin' }), /40[13]/);

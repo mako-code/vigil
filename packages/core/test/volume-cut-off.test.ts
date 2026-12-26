@@ -78,6 +78,9 @@ const half = async () =>
   (await v.read<any[]>('ListAlerts', { query: { type: 'VolumeRestoreIncomplete', resolved: false } })).filter((a) => a.data.volume === VOL);
 /** a restore over the volume that stops the app, caught while it fills the volume */
 async function restoring(workflow = false) {
+  // Seeing a running helper alone can still mean the old volume is intact. Wait for the
+  // restore to remove a file that was never in the backup before interrupting it.
+  dind('exec', APP, 'touch', '/d/.before-restore');
   const run = workflow
     ? (await v.execute('RunWorkflow', { workflow: `${P}wf` }),
       await until('its run', async () =>
@@ -85,7 +88,8 @@ async function restoring(workflow = false) {
       ))
     : await v.execute<any>('RestoreVolume', { ...S, backup, stop: true });
   await until('the restore', async () => (await v.read<any>('GetRun', { id: run.id })).logs.some((l: any) => l.stage === 'Restore'));
-  await until('its helper', () => tryDind('ps', '-q', '--filter', 'name=vigil-vol-', '--filter', `volume=${VOL}`).trim());
+  const helper = await until('its helper', () => tryDind('ps', '-q', '--filter', 'name=vigil-vol-', '--filter', `volume=${VOL}`).trim());
+  dind('exec', helper, 'sh', '-c', 'while test -e /v/.before-restore; do sleep 0.02; done');
   return run.id as string;
 }
 

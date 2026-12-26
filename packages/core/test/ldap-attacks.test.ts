@@ -133,6 +133,7 @@ test('nobody found, several found and a wrong password make the same directory c
     const r = await login(name, pw);
     runs[label] = { status: r.status, error: r.body.error, calls: shape(m) };
   }
+  assert.equal(runs['wrong password'].status, 401);
   for (const label of ['nobody', 'several']) {
     assert.equal(runs[label].status, runs['wrong password'].status, label);
     assert.equal(runs[label].error, runs['wrong password'].error, label);

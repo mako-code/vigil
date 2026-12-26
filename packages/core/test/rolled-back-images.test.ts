@@ -8,8 +8,7 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
-import { DIND, ensureSwarmManager, SWARM_VERIFY_S } from './dind.ts';
+import { buildTestImage, DIND, ensureSwarmManager, SWARM_VERIFY_S } from './dind.ts';
 import { fakeRegistry, type FakeRegistry } from './fake-registry.ts';
 import { RUN, runPort, startCore, type Vigil } from './helpers.ts';
 
@@ -28,11 +27,7 @@ const quietly = (...args: string[]) => {
 const images = new Set<string>();
 /** an image of its own under this name; answers its id */
 function image(ref: string, cmd = 'exec sleep 3600'): string {
-  const c = `${P}src-${randomUUID().slice(0, 8)}`;
-  docker('create', '--name', c, 'busybox:1.37', 'true');
-  docker('commit', '--change', `CMD ["sh","-c",${JSON.stringify(cmd)}]`, '--change', `LABEL rbi=${randomUUID()}`, c, ref);
-  docker('rm', c);
-  const id = docker('image', 'inspect', '-f', '{{.Id}}', ref);
+  const id = buildTestImage(ref, `CMD ["sh","-c",${JSON.stringify(cmd)}]`);
   images.add(id);
   return id;
 }
@@ -61,12 +56,12 @@ async function app(name: string, config: Record<string, unknown>): Promise<strin
 const ok = (u: any) => assert.ok(u?.success, u ? v.logsOf(u) : 'nothing ran');
 const deploys = (id: string) => v.read<any[]>('ListActivity', { operation: 'DeployApp', target: { type: 'App', id }, limit: 40 });
 const get = (id: string) => v.read('GetApp', { app: id });
-/** one pass of the auto updates; the runs it started on this app, finished */
-async function autoUpdate(id: string): Promise<any[]> {
-  const before = new Set((await deploys(id)).map((x) => x.id));
-  await v.run('RunAutoUpdates', {});
-  await sleep(700);
-  return Promise.all((await deploys(id)).filter((x) => !before.has(x.id)).map((x) => v.waitUpdate(x.id)));
+/** A pass starts all eligible deploys before returning. Wait for each one, including sibling apps. */
+async function autoUpdate(...ids: string[]): Promise<any[]> {
+  const runs = async () => (await Promise.all(ids.map(deploys))).flat();
+  const before = new Set((await runs()).map((x) => x.id));
+  ok(await v.run('RunAutoUpdates', {}));
+  return Promise.all((await runs()).filter((x) => !before.has(x.id)).map((x) => v.waitUpdate(x.id)));
 }
 async function rollBack(id: string, n = 1) {
   const h = await v.read<any[]>('ListAppDeployHistory', { app: id });
@@ -191,11 +186,7 @@ test(
     /** one pass of the auto updates over the three; the runs it started, finished */
     const pass = async () => {
       await sleep(1_100);
-      const runsNow = async () => (await Promise.all(all.map(([id]) => deploys(id)))).flat();
-      const before = new Set((await runsNow()).map((x) => x.id));
-      await v.run('RunAutoUpdates', {});
-      await sleep(700);
-      return Promise.all((await runsNow()).filter((x) => !before.has(x.id)).map((x) => v.waitUpdate(x.id)));
+      return autoUpdate(...all.map(([id]) => id));
     };
     tags.repos['rbi/app']!.push('1.1.0');
     await pass();
@@ -237,30 +228,26 @@ test('a newer tag that cannot be pulled or started is tried once, and the next i
     ok(await v.run('DeployApp', { app: id }));
     all.push([id, repo]);
   }
-  const c = `${P}src-nostart`;
-  docker('create', '--name', c, 'busybox:1.37', 'true');
-  docker('commit', '--change', 'ENTRYPOINT ["/not-there"]', c, `${at('nostart')}:1.1.0`);
-  docker('rm', c);
-  images.add(docker('image', 'inspect', '-f', '{{.Id}}', `${at('nostart')}:1.1.0`));
+  images.add(buildTestImage(`${at('nostart')}:1.1.0`, 'ENTRYPOINT ["/not-there"]'));
   for (const [, repo] of all) tags.repos[`rbi/${repo}`]!.push('1.1.0');
   await sleep(1_100);
+  const ids = all.map(([id]) => id);
+  const failed = await autoUpdate(...ids);
+  assert.equal(failed.length, ids.length);
   for (const [id, repo] of all) {
-    const [u] = await autoUpdate(id);
-    const last = u ?? (await deploys(id))[0];
+    const [last] = await deploys(id);
     assert.equal(last.success, false, repo);
     assert.ok((await get(id)).config.compose.includes(`${repo}:1.0.0`), 'it is not left in what the app names');
     assert.equal((await get(id)).info.rolled_back_from.web, '1.1.0');
   }
-  for (const [id] of all) {
-    await sleep(1_100);
-    assert.deepEqual(await autoUpdate(id), [], 'not tried again');
-  }
+  await sleep(1_100);
+  assert.deepEqual(await autoUpdate(...ids), [], 'not tried again');
   for (const [, repo] of all) {
     image(`${at(repo)}:1.2.0`);
     tags.repos[`rbi/${repo}`]!.push('1.2.0');
   }
   await sleep(1_100);
-  await autoUpdate(all[0]![0]);
+  assert.equal((await autoUpdate(...ids)).length, ids.length);
   for (const [id, repo] of all) {
     ok((await deploys(id))[0]);
     assert.ok((await get(id)).config.compose.includes(`${repo}:1.2.0`));

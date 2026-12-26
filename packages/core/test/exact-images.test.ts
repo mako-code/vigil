@@ -7,12 +7,11 @@
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { randomUUID } from 'node:crypto';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { DIND, ensureSwarmManager, SWARM_VERIFY_S } from './dind.ts';
+import { buildTestImage, DIND, ensureSwarmManager, SWARM_VERIFY_S } from './dind.ts';
 import { fakeRegistry, type FakeRegistry } from './fake-registry.ts';
 import { gitHost, type GitHost } from './git-http.ts';
 import { RUN, runPort, startCore, type Vigil } from './helpers.ts';
@@ -43,12 +42,7 @@ const quietly = (...args: string[]) => {
 const GOOD = 'exec sleep 3600';
 /** an image of its own under this name; answers its id */
 function image(ref: string, cmd = GOOD, bad = false): string {
-  const c = `${P}src-${randomUUID().slice(0, 8)}`;
-  docker(['create', '--name', c, 'busybox:1.37', 'true']);
-  const change = [`CMD ["sh","-c",${JSON.stringify(cmd)}]`, `LABEL exi=${randomUUID()}`, `LABEL exi-scan=${bad ? 'exi-bad' : 'exi-fine'}`];
-  docker(['commit', ...change.flatMap((x) => ['--change', x]), c, ref]);
-  docker(['rm', c]);
-  return docker(['image', 'inspect', '-f', '{{.Id}}', ref]);
+  return buildTestImage(ref, `CMD ["sh","-c",${JSON.stringify(cmd)}]`, `LABEL exi-scan=${bad ? 'exi-bad' : 'exi-fine'}`);
 }
 function pushed(ref: string, cmd?: string, bad?: boolean): string {
   const id = image(ref, cmd, bad);
@@ -75,8 +69,7 @@ const deploys = (id: string) => v.read<any[]>('ListActivity', { operation: 'Depl
 /** one pass of the auto updates; the runs it started, finished */
 async function autoUpdate(id: string): Promise<any[]> {
   const before = new Set((await deploys(id)).map((x) => x.id));
-  await v.run('RunAutoUpdates', {});
-  await sleep(700);
+  ok(await v.run('RunAutoUpdates', {}));
   const made = (await deploys(id)).filter((x) => !before.has(x.id));
   return Promise.all(made.map((x) => v.waitUpdate(x.id)));
 }
@@ -94,10 +87,7 @@ before(async () => {
   const report = (vulns: object[]) => JSON.stringify({ Results: [{ Target: 'exi', Vulnerabilities: vulns }] }).replaceAll('"', '\\"');
   const cve = { VulnerabilityID: 'CVE-2026-7001', PkgName: 'x', InstalledVersion: '1', FixedVersion: '2', Severity: 'CRITICAL' };
   const script = `case "$*" in *download-db*) exit 0;; version*) echo '{}';; *) if grep -aq exi-bad /scan/image.tar; then echo "${report([cve])}"; else echo "${report([])}"; fi;; esac`;
-  const c = `${P}scanner`;
-  docker(['create', '--name', c, 'busybox:1.37', 'true']);
-  docker(['commit', '--change', `ENTRYPOINT ${JSON.stringify(['sh', '-c', script, 'trivy'])}`, '--change', 'CMD []', c, `${P}trivy:1`]);
-  docker(['rm', c]);
+  buildTestImage(`${P}trivy:1`, `ENTRYPOINT ${JSON.stringify(['sh', '-c', script, 'trivy'])}`, 'CMD []');
   host = await gitHost();
   // a registry that gives a page of one tag at a time: more of them than Vigil reads
   long = await fakeRegistry({ repos: { 'exi/long': Array.from({ length: 15 }, (_, i) => `1.0.${i + 10}`) }, pageSize: 1 });
@@ -432,6 +422,7 @@ test('a roll back writes no file whose secrets were taken out', { timeout: 180_0
   const environment = 'WORD=${{ secrets.EXI_WORD }}\n';
   const id = await app('red', {
     source: 'git',
+    pull: false,
     repo: 'exi/red',
     git_provider: `127.0.0.1:${host.port}`,
     git_https: false,
@@ -450,7 +441,7 @@ test('a roll back writes no file whose secrets were taken out', { timeout: 180_0
   try {
     const { writeFileSync, readFileSync } = await import('node:fs');
     writeFileSync(join(dir, 'compose.yaml'), text('host'));
-    const h = await app('hostred', { source: 'host', directory: dir, files: ['compose.yaml'], environment });
+    const h = await app('hostred', { source: 'host', pull: false, directory: dir, files: ['compose.yaml'], environment });
     ok(await v.run('DeployApp', { app: h }));
     const [kept] = await v.read<any[]>('ListAppDeployHistory', { app: h });
     const u = await v.run('RollbackApp', { app: h, history_id: kept.id });
@@ -469,6 +460,7 @@ test('a roll back writes no file whose secrets were taken out', { timeout: 180_0
 test('Deploy if changed sees a new environment and a new secret value, and nothing when nothing is', { timeout: 120_000 }, async () => {
   await v.write('CreateSecret', { name: 'EXI_B', value: 'first-value' });
   const id = await app('env', {
+    pull: false,
     source: 'vigil',
     compose: `services:\n${service('web', 'busybox:1.37', '    command: ["sleep", "3600"]\n    environment: { A: "${A}", B: "${B}" }\n')}`,
     environment: 'A=1\nB=${{ secrets.EXI_B }}\n',

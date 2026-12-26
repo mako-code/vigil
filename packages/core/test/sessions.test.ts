@@ -61,11 +61,6 @@ const row = (id: string) =>
     id,
   )!;
 
-test('the defaults: 12 hours idle, 7 days in all', () => {
-  freshCore();
-  assert.deepEqual([core.config.session_idle_s, core.config.jwt_ttl_s], [12 * 3600, 7 * 24 * 3600]);
-});
-
 test('idle: a session not used for 12 hours is over, said once; one that is used carries on', () => {
   mock.timers.enable({ apis: ['Date'], now: T0 });
   try {

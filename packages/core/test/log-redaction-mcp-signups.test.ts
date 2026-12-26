@@ -257,12 +257,3 @@ test("a sign-up waits for an admin's approval whatever the environment says: VIG
     await c.stop();
   }
 });
-
-test('the secrets policy says what is so and carries no mark of a question nobody asks (use_asked is gone)', async () => {
-  assert.deepEqual(Object.keys(await v.read('GetSecretsPolicy')).sort(), ['default_use', 'sharing']);
-  await v.write('SetSecretsPolicy', { default_use: 'nobody' });
-  const p = await v.read<any>('GetSecretsPolicy');
-  assert.deepEqual(Object.keys(p).sort(), ['default_use', 'sharing']);
-  assert.equal(p.default_use, 'nobody');
-  await v.write('SetSecretsPolicy', { default_use: 'everyone' });
-});

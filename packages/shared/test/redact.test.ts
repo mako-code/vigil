@@ -4,7 +4,6 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { redact, redactionForms } from '../src/text.ts';
 
 const b64 = (s: string) => btoa(String.fromCharCode(...new TextEncoder().encode(s)));
@@ -113,9 +112,4 @@ test('hex, \\u-escaped JSON and base64 wrapped at 76 or 64 columns are hidden', 
   }
   // short values still have no such forms
   assert.ok(!redactionForms(['abc12']).some((f) => /^[0-9a-f]+$/.test(f) && f.length >= 10));
-});
-
-test('C: it runs in the browser too: no Buffer in the shared text helpers', () => {
-  const src = readFileSync(new URL('../src/text.ts', import.meta.url), 'utf8');
-  assert.ok(!/\bBuffer\.(from|alloc|concat)/.test(src));
 });

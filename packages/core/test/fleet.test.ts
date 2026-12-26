@@ -123,16 +123,13 @@ test('a server terminal runs a command through ExecuteTerminal and reads its out
   assert.ok(fresh.created_at >= t.created_at);
 });
 
-test('the streaming route answers newline-delimited JSON (when mounted)', async (t) => {
+test('the streaming route answers newline-delimited JSON', async () => {
   const r = await v.fetch('/terminal/run', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({ target: server, terminal: 'wf-shell', command: 'printf "a\\nb\\n"' }),
   });
-  if (r.status === 404 || (r.headers.get('content-type') ?? '').includes('text/html')) {
-    t.skip('POST /terminal/run is not mounted in server.ts yet');
-    return;
-  }
+  assert.equal(r.status, 200);
   const lines = (await r.text())
     .split('\n')
     .filter(Boolean)

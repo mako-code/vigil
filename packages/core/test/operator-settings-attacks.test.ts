@@ -1,5 +1,5 @@
 /**
- * Operator settings, attacked: the sign-up door, the password minimum, reset-password, *_FILE secrets, frame origins,
+ * Operator settings, attacked: the sign-up door, the password minimum, reset-password, *_FILE secrets,
  * /metrics and /schema/vigil.json. Against real Cores; no Docker container is made (VIGIL_LOCAL_AGENT=false), nothing
  * leaves the machine.
  *
@@ -13,7 +13,6 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { startCore, type Vigil } from './helpers.ts';
-import { parseFrameAncestors } from '../src/config.ts';
 import { envOrFile, prefixedWithFiles } from '@vigil/shared/node/env';
 
 const ROOT = fileURLToPath(new URL('../../../', import.meta.url));
@@ -85,33 +84,6 @@ test('/metrics: bearer only, escaped labels, no secrets; /schema has no instance
   const slowed = await fetch(`${a.url}/metrics`, { headers: { authorization: `Bearer ${T}` } });
   assert.equal(slowed.status, 429);
   assert.match(((await slowed.json()) as any).error, /Too many attempts/);
-});
-
-test('VIGIL_FRAME_ANCESTORS takes origins only (no header injection); wide wildcards are refused', () => {
-  for (const bad of [
-    'https://a.example.com;script-src *',
-    "'unsafe-inline'",
-    '*',
-    'https:',
-    'data:',
-    'https://a.example.com/x',
-    'https://[::1]',
-    'https://a.example.com\u0000',
-    'javascript:alert(1)',
-    'https://*.com',
-    'https://a.example.com:0',
-    'https://a.example.com:70000',
-    'https://*.co.uk',
-    'https://*.github.io',
-  ]) {
-    assert.throws(() => parseFrameAncestors(bad), /not an origin/, bad);
-  }
-  // split at whitespace: a CR/LF in the value makes two items, each checked
-  assert.throws(() => parseFrameAncestors('https://a.example.com\r\nSet-Cookie: x=y'));
-  assert.deepEqual(parseFrameAncestors('https://*.apps.example.com http://localhost:3000'), [
-    'https://*.apps.example.com',
-    'http://localhost:3000',
-  ]);
 });
 
 test('*_FILE secrets: env only; a file is read (trimmed), never shown; a FIFO, a device or a big file is refused', () => {

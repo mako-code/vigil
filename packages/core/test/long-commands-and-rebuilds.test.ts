@@ -6,12 +6,12 @@
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { dind } from './dind.ts';
 import { ensure } from './images.ts';
 import { RUN, startCore, type Vigil } from './helpers.ts';
 
 const P = `lcr-${RUN}-`;
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let v: Vigil;
 before(async () => {
   v = await startCore({ env: { VIGIL_RESOURCE_POLL_INTERVAL_S: '3600', VIGIL_CARE_ONLY: P } });
@@ -44,9 +44,8 @@ test('a long command in a container runs whole, in a new session and in one that
       const want = (await import('node:crypto')).createHash('md5').update(`${text}\n`).digest('hex');
       const r = await Promise.race([
         v.write('ExecuteContainerExec', { server: 'local', container, command }),
-        sleep(20_000).then(() => 'still running after 20 s'),
+        sleep(20_000, 'still running after 20 s', { ref: false }),
       ]);
-      assert.equal(typeof r, 'object', `${image}, ${n} characters: ${JSON.stringify(r)}`);
       assert.match(JSON.stringify(r), new RegExp(want), `${image}, ${n} characters: ${JSON.stringify(r).slice(0, 500)}`);
     }
   }

@@ -110,20 +110,10 @@ func (v *vectors) scenario(t *testing.T, name string) scenario {
 }
 
 // randOf is the fixed randomness a side used: its ephemeral key, then its nonce (the order both sides make them).
-func randOf(t *testing.T, s side) *bytes.Reader {
+func randOf(s side) *bytes.Reader {
 	eph, _ := hex.DecodeString(s.EphPrivate)
-	nonce := mustB64(t, s.Nonce)
+	nonce := js.B64Decode(s.Nonce)
 	return bytes.NewReader(append(eph, nonce...))
-}
-
-func mustB64(t *testing.T, s string) []byte {
-	t.Helper()
-	b := make([]byte, 0, 32)
-	for _, c := range []byte(s) {
-		_ = c
-	}
-	b = append(b, js.B64Decode(s)...)
-	return b
 }
 
 // replay is a Transport that plays the other side of a recorded exchange: it hands this side the other side's
@@ -343,7 +333,7 @@ func TestVectorsTranscriptAndKeys(t *testing.T) {
 		if got := hex.EncodeToString(transcript("listener", dh, lh, &ready)); got != s.TranscriptListener {
 			t.Errorf("%s: T(listener) %s, want %s", name, got, s.TranscriptListener)
 		}
-		eph, err := newEphemeral(randOf(t, s.Dialer))
+		eph, err := newEphemeral(randOf(s.Dialer))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -384,7 +374,7 @@ func TestVectorsInboundAgentListens(t *testing.T) {
 	var mu sync.Mutex
 	core := v.Identities["core"].Pub
 	sess, err := Listen(context.Background(), r, v.id(t, "agent"), ListenOptions{
-		Role: "agent", Version: s.Listener.Version, Rand: randOf(t, s.Listener),
+		Role: "agent", Version: s.Listener.Version, Rand: randOf(s.Listener),
 		Admit: func(h Hello) Verdict {
 			if h.Pub != core {
 				return Verdict{Reason: "This agent does not trust that Core key"}
@@ -417,7 +407,7 @@ func TestVectorsOutboundAgentDials(t *testing.T) {
 			core := v.Identities["core"].Pub
 			sess, err := Dial(context.Background(), r, v.id(t, "agent"), DialOptions{
 				Role: "agent", Version: s.Dialer.Version, Name: s.Dialer.Name, OnboardingKey: s.Dialer.OnboardingKey,
-				Rand: randOf(t, s.Dialer), Trust: func(p string) bool { return p == core },
+				Rand: randOf(s.Dialer), Trust: func(p string) bool { return p == core },
 				Handlers: vectorHandlers(s.Dialer.Version, new([]string), new(sync.Mutex)),
 			})
 			if err != nil {
@@ -445,7 +435,7 @@ func TestVectorsRefusals(t *testing.T) {
 				trusted[v.Identities[n].Pub] = true
 			}
 			_, err := Listen(context.Background(), r, v.id(t, "agent"), ListenOptions{
-				Role: "agent", Version: s.Listener.Version, Rand: randOf(t, s.Listener), Step: 500 * time.Millisecond,
+				Role: "agent", Version: s.Listener.Version, Rand: randOf(s.Listener), Step: 500 * time.Millisecond,
 				Admit: func(h Hello) Verdict {
 					if !trusted[h.Pub] {
 						return Verdict{Reason: "This agent does not trust that Core key"}
@@ -477,7 +467,7 @@ func TestVectorsSealedRefusals(t *testing.T) {
 			served := 0
 			var mu sync.Mutex
 			sess, err := Listen(context.Background(), r, v.id(t, "agent"), ListenOptions{
-				Role: "agent", Version: in.Listener.Version, Rand: randOf(t, in.Listener),
+				Role: "agent", Version: in.Listener.Version, Rand: randOf(in.Listener),
 				Admit: func(Hello) Verdict {
 					return Verdict{OK: true, Handlers: rpc.Handlers{"agent.version": func(*rpc.Call) (any, error) {
 						mu.Lock()

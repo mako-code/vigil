@@ -106,7 +106,7 @@ test('asked with other params, refused or never come: the caller asks itself', a
   assert.deepEqual(await earlyRead('ListActivity', { limit: 10 }, () => Promise.resolve(['mine'])), ['mine']);
   assert.deepEqual(await earlyRead('ListTags', {}, () => Promise.resolve(['asked again'])), ['asked again']);
   assert.deepEqual(await earlyRead('GetCoreInfo', {}, () => Promise.resolve({ version: 'x' })), { version: 'x' });
-  assert.deepEqual(await earlyRead('ListAlerts', { query: { resolved: false }, limit: 500 }, () => Promise.resolve([])), []);
+  assert.deepEqual(await earlyRead('ListAlerts', { query: { resolved: false }, limit: 500 }, () => Promise.resolve(['mine'])), ['mine']);
 });
 
 test('boot.js preloads only the page the session will show', async () => {

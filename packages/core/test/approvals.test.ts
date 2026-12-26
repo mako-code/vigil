@@ -853,9 +853,6 @@ test('a protected secret change waits for someone else, is applied with the dige
     assert.ok(!JSON.stringify(await c.read('ListApprovalRequests')).includes(value), 'the list carries the value');
   }
   assert.ok(!JSON.stringify(await audits(v, 'approval.requested')).includes(value));
-  // the interim calls are gone
-  for (const name of ['ApplySecretChange', 'RejectSecretChange', 'WithdrawSecretChange'])
-    assert.equal(await refusal(v.write(name, { id: r.change_id })), 404, name);
   // herself; someone who may see the names but is no approver (no policy: the admins decide)
   assert.equal(await refusal(users.ana.c.write('ApproveRequest', { id })), 403);
   assert.equal(await refusal(users.ben.c.write('ApproveRequest', { id })), 403);

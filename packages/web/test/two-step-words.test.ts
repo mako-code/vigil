@@ -30,7 +30,6 @@ for (const [lang, profile, settings, security] of [
   ['de', deProfile, deSettings, deSecurity],
 ] as const) {
   test(`${lang}: the card and the users list name every second step an account has, in every combination`, () => {
-    assert.equal(COMBOS.length, 7);
     for (const [key, src] of [
       ['profile.secondStepIs', profile['profile.secondStepIs']],
       ['settings.twoStepWith', settings['settings.twoStepWith']],

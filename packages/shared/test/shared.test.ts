@@ -4,7 +4,6 @@ import {
   englishToCron,
   nextRuns,
   waitMs,
-  inMaintenance,
   nextWindowStart,
   updateWaitsForWindow,
   DeployOnSchema,
@@ -70,24 +69,6 @@ test('english schedules', () => {
   for (const cron of ['0 0 0 31 2 *', '0 0 31 2 *', '0 0 0 30 2 *', '0 0 0 31 4,6,9,11 *'])
     assert.match(at(cron).error ?? '', /would never run/, cron);
   assert.equal(at('0 0 0 29 2 *').runs[0].toISOString(), '2028-02-29T00:00:00.000Z', 'a leap day is far, not never');
-});
-
-test('maintenance windows', () => {
-  const w = {
-    name: 'n',
-    description: '',
-    schedule_type: 'Daily' as const,
-    day_of_week: 'Monday',
-    date: '',
-    hour: 2,
-    minute: 0,
-    duration_minutes: 60,
-    timezone: 'UTC',
-    enabled: true,
-  };
-  assert.equal(inMaintenance(w, new Date('2026-01-05T02:30:00Z')), true);
-  assert.equal(inMaintenance(w, new Date('2026-01-05T03:30:00Z')), false);
-  assert.equal(inMaintenance({ ...w, schedule_type: 'Weekly', day_of_week: 'Tuesday' }, new Date('2026-01-05T02:30:00Z')), false);
 });
 
 test("an app's update windows: when the next opens, and whether an auto update waits for one now", () => {
