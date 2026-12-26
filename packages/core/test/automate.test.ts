@@ -6,6 +6,7 @@
  */
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { parseYamlDocs } from '@vigil/shared/sync-format';
 import { RUN, startCore, storedSecrets } from './helpers.ts';
 import { gitHost } from './git-http.ts';
 
@@ -138,10 +139,11 @@ test('sync round trip: export, edit, plan, ApplyBlueprint, empty plan; delete mo
   );
   await v.write('DeleteApp', { app: k.id });
 
-  // a single resource exports alone
+  // A run ID like p1d puts "wa-p1" in wa-p2's project name. Check the resource names.
+  const exportedNames = (text: string) => parseYamlDocs(text).docs.map((doc) => doc.get('name'));
   const one = await v.read('ExportResources', { targets: [{ type: 'App', id: 'wa-p2' }] });
   assert.match(one.yaml, /^# yaml-language-server: \$schema=.*\/schema\/vigil\.json\nkind: App\nname: wa-p2\n/);
-  assert.ok(!one.yaml.includes('wa-p1'));
+  assert.deepEqual(exportedNames(one.yaml), ['wa-p2']);
 
   // managed commit into the sync itself (UI mode)
   await v.write('UpdateBlueprint', { blueprint: sync.id, config: { managed: true, include_secrets: false, only_tags: ['system'] } });
@@ -149,7 +151,7 @@ test('sync round trip: export, edit, plan, ApplyBlueprint, empty plan; delete mo
   assert.ok(commit.success, v.logsOf(commit));
   const after = await v.read('GetBlueprint', { blueprint: sync.id });
   assert.match(after.config.file_contents, /^kind: Workflow\nname: Global auto update$/m);
-  assert.ok(!after.config.file_contents.includes('wa-p1'));
+  assert.ok(!exportedNames(after.config.file_contents).includes('wa-p1'));
   assert.equal(after.info.resource_changes.length, 0);
 });
 
