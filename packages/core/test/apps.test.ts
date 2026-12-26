@@ -48,7 +48,11 @@ await new Promise<void>((r) => ghApi.listen(0, '127.0.0.1', r));
 
 // its Docker names carry the run's tag (helpers.ts RUN): another run's suite on the same dind never meets them
 const P = `t-${RUN}-`;
-const v = await startCore({ port: 9201, env: { VIGIL_GITHUB_API_URL: `http://127.0.0.1:${(ghApi.address() as AddressInfo).port}` } });
+const v = await startCore({
+  port: 9201,
+  approveSignUps: true,
+  env: { VIGIL_GITHUB_API_URL: `http://127.0.0.1:${(ghApi.address() as AddressInfo).port}` },
+});
 after(async () => {
   await v.stop();
   ghApi.close();
@@ -80,9 +84,20 @@ test('a UI app deploys, reports its services, stops, starts and is destroyed', a
   assert.ok((await v.run('DestroyApp', { app: s.id })).success);
 });
 
-test('permissions: a non-admin sees nothing until granted', async () => {
+test('a reader sees only the app they were granted', async (t) => {
+  const app = await v.write('CreateApp', { name: `${P}granted`, config: { server_id: 'local', compose: 'services: {}\n' } });
+  t.after(() => v.write('DeleteApp', { app: app.id }));
   const other = await v.as('reader', 'reader-password');
-  await assert.rejects(other.read('ListApps').then((l: any[]) => (l.length ? l : Promise.reject(new Error('empty')))));
+  assert.deepEqual(await other.read('ListApps'), []);
+  await v.write('GrantOnResource', {
+    user_target: { type: 'User', id: (await other.read('GetUser')).id },
+    resource_target: { type: 'App', id: app.id },
+    permission: { level: 'View', specific: [] },
+  });
+  assert.deepEqual(
+    (await other.read<{ id: string }[]>('ListApps')).map((a) => a.id),
+    [app.id],
+  );
 });
 
 test('an app on a swarm deploys with docker stack deploy, and its services and tasks can be inspected', async (t) => {
@@ -170,7 +185,7 @@ test('ClearGitCache empties the clones on every connected server, and is for adm
     v.logsOf(u),
   );
   const other = await v.as('cache-reader', 'cache-reader-password');
-  await assert.rejects(other.execute('ClearGitCache', {}), /40[13]/);
+  await assert.rejects(other.execute('ClearGitCache', {}), { status: 403 });
 });
 
 test('the deploy wizard reads every branch and compose file of a large repository (not the first 100 and 24)', async () => {
@@ -349,10 +364,8 @@ test("a swarm app's service logs are followed live through its manager (every no
     assert.ok(!live.lines.join('\n').includes('svclog-secret-value'), 'the secret reached the stream');
     assert.ok(live.lines.some((l) => l.includes('«secret»')));
     // refusals: no Logs, an unknown service, a compose app
-    await v.as('svclog-reader', 'svclog-reader-password');
-    const rid = (await v.read<any[]>('ListUsers')).find((x) => x.username === 'svclog-reader').id;
-    await v.write('UpdateUserCreateRights', { user: rid, enabled: true });
     const reader = await v.as('svclog-reader', 'svclog-reader-password');
+    const rid = (await reader.read('GetUser')).id;
     await v.write('GrantOnResource', {
       user_target: { type: 'User', id: rid },
       resource_target: { type: 'App', id: s.id },
