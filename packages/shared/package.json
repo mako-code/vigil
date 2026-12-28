@@ -12,11 +12,11 @@
   "dependencies": {
     "@noble/ciphers": "^2.5.0",
     "@noble/hashes": "^2.5.1",
-    "croner": "^11.2.0",
+    "croner": "^11.2.1",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "libsodium-wrappers": "0.8.4"
+    "libsodium-wrappers": "0.9.0"
   }
 }
